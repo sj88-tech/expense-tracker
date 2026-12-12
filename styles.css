@@ -114,3 +114,13 @@ button,a,input,select,textarea,label{touch-action:manipulation}
 button.chip{border:1px solid var(--line);color:var(--text)}
 button.chip.on{background:var(--plat);color:#0B0C0E;border-color:var(--plat)}
 button.pill{background:transparent}
+.swipe{position:relative;overflow:hidden}
+.swipe .swacts{position:absolute;top:0;right:0;bottom:0;display:flex}
+.swipe .swacts button{width:84px;border:0;background:#2C3E52;color:#CFE3F7;font-size:13px;font-weight:600}
+.swipe .swacts button.del{background:#5A2420;color:#FFB4AC}
+.swipe .item{position:relative;z-index:1;background:var(--surface);transition:transform .2s;width:100%}
+.swipe.open .item{transform:translateX(-168px)}
+.toast{display:flex;align-items:center;gap:12px}
+.toastbtn{background:var(--plat);color:#0B0C0E;border:0;border-radius:9px;min-height:32px;padding:0 12px;font-weight:600;font-size:13px}
+.swipe .item{border-bottom:1px solid var(--line2)}
+.swipe:last-child .item{border-bottom:0}

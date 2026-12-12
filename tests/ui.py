@@ -56,7 +56,7 @@ try:
     # edit + delete the swiggy entry
     pg.click('[data-act=close]'); pg.click('[data-act=tab][data-v=activity]'); pg.click('[data-act=actmode][data-m=list]')
     pg.click('text=Swiggy'); pg.wait_for_timeout(100); pg.screenshot(path=shots+'12_edit.png')
-    pg.click('#delBtn'); pg.click('#delBtn'); pg.wait_for_timeout(100)
+    pg.click('#delBtn'); pg.wait_for_timeout(100)
     n_after = pg.evaluate("window.__ledger.entries.length")
     # reload persistence
     pg.reload(); pg.wait_for_timeout(300)

@@ -31,7 +31,7 @@ try:
         A.click('text=Log something'); A.fill('#say',t); A.wait_for_timeout(800); A.click('[data-act=quicksave]'); A.wait_for_timeout(150); A.click('.overlay [data-act=close]')
     A.wait_for_timeout(300); print('sheet after logging:', len(SHEET))
     state['down']=True
-    A.click('[data-act=tab][data-v=activity]'); A.click('text=Uber'); A.click('#delBtn'); A.click('#delBtn'); A.wait_for_timeout(300)
+    A.click('[data-act=tab][data-v=activity]'); A.click('text=Uber'); A.click('#delBtn'); A.wait_for_timeout(300)
     print('sheet while offline (delete not arrived):', len(SHEET), '| queue:', A.evaluate('__ledger.queue.length'))
     A.click('[data-act=tab][data-v=home]'); print('warning shown:', A.is_visible("text=reached your sheet yet"))
     state['down']=False

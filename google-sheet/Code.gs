@@ -442,6 +442,25 @@
     }
     return [bid, sub, true];
   }
+  // While travelling: is this clearly a home thing (a bill, an online order from a home-country app, family money)?
+  const HOMEY = ['subs', 'mobile', 'wifi', 'electricity', 'internet', 'homeMisc', 'homeShop', 'insurance', 'bizSoftware', 'cowork'];
+  const PACK_TERMS = {};
+  function packHit(text, pack) {
+    if (!pack) return false;
+    if (!PACK_TERMS[pack]) {
+      const out = [];
+      for (const c in LEX) { if (['allowance', 'work', 'home', 'trip', 'food', 'drinks', 'charity'].includes(c)) continue; for (const t of (LEX[c][pack] || '').split('|')) { const n = norm(t.replace('*', '')).trim(); if (n.length > 2) out.push(n); } }
+      PACK_TERMS[pack] = out;
+    }
+    const nt = norm(text); return PACK_TERMS[pack].some(t => nt.includes(' ' + t + ' '));
+  }
+  function isHomey(text, bucket, homePack, tripPack) {
+    const t = String(text || '').toLowerCase();
+    if (/\b(roaming|esim|e sim|tourist sim|travel sim|international sim)\b/.test(t)) return false;
+    if (['family', 'mommed', 'dadmed', 'business'].includes(bucket)) return true;
+    const det = detect(t); if (HOMEY.some(k => det.has(k))) return true;
+    return !!(homePack && homePack !== tripPack && packHit(t, homePack));
+  }
   const MISSABLE = { mommed: "Mom's Medical", dadmed: "Dad's Medical", famtravel: 'Fam Travel', gifts: 'Gifts', business: 'Business' };
   function classifyExpense(t) {
     const c = customMatch(t);
@@ -620,7 +639,7 @@
         }
       }
       // on a family trip, everyday travel, food and outings count as family travel
-      if (ctx.familyTrip && currency === (ctx.currency || currency) && !learned && b === 'personal' && ['Travel', 'Food', 'Entertainment', 'Shopping', 'Misc', null].includes(sb || null)) {
+      if (ctx.familyTrip && currency === (ctx.currency || currency) && !learned && !isHomey(tt, b, ctx.homePack, ctx.tripPack) && b === 'personal' && ['Travel', 'Food', 'Entertainment', 'Shopping', 'Misc', null].includes(sb || null)) {
         const ft = classifyExpense(tt + ' family trip');
         if (ft[2] && ft[0] !== 'personal' && ft[0] !== 'misc' && bucketById(ft[0])) { b = ft[0]; sb = ft[1]; }
       }
@@ -745,7 +764,7 @@
     return out;
   }
 
-  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
@@ -972,7 +991,7 @@ var AI_SCHEMA = { type: 'OBJECT', properties: {
   amount: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
   bucket: { type: 'STRING' }, sub: { type: 'STRING', nullable: true }, person: { type: 'STRING', nullable: true },
   title: { type: 'STRING' }, note: { type: 'STRING', nullable: true },
-  splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, confident: { type: 'BOOLEAN' } },
+  splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, tripRelated: { type: 'BOOLEAN', nullable: true }, confident: { type: 'BOOLEAN' } },
   required: ['type', 'bucket', 'title', 'confident'] };
 function aiSystem(c) {
   var lines = (c.buckets || []).map(function (b) {
@@ -982,6 +1001,7 @@ function aiSystem(c) {
   return [
     'You turn one spoken or typed personal-finance note into a structured entry for the Sterling expense tracker.',
     'Today is ' + c.today + '. Home currency: ' + (c.home || 'INR') + '. Amounts said without a currency are in ' + (c.local || c.home || 'INR') + '. The user may speak English, Hindi, Hinglish or Singlish.',
+    (c.trip ? 'tripRelated: true if this was spent as part of the trip (food, rides, stays, tickets, shopping there); false for things back home such as bills, subscriptions, online orders from home-country apps, rent or money for family. Amounts for home things are usually in ' + (c.home || 'INR') + '.' : 'tripRelated: null.'),
     (c.trip ? 'The user is travelling in ' + c.trip.country + (c.trip.withFamily ? ' with family: everyday travel, food, outings and shopping on this trip belong to the family travel bucket if one exists.' : '.') : ''),
     'Types: expense (money spent), income (money earned, sources: ' + (c.incomeSources || []).join(', ') + '), lent (user gave a loan to someone), borrowed (user took a loan), repaid_to_me (someone returned money they owed the user), repaid_by_me (user returned borrowed money), investment (SIPs, stocks, gold), refund (money back from a purchase).',
     'Money given to a family member for their upkeep is an expense (family allowance), not a loan, unless the user says it is a loan.',
