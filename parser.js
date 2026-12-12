@@ -20,7 +20,20 @@
   function setBuckets(list) {
     if (!Array.isArray(list) || !list.length) return;
     BUCKETS.length = 0;
-    list.forEach(b => BUCKETS.push(clone(b)));
+    // bucket lists can come back from the sheet: keep only safe ids, colours and plain text
+    const txt = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, '').slice(0, n);
+    list.forEach(b => {
+      if (!b || typeof b !== 'object') return;
+      const c = clone(b);
+      c.id = String(c.id || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40); if (!c.id || BUCKETS.some(x => x.id === c.id)) return;
+      c.label = txt(c.label, 40) || 'Bucket';
+      c.color = /^#[0-9A-Fa-f]{6}$/.test(c.color || '') ? c.color : '#7D828A';
+      c.subs = Array.isArray(c.subs) ? c.subs.map(x => txt(x, 40)).filter(Boolean).slice(0, 30) : [];
+      if (c.words) c.words = txt(c.words, 2000);
+      if (c.subWords && typeof c.subWords === 'object') { const o = {}; for (const k of c.subs) if (c.subWords[k]) o[k] = txt(c.subWords[k], 600); c.subWords = o; } else delete c.subWords;
+      if (c.aliases && typeof c.aliases !== 'object') delete c.aliases;
+      BUCKETS.push(c);
+    });
     if (!BUCKETS.some(b => b.id === 'misc')) BUCKETS.push({ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] });
   }
   const STARTER_BUCKETS = function (family) {

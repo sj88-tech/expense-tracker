@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.12.0';
+  const VERSION = '1.12.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -1282,6 +1282,13 @@
     if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
     settings.restoredFromSheet = true; settings.setupDone = true; persist();
   }
+  // entries can come back from the sheet: keep their fields to plain, expected values
+  function cleanEntry(e) {
+    const t = (v, n) => v == null ? null : String(v).slice(0, n);
+    return { id: String(e.id).slice(0, 60), date: e.date, type: e.type, amount: e.amount, currency: CUR[e.currency] ? e.currency : HOME(), origAmount: typeof e.origAmount === 'number' ? e.origAmount : null, rate: typeof e.rate === 'number' ? e.rate : null,
+      trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
+      createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null };
+  }
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
@@ -1289,7 +1296,7 @@
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
     let n = 0;
-    for (const e of j.entries) if (e && e.id && !have.has(e.id) && !deleting.has(e.id) && TYPES[e.type] && typeof e.amount === 'number' && e.date) { entries.push(e); n++; }
+    for (const e of j.entries) if (e && e.id && !have.has(e.id) && !deleting.has(e.id) && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) { entries.push(cleanEntry(e)); n++; }
     if (n) persist();
     return n;
   }
@@ -1619,13 +1626,24 @@
       try {
         const j = JSON.parse(await t.files[0].text());
         if (!j || !Array.isArray(j.entries)) throw new Error('bad');
-        const ids = new Set(entries.map(e => e.id)); let added = 0;
-        for (const e of j.entries) if (e && e.id && e.date && e.type && TYPES[e.type] && typeof e.amount === 'number' && !ids.has(e.id)) { entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }); added++; }
-        if (j.learn && typeof j.learn === 'object') learn = Object.assign({}, j.learn, learn);
+        const ids = new Set(entries.map(e => e.id)); let added = 0; const wasEmpty = !entries.length;
+        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }); added++; }
+        if (j.learn && typeof j.learn === 'object') learn = Object.assign(window.XT.cleanLearn(j.learn), learn);
+        if (j.settings && wasEmpty) {
+          // a fresh install restoring a backup: bring back buckets, home currency, trips and preferences too
+          const o = j.settings;
+          if (Array.isArray(o.buckets) && o.buckets.length) { window.XT.setBuckets(o.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
+          if (o.home && CUR[o.home]) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; }
+          if (o.redirects && typeof o.redirects === 'object') { settings.redirects = o.redirects; window.XT.setRedirects(o.redirects); }
+          if (Array.isArray(o.trips)) settings.trips = o.trips.slice(-50);
+          if (Array.isArray(o.corrections)) settings.corrections = o.corrections.slice(-40);
+          if (o.name && !settings.name) settings.name = String(o.name).slice(0, 40);
+          if (o.rates && typeof o.rates === 'object') settings.rates = Object.assign({}, o.rates, settings.rates);
+        }
         if (j.settings) {
           settings.budgets = Object.assign({}, j.settings.budgets || {}, settings.budgets);
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
-          if (!settings.sheetUrl && j.settings.sheetUrl) settings.sheetUrl = j.settings.sheetUrl;
+          if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false);
       } catch (_) { toast('That file isn’t a Sterling backup'); }
