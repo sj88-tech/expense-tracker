@@ -128,7 +128,7 @@
     'paytm gpay upi bank account to from with of in at by this that today yesterday last week next return returned will he she they ' +
     'paid pay gave give got received lent borrowed loan owes owe split taco qualtivate dollars dollar usd bucks k thousand lakh hundred ' +
     'please also just again our your their his it\'s its was is be has had have bill fees fee').split(' '));
-  const FAMILY_WORDS = /\b(mom|mum|mother|maa|mummy|ma|dad|papa|father|krishna|bro|brother|family|fam|parents)\b/;
+  const FAMILY_WORDS = /\b(mom|mum|mother|maa|mummy|mumma|ma|dad|papa|father|krishna|bro|brother|bhai|family|fam|parents|mom's|dad's|mummy's|papa's)\b/;
 
   function findPerson(t, raw, people) {
     // known people first (longest name first)
@@ -180,42 +180,152 @@
   }
 
   /* ---------- buckets ---------- */
-  const R = {
-    mom: /\b(mom|mum|mother|maa|mummy|ma)\b/,
-    dad: /\b(dad|papa|father|daddy)\b/,
-    krishna: /\b(krishna|bro|brother|bhai|bhaiya)\b/,
-    fam: FAMILY_WORDS,
-    home: /\b(home|house|ghar|household|flat)\b/,
-    med: /\b(medicine|medicines|meds|medical|doctor|dr|hospital|pharmacy|chemist|tests?|lab|scan|mri|x-?ray|checkup|check-up|clinic|physio|physiotherapy|surgery|consultation|tablets?|dawai|dawa|dava|injection|blood test|1mg|pharmeasy|netmeds|apollo|medplus|practo)\b/,
-    insurance: /\b(insurance|mediclaim)\b/,
-    allowance: /\b(allowance|pocket money|monthly money|sent|transfer(red)?|gave|give|kharcha)\b/,
-    gift: /\b(gift|gifts|present|presents)\b/,
-    maau: /\b(maau|mau|maau maau)\b/,
-    trip: /\b(trip|vacation|holiday|travel|travelling|traveling|tour)\b/,
-    cab: /\b(cab|uber|ola|rapido|auto|taxi|rickshaw|metro|bus|petrol|fuel|toll|parking)\b/,
-    train: /\b(train|irctc|railway)\b/,
-    flight: /\b(flight|flights|indigo|air india|vistara|akasa|airfare|plane)\b/,
-    stay: /\b(hotel|hotels|airbnb|stay|hostel|resort|accommodation|homestay|guesthouse|guest house|lodge|villa|oyo|booking\.com|makemytrip)\b/,
-    visa: /\b(visa|passport)\b/,
-    wifi: /\b(wifi|wi-fi|broadband|fiber|fibre|act fibernet|home internet)\b/,
-    mobile: /\b(recharge|recharged|recharging|mobile data|phone bill|data pack|postpaid|prepaid|jio|airtel|vi)\b/,
-    internet: /\binternet\b/,
-    electricity: /\b(electricity|electric|power bill|light bill|bescom|msedcl|tata power|adani)\b/,
-    grocery: /\b(grocer(y|ies)|blinkit|zepto|instamart|bigbasket|big basket|dmart|d-mart|vegetables|veggies|sabzi|milk|fruits|kirana|ration)\b/,
-    food: /\b(swiggy|zomato|food|lunch|dinner|breakfast|snacks?|coffee|chai|tea|restaurant|cafe|pizza|burger|biryani|starbucks|dominos|kfc|mcdonalds|eat|ate|eating|meal|dessert|ice ?cream)\b/,
-    maint: /\b(salon|haircut|hair|parlou?r|spa|manicure|pedicure|nails|skincare|skin care|makeup|nykaa|waxing|facial|grooming|threading)\b/,
-    shopping: /\b(amazon|flipkart|myntra|ajio|meesho|shopping|clothes|shoes|dress|kurta|jeans|top|bag|bought|purchase|zara|h&m)\b/,
-    subs: /\b(netflix|spotify|prime|hotstar|youtube premium|icloud|apple music|apple one|subscription|membership)\b/,
-    ent: /\b(movie|movies|cinema|pvr|inox|concert|bookmyshow|game|games|gaming|party|drinks|bar|club|pub|outing|event|bowling|arcade|museum|theatre|theater|standup|stand-up|comedy show|play|zoo|amusement)\b/,
-    health: /\b(gym|fitness|yoga|vitamins|supplements?|protein|whey|therapy|dentist|eye|spectacles|glasses|lenses)\b/,
-    bizSoftware: /\b(software|figma|canva|notion|ahrefs|semrush|chatgpt|claude|domain|hosting|wordpress|grammarly|adobe|zoom|slack|tool|tools|saas|api)\b/,
-    bizEquip: /\b(printer|ink|scanner|router|laptop|monitor|keyboard|mouse|headphones|headset|webcam|mic|microphone|equipment|desk|chair|charger|ssd|ipad|macbook)\b/,
-    foodApp: /\b(uber eats|swiggy|zomato|eatsure|dominos|domino's|mcdonalds|kfc)\b/,
-    homeShop: /\b(curtains?|furniture|sofa|mattress|bedsheets?|pillows?|cushions?|utensils|cookware|decor|appliance|mixer|fridge|washing machine|bulbs?|home decor)\b/,
-    homeMisc: /\b(gas cylinder|cylinder|lpg|maid|cook|plumber|electrician|carpenter|rent|society maintenance|water bill|repair|repairs|pest control|cleaning|laundry|ironing|dhobi|house help)\b/,
-    cowork: /\b(cowork|co-work|coworking|co-working|wework|office space)\b/,
-    work: /\b(work|business|client|office)\b/
+  /* ---------- vocabulary: a global core plus country packs ----------
+     Each concept lists words for everyone (g) and for a country pack (in = India, sg = Singapore).
+     A leading * marks a brand/shop name: those also match small typos ("zomatoe"). */
+  const LEX = {
+    med: {
+      g: 'medicine|medicines|meds|medication|medical|doctor|doctors|dr|hospital|pharmacy|chemist|drugstore|prescription|test|tests|test report|test reports|lab|labs|lab test|blood test|blood work|bloodwork|diagnostic|diagnostics|diagnostic centre|diagnostic center|pathology|pathlab|scan|scans|mri|ct scan|x ray|xray|x-ray|ultrasound|sonography|ecg|ekg|echo test|checkup|check up|check-up|health checkup|clinic|physio|physiotherapy|surgery|operation|consultation|consult|tablet|tablets|pills|capsules|syrup|injection|vaccine|vaccination|shot|ambulance|icu|admission|biopsy|dialysis|chemo|specialist|cardiologist|dermatologist|gynae|gynaecologist|gynecologist|orthopedic|orthopaedic|neurologist|ent specialist|pediatrician|paediatrician|nurse|nursing|inhaler|insulin|bandage|first aid|antibiotics|painkiller|painkillers|thermometer|bp machine|glucometer|hearing aid|dentist|dental|root canal|eye test|eye checkup|eye check up|optician|*apollo|*fortis|*practo',
+      in: 'dawai|dawaai|dawa|dava|davai|*1mg|tata 1mg|*pharmeasy|*netmeds|*medplus|*lal pathlabs|lal path|dr lal|*thyrocare|*metropolis|srl diagnostics|*redcliffe|*healthians|*manipal|*medanta|aiims|max hospital|*narayana|ayurvedic|homeopathy|homeopathic|vaid|apollo pharmacy|wellness forever|truemeds|*orange health|*tata health|jan aushadhi|mri centre',
+      sg: 'polyclinic|gp|*guardian|*unity pharmacy|*raffles medical|*parkway|mount elizabeth|*gleneagles|tan tock seng|sgh|nuh|ttsh|ktph|doctor anywhere|healthhub|*fullerton health|*minmed|*mylife clinic|*jaga-me'
+    },
+    insurance: { g: 'insurance|health insurance|life insurance|term insurance|term plan|insurance premium|mediclaim|health cover|policy premium|*star health|*hdfc ergo|*niva bupa|*care health|*aia|*prudential|*great eastern', in: 'lic|*acko|*digit insurance|*icici lombard|*bajaj allianz|*max life|*policybazaar', sg: 'medishield|integrated shield|*income insurance|*singlife|*aviva|*ntuc income' },
+    gift: { g: 'gift|gifts|present|presents|birthday gift|anniversary gift|wedding gift|gift card|gift voucher|bouquet|flowers|hamper|*ferns n petals|*fnp|*igp', in: 'shagun|tohfa|uphaar', sg: 'ang bao|angpao|hongbao|red packet' },
+    trip: { g: 'trip|trips|vacation|holiday|holidays|travel|travelling|traveling|tour|tours|tourist|sightseeing|excursion|day trip|getaway|honeymoon|souvenir|souvenirs|outstation|road trip|weekend trip|backpacking|*makemytrip|*goibibo|*cleartrip|*yatra|*expedia|*klook|*viator|*get your guide|*getyourguide|*easemytrip|*ixigo', in: 'yatra|ghoomna|pilgrimage|teerth', sg: '' },
+    cab: {
+      g: 'cab|cabs|taxi|taxis|*uber|*lyft|ride|rides|auto|tuk tuk|tuktuk|chauffeur|driver|metro|subway ride|bus|bus fare|bus ticket|tram|ferry|transit|metro card|bus pass|petrol|diesel|fuel|parking|toll|tolls|car wash|car service|ev charging|airport transfer|pickup|drop|bike taxi|scooter rental',
+      in: '*ola|*rapido|auto rickshaw|rickshaw|e rickshaw|*blusmart|namma yatri|*meru|*indrive|fastag|metro recharge|metro card recharge|indian oil|bharat petroleum|hp petrol|local train pass',
+      sg: '*grab|*gojek|*tada|*ryde|*cdg|*comfortdelgro|*zig|private hire|mrt|lrt|ez link|ezlink|ez-link|simplygo|erp|*esso|*caltex|*spc|*sinopec'
+    },
+    train: { g: 'train|trains|rail|railway|railways|railpass|rail pass|eurail|sleeper train|bullet train', in: '*irctc|tatkal|vande bharat|rajdhani|shatabdi|sleeper class|3ac|2ac|chair car', sg: 'ktm|shuttle tebrau' },
+    flight: { g: 'flight|flights|airfare|air fare|air ticket|air tickets|plane|plane ticket|airline|airlines|baggage|excess baggage|check in bag|lounge|airport lounge|*emirates|*qatar airways|*lufthansa|*british airways|*thai airways|*cathay', in: '*indigo|air india|*vistara|*spicejet|*akasa|air india express', sg: 'singapore airlines|*scoot|*jetstar|*airasia|air asia' },
+    stay: { g: 'hotel|hotels|motel|airbnb|hostel|hostels|resort|resorts|accommodation|homestay|home stay|guesthouse|guest house|lodge|villa|room booking|hotel booking|hotel stay|check in|check-in|*booking.com|*agoda|*marriott|*hilton|*hyatt|*taj|*ibis|*novotel|*holiday inn', in: '*oyo|*treebo|*fabhotels|*zostel|dharamshala', sg: 'capsule hotel' },
+    visa: { g: 'visa|visas|passport|evisa|e visa|e-visa|immigration|vfs|embassy|travel insurance|forex card|sim card abroad|international sim|airport tax', in: '', sg: '' },
+    wifi: { g: 'wifi|wi-fi|wi fi|broadband|fiber|fibre|router rent|home internet|internet bill', in: 'act fibernet|*act fiber|jiofiber|jio fiber|airtel xstream|*hathway|*excitel|*tikona', sg: '*myrepublic|*viewqwest|*whizcomms|singtel fibre' },
+    mobile: { g: 'recharge|recharged|recharging|top up|top-up|topup|mobile data|phone bill|mobile bill|data pack|data plan|postpaid|prepaid|sim|esim|roaming|talktime', in: 'jio|airtel|vi|vodafone|idea|bsnl', sg: '*singtel|*starhub|*m1|*simba|*giga|*circles.life|*circles life|*gomo' },
+    internet: { g: 'internet', in: '', sg: '' },
+    electricity: { g: 'electricity|electric bill|power bill|light bill|electricity bill|utilities|utility bill', in: 'bijli|*bescom|*msedcl|tata power|*adani electricity|*bses|*tneb|*cesc|*torrent power|*uppcl', sg: 'sp services|sp group|*geneco|*senoko|*keppel electric' },
+    grocery: {
+      g: 'grocery|groceries|grocer|supermarket|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
+      in: '*blinkit|*zepto|*instamart|swiggy instamart|*bigbasket|big basket|*dmart|d mart|d-mart|*jiomart|reliance fresh|reliance smart|more supermarket|*spencers|nature\'s basket|natures basket|kirana|sabzi|sabji|doodh|anda|atta|dal|ration|bb daily|*country delight|*milkbasket|flipkart minutes|*star bazaar|*ratnadeep',
+      sg: '*fairprice|ntuc fairprice|ntuc|cold storage|*giant|*sheng siong|*redmart|don don donki|*donki|*mustafa|prime supermarket|wet market|*finest|*little farms'
+    },
+    food: {
+      g: 'food|lunch|dinner|breakfast|brunch|supper|snack|snacks|coffee|tea|latte|cappuccino|espresso|cold brew|juice|smoothie|cafe|café|coffee shop|restaurant|restaurants|eatery|diner|bistro|bakery|cake|pastry|pastries|dessert|desserts|ice cream|icecream|gelato|pizza|burger|burgers|sandwich|wrap|pasta|noodles|ramen|sushi|fries|steak|salad|soup|takeaway|take away|takeout|buffet|eat|ate|eating|eating out|meal|meals|street food|boba|bubble tea|milk tea|donut|doughnut|bagel|croissant|waffle|waffles|pancakes|shawarma|kebab|kebabs|tacos|burrito|dim sum|dumplings|bbq|barbecue|hotpot|hot pot|food court|canteen|cafeteria|tiffin|chai|*starbucks|*mcdonalds|*mcdonald\'s|*kfc|*subway|*dominos|*domino\'s|*pizza hut|*burger king|*costa|*dunkin|*tim hortons|*chipotle|*krispy kreme|*baskin robbins|*taco bell|*nandos|*nando\'s|*paul|*pret',
+      in: 'samosa|vada pav|pav bhaji|dosa|idli|thali|paratha|parantha|chaat|pani puri|golgappa|momos|momo|maggi|biryani|kulfi|jalebi|lassi|dhaba|chole bhature|kathi roll|rolls|khana|nashta|mithai|sweets|*chaayos|chai point|*haldiram|*haldirams|barbeque nation|*third wave|*blue tokai|cafe coffee day|ccd|*faasos|*behrouz|wow momo|*burger singh|*bikanervala|*social|*theobroma|*naturals ice cream|*keventers',
+      sg: 'kopi|teh|kaya toast|hawker|hawker centre|hawker center|kopitiam|chicken rice|laksa|nasi lemak|char kway teow|bak kut teh|prata|roti prata|satay|economy rice|cai fan|mala|yong tau foo|hokkien mee|fish soup|carrot cake|zi char|*toast box|*ya kun|*old chang kee|*bengawan solo|*jollibee|*mr bean|*koi|*liho|*gong cha|*chagee|*din tai fung|*jumbo seafood|*paradise dynasty|*crystal jade'
+    },
+    foodApp: { g: '*uber eats|*deliveroo|*doordash|*grubhub|*foodpanda|food delivery|*dominos|*domino\'s|*mcdonalds|*kfc', in: '*swiggy|*zomato|*eatsure|*magicpin|swiggy dineout|zomato order', sg: '*grabfood|grab food|*wolt' },
+    drinks: { g: 'drinks|beer|beers|wine|cocktail|cocktails|whisky|whiskey|vodka|rum|gin|bar|pub|brewery|nightclub|club|bar tab', in: 'daru|theka', sg: 'tiger beer' },
+    maint: {
+      g: 'salon|haircut|hair cut|hair|hairdresser|barber|parlour|parlor|spa|massage|manicure|pedicure|nails|nail art|facial|waxing|threading|eyebrows|skincare|skin care|makeup|make up|cosmetics|lipstick|serum|moisturizer|moisturiser|sunscreen|shampoo|conditioner|perfume|fragrance|deodorant|face wash|body lotion|body wash|hair colour|hair color|hair spa|beard trim|grooming|toiletries|razor|*sephora|*the body shop|*lush|*mac cosmetics|*bath and body works',
+      in: '*nykaa|*purplle|*mamaearth|*lakme|*jawed habib|*tira|*minimalist|*myglamm|sugar cosmetics|*forest essentials|*kama ayurveda|urban company salon|*looks salon|*naturals salon|*enrich salon',
+      sg: '*watsons|*sasa|*innisfree|*benjamin barker'
+    },
+    shopping: {
+      g: 'shopping|clothes|clothing|shoes|sneakers|dress|dresses|jeans|top|tops|shirt|t shirt|tshirt|jacket|hoodie|bag|handbag|wallet|watch|jewellery|jewelry|earrings|sunglasses|accessories|bought|purchase|purchased|online order|mall|*amazon|*zara|*h&m|*uniqlo|*nike|*adidas|*puma|*mango|*shein|*apple store|*decathlon',
+      in: '*flipkart|*myntra|*ajio|*meesho|*snapdeal|*tata cliq|*lifestyle|*westside|*pantaloons|*max fashion|kurta|kurti|saree|sari|lehenga|dupatta|salwar|*fabindia|*biba|*w for woman|*bewakoof|*souled store|*croma|*reliance digital|*firstcry',
+      sg: '*shopee|*lazada|*qoo10|*taobao|*takashimaya|*ion orchard|*vivocity|*challenger|*daiso|*miniso|*cotton on|*charles & keith|*charles and keith|*love bonito|*pedro'
+    },
+    subs: {
+      g: 'subscription|subscriptions|membership|renewal|*netflix|*spotify|prime video|amazon prime|prime membership|youtube premium|youtube music|apple music|apple tv|apple one|*icloud|google one|disney plus|disney+|*hbo|*hulu|*audible|kindle unlimited|*duolingo|linkedin premium|*patreon|*substack|*crunchyroll|*paramount',
+      in: '*hotstar|*jiocinema|*jiohotstar|*sonyliv|*zee5|*gaana|*jiosaavn|*aha|*mx player|times prime|swiggy one|zomato gold',
+      sg: '*mewatch|*viu|*iqiyi|grab unlimited'
+    },
+    ent: {
+      g: 'movie|movies|film|cinema|concert|concerts|gig|show|shows|game|games|gaming|video game|party|outing|event|events|bowling|arcade|museum|theatre|theater|standup|stand-up|comedy show|musical|play|zoo|aquarium|amusement park|theme park|escape room|karaoke|festival|tickets for|match tickets|stadium|*steam|*playstation|*xbox|*nintendo|*imax|*ticketmaster',
+      in: '*pvr|*inox|*cinepolis|*bookmyshow|*district|*paytm insider|*insider|*imagicaa|*wonderla|*smaaash|*timezone',
+      sg: '*sistic|*golden village|*gv|*cathay cineplex|*shaw theatres|universal studios|*sentosa|gardens by the bay|*night safari|*river wonders|*bird paradise|*adventure cove|*skypark'
+    },
+    health: { g: 'gym|gym membership|fitness|workout|yoga|pilates|zumba|crossfit|personal trainer|trainer|protein|protein powder|whey|creatine|supplement|supplements|vitamins|multivitamin|sports|badminton|tennis|swimming|swimming pool|squash|football turf|turf|marathon|race entry|therapy|therapist|counselling|counseling|dentist|dental|eye|eyes|eye test|optician|spectacles|glasses|lenses|contact lenses|*anytime fitness|*fitness first', in: '*cult|*cultfit|cult fit|*curefit|*healthifyme|*gold\'s gym', sg: '*activesg|*virgin active|*ritual gym|*f45|*the gym pod' },
+    bizSoftware: { g: 'software|*figma|*canva|*notion|*ahrefs|*semrush|*chatgpt|chatgpt plus|*claude|claude pro|*openai|*anthropic|*midjourney|domain|domains|hosting|web hosting|*wordpress|*grammarly|*adobe|*photoshop|*zoom|*slack|tool|tools|saas|api|*github|*vercel|*webflow|*framer|*airtable|*zapier|*make.com|*hubspot|*mailchimp|*google workspace|gsuite|*microsoft 365|*office 365|*dropbox|*loom|*calendly|*jasper|*surfer|*clearscope|*frase|*screaming frog|*godaddy|*namecheap|*hostinger|*bluehost|*cloudflare|*squarespace|*wix|*shopify|*linkedin sales navigator|*upwork|*fiverr', in: '*zoho|*razorpay|*freshbooks|*tally', sg: '' },
+    bizEquip: { g: 'printer|ink|toner|scanner|router|laptop|monitor|keyboard|mouse|trackpad|headset|webcam|mic|microphone|equipment|desk|office chair|chair|charger|cable|cables|adapter|hub|ssd|hard disk|hard drive|pendrive|pen drive|*ipad|*macbook|tripod|ring light|camera|stationery|notebook|notebooks', in: '', sg: '' },
+    homeShop: { g: 'curtain|curtains|furniture|sofa|couch|mattress|bedsheet|bedsheets|bed sheet|pillow|pillows|cushion|cushions|utensils|cookware|crockery|cutlery|decor|home decor|appliance|appliances|mixer|blender|fridge|refrigerator|washing machine|microwave|oven|air fryer|vacuum|vacuum cleaner|bulb|bulbs|lamp|fan|heater|geyser|ac|air conditioner|air purifier|water purifier|plants|planters|rug|carpet|towels|storage boxes|*ikea|*pepperfry|*urban ladder|*home centre|*home center|*wakefit|*sleepwell', in: '*duroflex|*nilkamal|*havells|*prestige', sg: 'courts store|*harvey norman|*best denki|*gain city' },
+    homeMisc: { g: 'gas cylinder|cylinder|lpg|cooking gas|maid|cook|cook salary|maid salary|nanny|plumber|electrician|carpenter|rent|house rent|society maintenance|maintenance charges|water bill|repair|repairs|pest control|cleaning|deep cleaning|laundry|dry cleaning|ironing|house help|housekeeping|security deposit|brokerage|movers|packers|shifting|*urban company|*urbanclap', in: 'dhobi|kaamwali|bai|bhaiya ji|*indane|bharat gas|hp gas|kiraya|*nobroker|*housejoy', sg: 'town council|s&cc|conservancy|aircon servicing|aircon service|helper|*helpling' },
+    cowork: { g: 'cowork|co-work|coworking|co-working|*wework|office space|hot desk|day pass|*regus|*awfis|*91springboard|*the hive|*justco|*spaces', in: '*innov8|*smartworks|*cowrks', sg: '*the great room|*the working capitol' },
+    education: { g: 'course|courses|class|classes|tuition|tutor|coaching|workshop|exam fee|exam fees|exam|certification|textbook|books|book|ebook|kindle|udemy|coursera|masterclass|skillshare|school fees|college fees|university|semester fees', in: '*unacademy|*byjus|*physics wallah|*upgrad', sg: 'skillsfuture' },
+    charity: { g: 'donation|donate|donated|charity|temple|church|mosque|gurudwara|offering|ngo|fundraiser', in: 'daan|chadhava|mandir|prasad', sg: 'hongbao for temple' },
+    allowance: { g: 'allowance|pocket money|monthly money|sent|transfer|transferred|gave|give|given|money|cash|support|expenses', in: 'kharcha|kharchi|paise|paisa|rupaye|diye|diya|de diye|bheje|bheja', sg: '' },
+    work: { g: 'work|business|client|clients|office|professional|freelance', in: '', sg: '' },
+    home: { g: 'home|house|household|flat|apartment|for the house', in: 'ghar', sg: 'hdb|condo' }
   };
+  // Words that make "money to mom" read as support, not a purchase for her
+  const PERSON = {
+    mom: /\b(mom|mum|mother|maa|mummy|mumma|mommy|ma|mom's|mum's|mummy's|mother's)\b/,
+    dad: /\b(dad|papa|father|daddy|pappa|dad's|papa's|father's)\b/,
+    krishna: /\b(krishna|bro|brother|bhai|bhaiya|krishna's|brother's)\b/,
+    maau: /\b(maau|mau|maau maau)\b/
+  };
+  /* ---------- matching ---------- */
+  let REGIONS = ['in'];
+  function setRegions(list) { if (Array.isArray(list) && list.length) { REGIONS = [...new Set(list.map(x => String(x).toLowerCase()))]; DET_CACHE.k = null; } }
+  const norm = s => ' ' + String(s || '').toLowerCase().replace(/[’`]/g, "'").replace(/'/g, '').replace(/[-.]/g, ' ').replace(/[^a-z0-9&+₹$ ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const stem = w => w.length > 4 && /ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w;
+  const INDEXES = {};
+  function lexIndex() {
+    const key = REGIONS.slice().sort().join(',');
+    if (INDEXES[key]) return INDEXES[key];
+    const single = new Map(), phrases = [], fuzzy = [];
+    for (const c in LEX) {
+      const parts = [LEX[c].g].concat(REGIONS.map(r => LEX[c][r] || ''));
+      for (const p of parts) for (let term of p.split('|')) {
+        if (!term) continue;
+        const brand = term[0] === '*'; if (brand) term = term.slice(1);
+        const n = norm(term).trim(); if (!n) continue;
+        if (n.includes(' ')) phrases.push([n, c]);
+        else {
+          for (const k of new Set([n, stem(n)])) { if (!single.has(k)) single.set(k, new Set()); single.get(k).add(c); }
+          if (brand && n.length >= 5) fuzzy.push([n, c]);
+        }
+      }
+    }
+    phrases.sort((a, b) => b[0].length - a[0].length);
+    return (INDEXES[key] = { single, phrases, fuzzy });
+  }
+  function near(a, b, max) {
+    if (Math.abs(a.length - b.length) > max || a[0] !== b[0]) return false;
+    const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i]; let best = i;
+      for (let j = 1; j <= n; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < best) best = cur[j]; }
+      if (best > max) return false; prev = cur;
+    }
+    return prev[n] <= max;
+  }
+  const DET_CACHE = { k: null, v: null };
+  // Which concepts a sentence mentions, and where each first appears (word position).
+  function detect(text) {
+    const k = REGIONS.join(',') + '|' + text;
+    if (DET_CACHE.k === k) return DET_CACHE.v;
+    const ix = lexIndex();
+    const toks = norm(text).trim().split(' ').filter(Boolean);
+    const used = new Array(toks.length).fill(false);
+    const found = new Map();
+    const add = (c, pos) => { if (!found.has(c) || found.get(c) > pos) found.set(c, pos); };
+    const stemmed = toks.map(stem);
+    for (const [ph, c] of ix.phrases) {
+      const pw = ph.split(' '), ps = pw.map(stem);
+      for (let i = 0; i + pw.length <= toks.length; i++) {
+        let ok = true;
+        for (let j = 0; j < pw.length; j++) if (used[i + j] || (toks[i + j] !== pw[j] && stemmed[i + j] !== ps[j])) { ok = false; break; }
+        if (ok) { add(c, i); for (let j = 0; j < pw.length; j++) used[i + j] = true; }
+      }
+    }
+    toks.forEach((w, i) => {
+      if (used[i]) return;
+      const hit = ix.single.get(w) || ix.single.get(stemmed[i]);
+      if (hit) { hit.forEach(c => add(c, i)); return; }
+      if (w.length >= 5 && !/^\d/.test(w)) for (const [b, c] of ix.fuzzy) if (near(w, b, w.length >= 8 ? 2 : 1)) { add(c, i); break; }
+    });
+    DET_CACHE.k = k; DET_CACHE.v = found;
+    return found;
+  }
+  // R keeps the old shape (R.med.test(text)) so the rest of the parser reads naturally.
+  const R = {};
+  for (const c in LEX) R[c] = { test: s => detect(s).has(c) };
+  for (const p in PERSON) R[p] = PERSON[p];
+  R.fam = FAMILY_WORDS;
+  const CATEGORY = ['med', 'insurance', 'gift', 'cab', 'train', 'flight', 'stay', 'visa', 'wifi', 'mobile', 'internet', 'electricity', 'grocery', 'food', 'foodApp', 'drinks', 'maint', 'shopping', 'subs', 'ent', 'health', 'bizSoftware', 'bizEquip', 'homeShop', 'homeMisc', 'cowork', 'education', 'charity'];
 
   const escRe = x => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Words the user's own buckets add: custom buckets/sub-buckets, and family members' allowance names.
@@ -248,6 +358,7 @@
     const fam = FAMILY_WORDS.test(t);
     for (const x of b.subs) {
       const w = x.toLowerCase();
+      if (DEFAULT_SUBS.has(bid + '|' + x) && bid !== 'gifts') continue;
       if (new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return x;
       if (bid === 'gifts' && w === 'family' && fam) return x;
       if (bid === 'gifts' && (w === 'friends' || w === 'friend') && /\bfriends?\b/.test(t)) return x;
@@ -270,21 +381,36 @@
     }
     return [bid, sub, true];
   }
+  const MISSABLE = { mommed: "Mom's Medical", dadmed: "Dad's Medical", famtravel: 'Fam Travel', gifts: 'Gifts', business: 'Business' };
   function classifyExpense(t) {
     const c = customMatch(t);
-    const r = c ? settle(c) : settle(rawClassify(t));
+    if (c) { const r = settle(c); if (r[2] && r[0] !== 'misc') r[1] = refineSub(r[0], r[1], t); return r; }
+    const rawA = rawClassify(t);
+    const r = settle(rawA);
     if (r[2] && r[0] !== 'misc') r[1] = refineSub(r[0], r[1], t);
+    // a default bucket the rules wanted, but you don't have it (e.g. Mom's Medical)
+    if (!bucketById(rawA[0]) && MISSABLE[rawA[0]]) r.missing = rawA[0];
+    // two different things mentioned: also read it by the thing said first, and ask if the readings disagree
+    const det = detect(t);
+    const cats = CATEGORY.filter(k => det.has(k)).sort((a, b) => det.get(a) - det.get(b));
+    const GROUP = { wifi: 'net', mobile: 'net', internet: 'net', food: 'food', foodApp: 'food', cab: 'go', train: 'go', flight: 'go', stay: 'go', visa: 'go', med: 'med', health: 'med' };
+    if (cats.length >= 2 && new Set(cats.map(k => GROUP[k] || k)).size >= 2 && (GROUP[cats[0]] || cats[0]) !== (GROUP[cats[1]] || cats[1])) {
+      const h = settle(rawClassify(t, new Set([cats[0]])));
+      if (h[2] && h[0] !== 'misc') h[1] = refineSub(h[0], h[1], t);
+      if (h[2] && h[0] !== r[0] && h[0] !== 'misc') r.choices = [[r[0], r[1]], [h[0], h[1]]];
+    }
     return r;
   }
-  function rawClassify(t) {
-    const has = k => R[k].test(t);
+  function rawClassify(t, only) {
+    const has = k => only && CATEGORY.includes(k) ? only.has(k) : R[k].test(t);
     const famTrip = has('fam') && (has('trip') || has('flight') || has('train') || has('stay') || has('visa'));
     // medical for parents
     const goingSomewhere = has('cab') || has('train') || has('flight');
     if (has('med') && has('mom') && !has('dad') && !goingSomewhere) return ['mommed', null];
     if (has('med') && has('dad') && !has('mom') && !goingSomewhere) return ['dadmed', null];
     if (has('insurance')) return ['family', 'Health Insurance'];
-    // gifts
+    // gifts ("cake for mom's birthday" is a gift too)
+    if (/\bfor (?:[a-z]+(?:'s|s)? )?(?:birthday|bday|anniversary)\b/.test(t) && !has('trip')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
     if (has('gift')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
     // business
     if (has('cowork')) return ['business', 'Co-working'];
@@ -292,7 +418,10 @@
     if (has('bizEquip')) return ['business', 'Equipment'];
     if (has('work') && (has('internet') || has('wifi') || has('mobile'))) return ['business', 'Internet'];
     // travel
-    const travelSub = has('visa') ? 'Visa' : has('flight') ? 'Flight' : has('train') ? 'Train' : has('stay') ? 'Accommodation' : has('cab') ? 'Cab' : null;
+    const TS = [['visa', 'Visa'], ['flight', 'Flight'], ['train', 'Train'], ['stay', 'Accommodation'], ['cab', 'Cab']].filter(x => has(x[0]));
+    const dt = detect(t);
+    TS.sort((a, b) => (dt.has(a[0]) ? dt.get(a[0]) : 99) - (dt.has(b[0]) ? dt.get(b[0]) : 99));
+    const travelSub = TS.length ? TS[0][1] : null;
     if (famTrip || (has('fam') && travelSub)) {
       const sub = travelSub || (has('food') ? 'Food' : 'Misc');
       return ['famtravel', sub];
@@ -316,8 +445,10 @@
     if (has('maint')) return ['personal', 'Personal Maintenance'];
     if (has('med') || has('health')) return ['personal', 'Health'];
     if (has('food')) return [has('home') ? 'household' : 'personal', 'Food'];
-    if (has('ent')) return [has('home') ? 'household' : 'personal', 'Entertainment'];
+    if (has('ent') || has('drinks')) return [has('home') ? 'household' : 'personal', 'Entertainment'];
     if (has('shopping')) return [has('home') ? 'household' : 'personal', 'Shopping'];
+    if (has('education')) return ['personal', 'Misc'];
+    if (has('charity')) return ['misc', null];
     // family allowances (family member mentioned, nothing more specific)
     if (has('mom') && !has('dad') && !has('krishna')) return ['family', 'Mom Allowance'];
     if (has('dad') && !has('mom') && !has('krishna')) return ['family', 'Dad Allowance'];
@@ -372,6 +503,7 @@
 
     const { amount, currency } = parseAmount(tt);
     let type = detectType(tt, sources);
+    if (type === 'income' && (detect(tt).has('insurance') || /\btaco bell\b/.test(tt))) type = 'expense';
     const date = ymd(parseDate(tt, today));
     const d = { type, amount, currency, date, bucket: null, sub: null, person: null, note: '', raw: String(raw || '').trim(), split: null, confident: true };
 
@@ -426,6 +558,8 @@
         }
       }
       d.bucket = b; d.sub = sb;
+      if (!learned && rule.choices) d.choices = rule.choices.map(c => ({ bucket: c[0], sub: c[1] || null }));
+      if (!learned && rule.missing) d.missing = rule.missing;
       if (!ok) d.confident = false;
     }
     if (d.amount === null) d.confident = false;
@@ -445,7 +579,7 @@
   const TR = { sip: 'SIP', sips: 'SIPs', emi: 'EMI', upi: 'UPI', mummy: 'Mom', mumma: 'Mom', mummyji: 'Mom', mom: 'Mom', mommy: 'Mom', maa: 'Mom', ma: 'Mom', mother: 'Mom', papa: 'Dad', dad: 'Dad', daddy: 'Dad', pappa: 'Dad', father: 'Dad', bhai: 'Krishna', bhaiya: 'Krishna', brother: 'Krishna', dawai: 'medicines', dawaai: 'medicines', dawa: 'medicines', khana: 'food', sabzi: 'vegetables', sabji: 'vegetables', doodh: 'milk', kiraya: 'rent', bijli: 'electricity', kapde: 'clothes', chai: 'chai' };
   const AMT_RE = /(?:₹|rs\.?|inr|\$|usd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
   const DATE_RE = /\b(?:today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)?(?: of)?(?: \w+)?|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
-  const FILLER = new Set(('um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
+  const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
   const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
   const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
   const cap = s => s && !/^[a-z][A-Z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s || '';
@@ -543,5 +677,5 @@
     return out;
   }
 
-  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

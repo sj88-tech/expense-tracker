@@ -1,0 +1,195 @@
+# text | type | bucket | sub
+Give ₹500 to mom for her test reports from Apex diagnostics | expense | mommed |
+paid for papa's blood test at Lal PathLabs 1200 | expense | dadmed |
+mom's MRI 6500 | expense | mommed |
+thyrocare package for dad 1800 | expense | dadmed |
+x-ray for mummy 700 | expense | mommed |
+ultrasound for mom 2200 | expense | mommed |
+eye checkup for dad 600 | expense | dadmed |
+dentist for mom 3000 | expense | mommed |
+my blood test 900 | expense | personal | Health
+dermatologist consultation 1200 | expense | personal | Health
+bought vitamins 800 | expense | personal | Health
+zomatoe 340 | expense | personal | Food
+swigy 280 | expense | personal | Food
+blinkt groceries 650 | expense | household | Grocery
+starbuks 420 | expense | personal | Food
+netflx 649 | expense | personal | Subscriptions
+spotfy 119 | expense | personal | Subscriptions
+uber to the airport 900 | expense | personal | Travel
+ola to the station with mom and dad 450 | expense | famtravel | Cab
+rapido 60 | expense | personal | Travel
+indigo flight to Delhi 5600 | expense | personal | Travel
+flights to Singapore for the family 48000 | expense | famtravel | Flight
+hotel in Singapore for our family trip 32000 | expense | famtravel | Accommodation
+Grab to Marina Bay 18 | expense | personal | Travel
+grab with mom to the hotel 22 | expense | famtravel | Cab
+EZ-Link top up 20 | expense | personal | Travel
+MRT 3 | expense | personal | Travel
+kopi and kaya toast 6 | expense | personal | Food
+chicken rice at the hawker centre 5 | expense | personal | Food
+laksa 7 | expense | personal | Food
+FairPrice groceries 45 | expense | household | Grocery
+Sheng Siong 38 | expense | household | Grocery
+Shopee order 29 | expense | personal | Shopping
+Lazada 55 | expense | personal | Shopping
+Watsons 24 | expense | personal | Personal Maintenance
+Guardian pharmacy 18 | expense | personal | Health
+polyclinic visit 40 | expense | personal | Health
+Universal Studios tickets 82 | expense | personal | Entertainment
+Gardens by the Bay 28 | expense | personal | Entertainment
+Singtel bill 45 | expense | personal | Internet
+SP services bill 120 | expense | household | Electricity
+Tiger beer 12 | expense | personal | Entertainment
+Din Tai Fung dinner 90 | expense | personal | Food
+Toast Box breakfast 8 | expense | personal | Food
+GrabFood 24 | expense | personal | Food
+foodpanda 19 | expense | personal | Food
+Gong Cha 6 | expense | personal | Food
+Daiso 12 | expense | personal | Shopping
+Uniqlo jacket 79 | expense | personal | Shopping
+Charles & Keith bag 89 | expense | personal | Shopping
+ActiveSG gym 3 | expense | personal | Health
+visa for Singapore 2800 | expense | personal | Travel
+family visa fees 9000 | expense | famtravel | Visa
+travel insurance 1200 | expense | personal | Travel
+forex card load 50000 | expense | personal | Travel
+souvenirs for the family 1500 | expense | famtravel |
+Klook tickets 3200 | expense | personal | Travel
+makemytrip booking 14000 | expense | personal | Travel
+Agoda 8800 | expense | personal | Travel
+Airbnb in Goa 12000 | expense | personal | Travel
+petrol 2500 | expense | personal | Travel
+parking 60 | expense | personal | Travel
+fastag recharge 1000 | expense | personal | Travel
+toll 150 | expense | personal | Travel
+metro recharge 500 | expense | personal | Travel
+chai 20 | expense | personal | Food
+samosa and chai 40 | expense | personal | Food
+momos 120 | expense | personal | Food
+dosa 90 | expense | personal | Food
+vada pav 30 | expense | personal | Food
+Haldiram 340 | expense | personal | Food
+Chaayos 260 | expense | personal | Food
+Third Wave coffee 380 | expense | personal | Food
+Blue Tokai 420 | expense | personal | Food
+cold brew 250 | expense | personal | Food
+bubble tea 220 | expense | personal | Food
+cake for mom's birthday 900 | expense | gifts |
+flowers for Maau 800 | expense | gifts | Maau Maau
+bouquet 600 | expense | gifts |
+gift card 2000 | expense | gifts |
+shagun for cousin's wedding 2100 | expense | gifts |
+anniversary gift for Maau 5000 | expense | gifts | Maau Maau
+Ferns n Petals 1200 | expense | gifts |
+Nykaa order 1450 | expense | personal | Personal Maintenance
+lipstick 899 | expense | personal | Personal Maintenance
+sunscreen 650 | expense | personal | Personal Maintenance
+perfume 3200 | expense | personal | Personal Maintenance
+hair spa 1500 | expense | personal | Personal Maintenance
+massage 2500 | expense | personal | Personal Maintenance
+threading 60 | expense | personal | Personal Maintenance
+face wash 350 | expense | personal | Personal Maintenance
+Purplle 700 | expense | personal | Personal Maintenance
+Myntra 1800 | expense | personal | Shopping
+Ajio 2300 | expense | personal | Shopping
+kurta 1200 | expense | personal | Shopping
+saree for myself 4500 | expense | personal | Shopping
+sneakers 6000 | expense | personal | Shopping
+Zara 3990 | expense | personal | Shopping
+Amazon 1299 | expense | personal | Shopping
+Meesho 499 | expense | personal | Shopping
+sofa for the house 32000 | expense | household | Shopping
+new mattress 18000 | expense | household | Shopping
+air fryer 6500 | expense | household | Shopping
+water purifier service 900 | expense | household |
+bedsheets 1400 | expense | household | Shopping
+IKEA 4500 | expense | household | Shopping
+Pepperfry 9000 | expense | household | Shopping
+maid salary 4000 | expense | household | Misc
+cook 5000 | expense | household | Misc
+dhobi 300 | expense | household | Misc
+pest control 1200 | expense | household | Misc
+Urban Company cleaning 1500 | expense | household | Misc
+rent 18000 | expense | household | Misc
+society maintenance 2500 | expense | household | Misc
+Indane gas 950 | expense | household | Misc
+electricity bill 2100 | expense | household | Electricity
+BESCOM 1800 | expense | household | Electricity
+water bill 400 | expense | household | Misc
+JioFiber 999 | expense | household | Internet
+ACT Fibernet 1100 | expense | household | Internet
+wifi 999 | expense | household | Internet
+Airtel recharge 299 | expense | personal | Internet
+Jio 719 | expense | personal | Internet
+phone bill 599 | expense | personal | Internet
+international roaming pack 2999 | expense | personal | Internet
+Netflix 649 | expense | personal | Subscriptions
+Hotstar 299 | expense | personal | Subscriptions
+YouTube Premium 129 | expense | personal | Subscriptions
+iCloud 75 | expense | personal | Subscriptions
+Audible 199 | expense | personal | Subscriptions
+Duolingo 300 | expense | personal | Subscriptions
+movie 400 | expense | personal | Entertainment
+PVR 560 | expense | personal | Entertainment
+BookMyShow 900 | expense | personal | Entertainment
+concert tickets 4500 | expense | personal | Entertainment
+standup show 800 | expense | personal | Entertainment
+bowling with friends 900 | expense | personal | Entertainment
+drinks with friends 2200 | expense | personal | Entertainment
+beer 400 | expense | personal | Entertainment
+PS5 game 4500 | expense | personal | Entertainment
+Steam 1200 | expense | personal | Entertainment
+gym 2500 | expense | personal | Health
+yoga class 800 | expense | personal | Health
+cult fit 1999 | expense | personal | Health
+protein powder 2800 | expense | personal | Health
+badminton court 400 | expense | personal | Health
+therapy session 2000 | expense | personal | Health
+spectacles 3500 | expense | personal | Health
+Figma 1000 | expense | business | Software & Tools
+Ahrefs 8300 | expense | business | Software & Tools
+Claude Pro 1700 | expense | business | Software & Tools
+ChatGPT plus 1950 | expense | business | Software & Tools
+Canva 499 | expense | business | Software & Tools
+domain renewal 900 | expense | business | Software & Tools
+Hostinger 2400 | expense | business | Software & Tools
+Google Workspace 136 | expense | business | Software & Tools
+Webflow 1400 | expense | business | Software & Tools
+Zapier 1700 | expense | business | Software & Tools
+new monitor 15000 | expense | business | Equipment
+laptop stand 1800 | expense | business | Equipment
+webcam 2500 | expense | business | Equipment
+printer ink 900 | expense | business | Equipment
+ring light 1200 | expense | business | Equipment
+WeWork day pass 800 | expense | business | Co-working
+coworking 6000 | expense | business | Co-working
+work internet 1200 | expense | business | Internet
+health insurance for parents 30000 | expense | family | Health Insurance
+mediclaim 21000 | expense | family | Health Insurance
+LIC premium 12000 | expense | family | Health Insurance
+Star Health renewal 24000 | expense | family | Health Insurance
+sent mom 5000 | expense | family | Mom Allowance
+mummy ko 3000 diye | expense | family | Mom Allowance
+papa ko 2000 bheje | expense | family | Dad Allowance
+bhai ko pocket money 1500 | expense | family | Krishna Allowance
+gave Krishna 2000 for college | expense | family | Krishna Allowance
+transferred dad 10000 | expense | family | Dad Allowance
+Udemy course 499 | expense | personal | Misc
+books 800 | expense | personal | Misc
+temple donation 501 | expense | misc |
+donated to charity 2000 | expense | misc |
+lunch at the airport 600 | expense | personal | Food
+coffee at Changi 8 | expense | personal | Food
+dinner on our family trip to Goa 2600 | expense | famtravel | Food
+cab to hospital with mom 350 | expense | famtravel | Cab
+medicines for mom from Apollo 900 | expense | mommed |
+1mg order for dad 1400 | expense | dadmed |
+pharmeasy 650 | expense | personal | Health
+Lent Rahul 2000 | lent | loans |
+Rahul paid me back 2000 | repaid_to_me | loans |
+borrowed 1000 from Priya | borrowed | loans |
+Taco paid 1200 dollars | income | income | Taco
+Qualtivate invoice 40000 | income | income | Qualtivate
+SIP 10000 | investment | investments |
+Amazon refund 799 | refund | personal | Shopping

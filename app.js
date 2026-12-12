@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.8.0';
+  const VERSION = '1.9.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -418,76 +418,100 @@
     if (h) h.innerHTML = listening ? 'Take your time. It stops on its own after 8 seconds of quiet, or tap <b>Done</b>.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
     if (d) { d.style.display = listening || !quickDraft ? '' : 'none'; d.textContent = listening ? 'Done' : 'Preview'; }
   }
-  // One listener, reused every time. iPhone Safari can go deaf if a new one is created per use.
-  let recog = null; let running = false; let finishing = false; let gotWords = false; let deafTimer = null;
-  function getRecog() {
-    if (recog) return recog;
-    const r = new SR();
+  // Mic. iPhone Safari's speech engine is fragile, so: a fresh listener per tap, started straight from the tap,
+  // the old one fully aborted first, a watchdog that offers the keyboard mic if no sound arrives, and a log for diagnosis.
+  let recog = null; let running = false; let finishing = false; let gotWords = false; let deafTimer = null; let heardAudio = false; let session = 0;
+  const MICLOG_MAX = 60;
+  function micLog(ev, extra) {
+    try {
+      const log = JSON.parse(localStorage.getItem('xt_miclog') || '[]');
+      log.push(new Date().toTimeString().slice(0, 8) + ' #' + session + ' ' + ev + (extra ? ' ' + extra : ''));
+      localStorage.setItem('xt_miclog', JSON.stringify(log.slice(-MICLOG_MAX)));
+    } catch (_) {}
+  }
+  function killRecog() {
+    const r = recog; recog = null; running = false;
+    if (!r) return;
+    r.onstart = r.onresult = r.onerror = r.onend = r.onaudiostart = r.onsoundstart = r.onspeechstart = null;
+    try { r.abort(); } catch (_) {}
+  }
+  function newRecog() {
+    killRecog();
+    const r = new SR(); const me = session;
     r.lang = 'en-IN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-    r.onstart = () => { running = true; };
+    r.onstart = () => { if (recog !== r) return; running = true; micLog('start'); };
+    r.onaudiostart = () => { if (recog !== r) return; heardAudio = true; micLog('audio'); };
+    r.onspeechstart = () => { if (recog !== r) return; heardAudio = true; micLog('speech'); };
     r.onresult = ev => {
-      if (!wantListen && !finishing) return;
+      if (recog !== r || (!wantListen && !finishing)) return;
       let fin = '', interim = '';
       for (let i = 0; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
       const heard = (fin + ' ' + interim).replace(/\s+/g, ' ').trim();
-      if (heard) { lastHeard = Date.now(); autoTry = false; gotWords = true; clearTimeout(deafTimer); }
+      if (heard) { if (!gotWords) micLog('words'); lastHeard = Date.now(); autoTry = false; gotWords = true; heardAudio = true; clearTimeout(deafTimer); hideKeyboardOffer(); }
       const b = $('#say'); if (b) b.value = [baseText, heard].filter(Boolean).join(' ');
     };
     r.onerror = ev => {
+      if (recog !== r) return;
+      micLog('error', ev.error);
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
         wantListen = false;
-        if (autoTry) { autoTry = false; return; } // iPhone may need a tap before the mic can start: just wait for it
+        if (autoTry) { autoTry = false; return; }
         const s = $('#capState'); if (s) s.textContent = 'Mic not available';
-        const h = $('#capHint'); if (h) h.innerHTML = 'Allow the microphone for Sterling, or tap the box and use the <b>mic on your keyboard</b>.';
+        offerKeyboard('Your iPhone blocked the mic for Sterling just now.');
       }
     };
     r.onend = () => {
-      running = false;
+      if (recog !== r) return;
+      running = false; micLog('end');
       const b = $('#say'); if (b) baseText = b.value.trim();
-      // iPhone ends listening on its own after a pause: quietly carry on unless you tapped Done or it's been quiet for 8 seconds
+      // iPhone stops after a pause: carry on with a fresh listener unless you tapped Done or it's been quiet for 8 seconds
       if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < SILENCE) {
-        setTimeout(() => { if (wantListen && !safeStart()) { wantListen = false; listening = false; clearSilence(); setCapUI(); } }, 150);
+        setTimeout(() => { if (wantListen && me === session && !startRecog()) { wantListen = false; listening = false; clearSilence(); setCapUI(); } }, 120);
         return;
       }
       const wasFinishing = finishing;
       listening = false; wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
+      recog = null;
       if (!layer || layer.kind !== 'capture') return;
       if (b && b.value.trim() && (wasFinishing || gotWords)) showQuickPreview(); else setCapUI();
     };
     recog = r; return r;
   }
-  function safeStart() {
-    const r = getRecog();
-    if (running) return true;
-    try { r.start(); listening = true; setCapUI(); return true; } catch (e) { return false; }
+  function startRecog() {
+    try { newRecog().start(); listening = true; setCapUI(); return true; } catch (e) { micLog('start-failed', e && e.name); return false; }
   }
+  function offerKeyboard(why) {
+    const h = $('#capHint'); if (!h) return;
+    h.innerHTML = `${why ? esc(why) + ' ' : ''}<button class="btn ghost" data-act="kbmic" style="margin-top:10px">Use the keyboard mic instead</button>`;
+  }
+  function hideKeyboardOffer() { const h = $('#capHint'); if (h && h.querySelector('[data-act=kbmic]')) setCapUI(); }
   function showDeaf() {
+    micLog('deaf', heardAudio ? 'audio-but-no-words' : 'no-audio');
     const s = $('#capState'); if (s) s.textContent = 'Not hearing anything';
-    const h = $('#capHint'); if (h) h.innerHTML = 'The mic is on but no words are coming through. Tap <b>Done</b>, then tap the box and use the <b>mic on your keyboard</b>. Closing Sterling fully and reopening also resets it.';
+    offerKeyboard("iPhone's mic for web apps isn't passing words through right now.");
   }
   function clearSilence() { if (silenceTimer) { clearInterval(silenceTimer); silenceTimer = null; } }
+  // Must be called straight from a tap: iPhone only lets the mic start inside the tap itself.
   function startListening() {
     if (!SR) return;
     const box = $('#say'); if (!box) return;
-    baseText = box.value.trim(); wantListen = true; finishing = false; gotWords = false; lastHeard = Date.now();
+    session++; micLog('tap');
+    baseText = box.value.trim(); wantListen = true; finishing = false; gotWords = false; heardAudio = false; lastHeard = Date.now();
     quickDraft = null; const qp = $('#quickPreview'); if (qp) qp.innerHTML = '';
-    const begin = () => {
-      if (!safeStart()) { wantListen = false; listening = false; setCapUI(); showDeaf(); return; }
-      if (!silenceTimer) silenceTimer = setInterval(() => { if (listening && wantListen && Date.now() - lastHeard > SILENCE) finishListening(); }, 400);
-      clearTimeout(deafTimer); deafTimer = setTimeout(() => { if (listening && !gotWords) showDeaf(); }, 5000);
-    };
-    if (running) { try { recog.stop(); } catch (_) {} setTimeout(begin, 300); } else begin();
+    if (!startRecog()) { wantListen = false; listening = false; setCapUI(); showDeaf(); return; }
+    if (!silenceTimer) silenceTimer = setInterval(() => { if (listening && wantListen && Date.now() - lastHeard > SILENCE) finishListening(); }, 400);
+    clearTimeout(deafTimer); deafTimer = setTimeout(() => { if (listening && !gotWords) showDeaf(); }, 4500);
   }
   function finishListening() {
-    // stop() lets the last words arrive before onend fires
     wantListen = false; finishing = true; clearSilence(); clearTimeout(deafTimer);
-    if (running && recog) { try { recog.stop(); } catch (_) { running = false; listening = false; finishing = false; showQuickPreview(); } }
-    else { listening = false; finishing = false; showQuickPreview(); }
+    if (running && recog) { try { recog.stop(); } catch (_) { killRecog(); listening = false; finishing = false; showQuickPreview(); } }
+    else { killRecog(); listening = false; finishing = false; showQuickPreview(); }
+    // safety: if iPhone never reports the end, don't hang on "Listening…"
+    const me = session; setTimeout(() => { if (finishing && me === session) { killRecog(); listening = false; finishing = false; showQuickPreview(); } }, 1500);
   }
   function stopListening() {
     wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
-    if (running && recog) { try { recog.stop(); } catch (_) {} }
-    listening = false;
+    killRecog(); listening = false;
   }
   function buildDraft(text) {
     const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
@@ -498,7 +522,10 @@
     const b = $('#say'); const text = b ? b.value.trim() : '';
     const qp = $('#quickPreview'); if (!qp) return;
     if (!text) { quickDraft = null; qp.innerHTML = ''; setCapUI(); return; }
-    const d = quickDraft = buildDraft(text);
+    renderQuick(quickDraft = buildDraft(text));
+  }
+  function renderQuick(d) {
+    const qp = $('#quickPreview'); if (!qp) return;
     const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
     const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : (d.currency === 'USD' ? `$${Number(d.amount).toLocaleString('en-IN')} <span class="muted small">≈ ${money(d.amount * d.rate)}</span>` : money(d.amount));
     let what;
@@ -513,8 +540,10 @@
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
         <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
         ${splitLine}
-        ${d.warnBucket ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
+        ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
+      ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
+      ${d.missing ? `<div class="small" style="color:var(--warn);margin-top:12px">This looks like <b>${esc(window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label)}</b>, but that isn't one of your buckets.</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label)}</button>` : ''}
       <div class="row" style="margin-top:14px;gap:8px">
         <button class="btn ghost" data-act="quickedit" style="flex:1">Edit</button>
         <button class="btn" data-act="quicksave" style="flex:2;min-height:46px;font-size:15px">${needsEdit ? 'Fix & save' : 'Save'}</button>
@@ -760,6 +789,7 @@
 
       <div class="cap">Parser</div>
       <div class="between small"><span class="muted">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Reset</button>' : ''}</div>
+      <button class="btn ghost" data-act="miclog">Mic report</button>
       <div class="small muted" style="text-align:center;padding:10px 0">Sterling ${VERSION} · ${entries.length} entries stored on this phone</div>
     </div>`;
   }
@@ -1074,6 +1104,31 @@
       case 'toreview': toReview(); break;
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
       case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
+      case 'kbmic': { stopListening(); setCapUI(); const b = $('#say'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } const h = $('#capHint'); if (h) h.innerHTML = 'Now tap the <b>mic on your keyboard</b> (bottom right) and speak. Tap <b>Preview</b> when done.'; const d = $('#doneBtn'); if (d) { d.style.display = ''; d.textContent = 'Preview'; } break; }
+      case 'miclog': {
+        let log = []; try { log = JSON.parse(localStorage.getItem('xt_miclog') || '[]'); } catch (_) {}
+        $('#layer').innerHTML = `<div class="overlay"><div class="between"><button class="iconbtn" data-act="settings" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">Mic report</h1><span style="width:44px"></span></div>
+          <div class="small muted">If the mic misbehaves, screenshot this and send it to Claude. It only lists what the mic did, never what you said.</div>
+          <div class="card" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.6;white-space:pre-wrap">${esc(log.slice(-40).join('\n') || 'Nothing yet.')}</div>
+          <div class="small muted">iOS ${esc((navigator.userAgent.match(/OS (\d+[_\d]*)/) || ['', '?'])[1].replace(/_/g, '.'))} · ${window.navigator.standalone ? 'home screen app' : 'Safari tab'}</div></div>`;
+        layer = { kind: 'miclog' }; break;
+      }
+      case 'pickchoice': {
+        const d = quickDraft || draft; if (!d || !d.choices) break;
+        const c = d.choices[Number(el.dataset.i)]; d.bucket = c.bucket; d.sub = c.sub; d.choices = null; d.warnBucket = false; d.confident = true;
+        if (d.raw) { learnFrom(d.raw, c.bucket, c.sub, learn); settings.ctxAt = 0; persist(); }
+        if (d.raw && !d.titleEdited) { const ds = window.XT.describe(d.raw, d); d.title = ds.title; }
+        if (quickDraft === d) renderQuick(d); else openReview();
+        break;
+      }
+      case 'addmissing': {
+        const d = quickDraft || draft; if (!d || !d.missing) break;
+        const def = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing);
+        if (def && !bucketById(def.id)) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(def))); saveBuckets(); }
+        if (quickDraft === d) showQuickPreview(); else { const re = buildDraft(d.raw || ''); d.bucket = re.bucket; d.sub = re.sub; d.missing = null; openReview(); }
+        toast('Added ' + (def ? def.label : 'bucket'));
+        break;
+      }
       case 'manual': closeLayer(); draft = { type: 'expense', amount: null, currency: 'INR', rate: settings.usdRate || 85, date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false, manual: true }; parsedCat = null; editingId = null; openReview(); setTimeout(() => { const a = $('#f_amt'); if (a) a.focus(); }, 60); break;
       case 'again': closeLayer(); openCapture(''); break;
       case 'close': closeLayer(); render(); break;
