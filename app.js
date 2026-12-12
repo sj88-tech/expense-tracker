@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.10.0';
+  const VERSION = '1.11.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -546,6 +546,7 @@
   function buildDraft(text) {
     const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
     parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
+    d.suggested = { bucket: d.bucket, sub: d.sub || null };
     return Object.assign(d, { rate: settings.usdRate || 85, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null, fromQuick: true });
   }
   function showQuickPreview() {
@@ -553,6 +554,59 @@
     const qp = $('#quickPreview'); if (!qp) return;
     if (!text) { quickDraft = null; qp.innerHTML = ''; setCapUI(); return; }
     renderQuick(quickDraft = buildDraft(text));
+    if (aiReady()) { quickDraft.aiPending = true; renderQuick(quickDraft); clearTimeout(aiTimer); const d = quickDraft; aiTimer = setTimeout(() => aiCheck(d), 900); }
+  }
+  /* ---------- Gemini: checks each entry through your own Google Sheet script ---------- */
+  let aiTimer = null; let aiSeq = 0;
+  function aiReady() { return !!(settings.aiOn && settings.sheetUrl && navigator.onLine !== false); }
+  async function sheetCall(body, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
+    try {
+      const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+      return await res.json();
+    } finally { if (to) clearTimeout(to); }
+  }
+  function aiContext() {
+    return { today: todayYmd(), home: 'INR', incomeSources: settings.incomeSources,
+      buckets: BUCKETS.map(b => ({ id: b.id, label: b.label, subs: b.subs })), corrections: (settings.corrections || []).slice(-25) };
+  }
+  async function aiCheck(d) {
+    const me = ++aiSeq; const text = d.raw;
+    let j = null;
+    try { j = await sheetCall({ ai: text, ctx: aiContext() }, 9000); } catch (_) { j = null; }
+    if (me !== aiSeq) return;
+    d.aiPending = false;
+    if (j && j.ok && j.entry) aiMerge(d, j.entry);
+    else if (j && j.error === 'nokey') { settings.aiOn = false; persist(); }
+    if (layer && layer.kind === 'capture' && quickDraft === d) renderQuick(d);
+    else if (layer && layer.kind === 'review' && draft === d && !editingId) openReview();
+  }
+  function aiMerge(d, a) {
+    if (a.type && TYPES[a.type]) d.type = a.type;
+    if (d.amount == null && typeof a.amount === 'number' && a.amount > 0) { d.amount = a.amount; d.warnAmount = false; }
+    if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
+    if (d.type === 'expense' || d.type === 'refund') {
+      const b = bucketById(a.bucket);
+      if (b && !['income', 'loans', 'investments'].includes(b.id)) {
+        const sameAsRules = b.id === d.bucket;
+        d.bucket = b.id;
+        d.sub = a.sub && b.subs.includes(a.sub) ? a.sub : (sameAsRules && b.subs.includes(d.sub) ? d.sub : (b.subs.length ? null : null));
+        if (!sameAsRules) d.missing = null;
+        d.choices = null; d.warnBucket = !a.confident && b.id === 'misc';
+      }
+      d.person = null;
+    } else if (d.type === 'income') {
+      d.bucket = 'income'; const src = settings.incomeSources.find(x => a.sub && x.toLowerCase() === String(a.sub).toLowerCase()); if (src) d.sub = src; d.choices = null; d.missing = null;
+    } else if (d.type === 'investment') {
+      d.bucket = 'investments'; if (a.sub && window.XT.INVEST_SUBS.includes(a.sub)) d.sub = a.sub; d.choices = null; d.missing = null;
+    } else {
+      d.bucket = 'loans'; d.sub = null; if (a.person) { d.person = String(a.person).trim().replace(/^./, c => c.toUpperCase()); d.warnPerson = false; } d.choices = null; d.missing = null;
+    }
+    if (!d.titleEdited && a.title) d.title = String(a.title).trim().slice(0, 48);
+    if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
+    if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
+    d.ai = true; d.suggested = { bucket: d.bucket, sub: d.sub || null };
   }
   function renderQuick(d) {
     const qp = $('#quickPreview'); if (!qp) return;
@@ -570,6 +624,7 @@
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
         <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
         ${splitLine}
+        ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? '<div class="small muted" style="margin-top:6px">✨ Sorted by Gemini</div>' : ''}
         ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
@@ -717,6 +772,9 @@
       out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: d.currency === 'USD' ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null });
     }
     // learn from corrections
+    if ((e.type === 'expense' || e.type === 'refund') && d.raw && d.suggested && (d.suggested.bucket !== e.bucket || (d.suggested.sub || null) !== (e.sub || null))) {
+      settings.corrections = (settings.corrections || []).filter(x => x.t !== d.raw.slice(0, 80)).concat([{ t: d.raw.slice(0, 80), b: e.bucket, s: e.sub || null }]).slice(-40);
+    }
     if ((e.type === 'expense' || e.type === 'refund') && parsedCat && d.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(d.raw, e.bucket, e.sub, learn); settings.ctxAt = 0;
     for (const x of out) upsert(x);
     const wasQuick = d.fromQuick && !editingId;
@@ -806,6 +864,15 @@
         <div class="row"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button><button class="btn ghost" data-act="resync">Send everything again</button></div>
         <div class="small muted">${settings.sheetUrl ? (queue.length ? `⚠ ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected.'}</div>
         ${settings.sheetUrl ? '' : '<button class="link" data-act="sheetguide" style="text-align:left">Don’t have a sheet yet? Make my Sheet →</button>'}
+      </div>
+
+      <div class="cap">Smarter sorting with Gemini</div>
+      <div class="card col" style="gap:10px">
+        ${!settings.sheetUrl ? '<div class="small muted">Connect your Google Sheet first. Gemini works through it, so your key stays in your own Google account.</div>'
+          : settings.aiOn ? `<div class="small" style="color:var(--good)">✓ Connected. Gemini checks each entry and Sterling's own rules learn from it.</div><button class="btn ghost" data-act="gemoff">Disconnect Gemini</button>`
+          : `<div class="small muted">Optional. Paste a Gemini API key from aistudio.google.com. It's sent once to your own Google Sheet script and isn't kept on this phone. With Google AI Pro, your monthly credits cover it.</div>
+             <input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off">
+             <button class="btn" style="min-height:44px;font-size:14px" data-act="gemon">Connect Gemini</button>`}
       </div>
 
       <div class="cap">Dollar rate</div>
@@ -1044,6 +1111,7 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai) { settings.aiOn = j.ai; persist(); }
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
     let n = 0;
@@ -1219,6 +1287,23 @@
         draft = null; editingId = null; break;
       }
       case 'sync': sync(true); break;
+      case 'gemon': {
+        const k = (($('#gemKey') || {}).value || '').trim();
+        if (!k) { toast('Paste your key first'); break; }
+        toast('Checking your key…');
+        let j = null; try { j = await sheetCall({ setGeminiKey: k }, 20000); } catch (_) {}
+        const inp = $('#gemKey'); if (inp) inp.value = '';
+        if (j && j.ok && j.connected) { settings.aiOn = true; persist(); toast('Gemini connected'); openSettings(); }
+        else if (j && j.error === 'key') toast('Google didn’t accept that key. Check it and try again.');
+        else if (j && j.error === 'limit') toast('Google says the key is out of quota. Check billing in AI Studio.');
+        else if (j && /doGet|aiHandle|not defined|Unknown/i.test(String(j.error || ''))) toast('Your sheet script needs the latest version first.');
+        else toast('Couldn’t reach Gemini just now. Try again in a minute.');
+        break;
+      }
+      case 'gemoff': {
+        try { await sheetCall({ setGeminiKey: '' }, 15000); } catch (_) {}
+        settings.aiOn = false; persist(); toast('Gemini disconnected'); openSettings(); break;
+      }
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
         if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { toast('That doesn’t look like an Apps Script web app link'); break; }

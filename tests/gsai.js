@@ -1,0 +1,18 @@
+const fs=require('fs');let props={};const sent=[];
+global.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
+global.ContentService={createTextOutput:s=>({setMimeType(){return s}}),MimeType:{JSON:1}};
+global.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,deleteProperty:k=>delete props[k]})};
+global.UrlFetchApp={fetch:(url,o)=>{sent.push({url,key:o.headers['x-goog-api-key'],body:JSON.parse(o.payload)});
+  if(o.headers['x-goog-api-key']==='BAD')return{getResponseCode:()=>400,getContentText:()=>'{"error":{"message":"API key not valid. Please pass a valid API key."}}'};
+  if(url.includes('gemini-flash-latest'))return{getResponseCode:()=>404,getContentText:()=>'not found'};
+  const ping=JSON.parse(o.payload).contents[0].parts[0].text==='ping';
+  const out=ping?{ok:true}:{type:'expense',amount:500,bucket:'mommed',sub:null,title:'Test reports for Mom',note:null,confident:true};
+  return{getResponseCode:()=>200,getContentText:()=>JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(out)}]}}]})}}};
+eval(fs.readFileSync('/home/claude/app/google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;');
+const P=b=>JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}));
+console.log('bad key:',P({setGeminiKey:'BAD'}),'stored:',!!props.GEMINI_KEY);
+console.log('good key:',P({setGeminiKey:'GOOD'}),'stored:',props.GEMINI_KEY,'model saved:',props.GEMINI_MODEL);
+const r=P({ai:'give 500 to mom for test reports',ctx:{today:'2026-12-12',incomeSources:['Taco'],buckets:[{id:'mommed',label:"Mom's Medical",subs:[]},{id:'misc',label:'Misc',subs:[]}],corrections:[{t:'apex',b:'mommed',s:null}]}});
+console.log('ai:',r);
+console.log('prompt has buckets:',sent.at(-1).body.systemInstruction.parts[0].text.includes("mommed = \"Mom's Medical\""),'| corrections:',sent.at(-1).body.systemInstruction.parts[0].text.includes('"apex" -> mommed'));
+console.log('disconnect:',P({setGeminiKey:''}),'stored:',!!props.GEMINI_KEY, '| ai now:',P({ai:'x'}));

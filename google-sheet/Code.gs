@@ -789,12 +789,13 @@ function doGet(e) {
     var props = PropertiesService.getScriptProperties(), bl = null, cx = null;
     try { bl = JSON.parse(props.getProperty('buckets') || 'null'); } catch (_) {}
     try { cx = JSON.parse(props.getProperty('ctx') || 'null'); } catch (_) {}
-    return json({ ok: true, entries: out, buckets: bl, ctx: cx });
+    return json({ ok: true, entries: out, buckets: bl, ctx: cx, ai: !!aiKey() });
   }
   return json({ ok: true, app: 'sterling' });
 }
 
 function doPost(e) {
+  try { var pre = JSON.parse(e.postData.contents); var aiRes = aiHandle(pre); if (aiRes) return json(aiRes); } catch (err) { return json({ ok: false, error: String(err && err.message || err) }); }
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -873,4 +874,76 @@ function fromShortcut(body) {
   if (!body.commit) return { ok: true, summary: summary };
   applyOps(entries.map(function (x) { return { op: 'upsert', id: x.id, row: XT.toRow(x) }; }));
   return { ok: true, summary: 'Saved: ' + summary };
+}
+
+/* ======================= Gemini (optional smarter sorting) =======================
+   Your Gemini key lives only in this script's hidden settings (Script Properties). */
+var AI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+function aiKey() { return PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') || ''; }
+function aiCall(key, system, user, schema) {
+  var props = PropertiesService.getScriptProperties();
+  var preferred = props.getProperty('GEMINI_MODEL');
+  var models = preferred ? [preferred].concat(AI_MODELS.filter(function (m) { return m !== preferred; })) : AI_MODELS;
+  var lastErr = '';
+  for (var i = 0; i < models.length; i++) {
+    var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema } };
+    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', {
+      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+    var code = res.getResponseCode(); var txt = res.getContentText();
+    if (code === 200) {
+      if (preferred !== models[i]) props.setProperty('GEMINI_MODEL', models[i]);
+      var j = JSON.parse(txt);
+      var part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0];
+      return { ok: true, model: models[i], data: part ? JSON.parse(part.text) : null };
+    }
+    lastErr = code + ' ' + txt.slice(0, 200);
+    if (code === 400 && /API key|API_KEY/i.test(txt) || code === 401 || code === 403) return { ok: false, error: 'key', detail: lastErr };
+    if (code === 429) return { ok: false, error: 'limit', detail: lastErr };
+    // 404 (model not available) or 5xx: try the next model
+  }
+  return { ok: false, error: 'failed', detail: lastErr };
+}
+var AI_SCHEMA = { type: 'OBJECT', properties: {
+  type: { type: 'STRING', enum: ['expense', 'income', 'lent', 'repaid_to_me', 'borrowed', 'repaid_by_me', 'investment', 'refund'] },
+  amount: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
+  bucket: { type: 'STRING' }, sub: { type: 'STRING', nullable: true }, person: { type: 'STRING', nullable: true },
+  title: { type: 'STRING' }, note: { type: 'STRING', nullable: true },
+  splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, confident: { type: 'BOOLEAN' } },
+  required: ['type', 'bucket', 'title', 'confident'] };
+function aiSystem(c) {
+  var lines = (c.buckets || []).map(function (b) { return '- ' + b.id + ' = "' + b.label + '"' + (b.subs && b.subs.length ? ' (sub-buckets: ' + b.subs.map(function (s) { return '"' + s + '"'; }).join(', ') + ')' : ''); });
+  return [
+    'You turn one spoken or typed personal-finance note into a structured entry for the Sterling expense tracker.',
+    'Today is ' + c.today + '. Home currency: ' + (c.home || 'INR') + '. The user may speak English, Hindi, Hinglish or Singlish.',
+    'Types: expense (money spent), income (money earned, sources: ' + (c.incomeSources || []).join(', ') + '), lent (user gave a loan to someone), borrowed (user took a loan), repaid_to_me (someone returned money they owed the user), repaid_by_me (user returned borrowed money), investment (SIPs, stocks, gold), refund (money back from a purchase).',
+    'Money given to a family member for their upkeep is an expense (family allowance), not a loan, unless the user says it is a loan.',
+    'For expense and refund, pick bucket (use the id) and sub (exact sub-bucket text, or null) ONLY from this list:',
+    lines.join('\n'),
+    'For income use bucket "income" with sub = the source name. For investment use bucket "investments". For loans use bucket "loans" and set person.',
+    'Medical costs for a parent go to that parent\'s medical bucket if one exists. Things for a family trip go to the family travel bucket. Choose the closest bucket; use "misc" only if nothing fits.',
+    'title: 2 to 5 words, clean, Title-case first word, like "Cab · Ladakh trip", "Test reports for Mom", "Given to Mom". No amounts.',
+    'note: only if the user gave extra detail worth keeping, as one clean sentence in English; otherwise null.',
+    'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
+    'If the user split a bill with someone, set splitPerson and splitShare (their share; half if not said).',
+    'confident: false if the note is ambiguous.',
+    (c.corrections && c.corrections.length ? 'The user corrected these before; follow their preferences:\n' + c.corrections.map(function (x) { return '- "' + x.t + '" -> ' + x.b + (x.s ? ' / ' + x.s : ''); }).join('\n') : '')
+  ].join('\n');
+}
+function aiHandle(body) {
+  if (body.setGeminiKey !== undefined) {
+    var key = String(body.setGeminiKey || '').trim();
+    var props = PropertiesService.getScriptProperties();
+    if (!key) { props.deleteProperty('GEMINI_KEY'); return { ok: true, connected: false }; }
+    var test = aiCall(key, 'Reply with JSON {"ok": true}.', 'ping', { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } } });
+    if (!test.ok) return { ok: false, error: test.error, detail: test.detail };
+    props.setProperty('GEMINI_KEY', key);
+    return { ok: true, connected: true, model: test.model };
+  }
+  if (body.ai !== undefined) {
+    var k = aiKey(); if (!k) return { ok: false, error: 'nokey' };
+    var r = aiCall(k, aiSystem(body.ctx || {}), String(body.ai).slice(0, 600), AI_SCHEMA);
+    return r.ok ? { ok: true, entry: r.data, model: r.model } : { ok: false, error: r.error };
+  }
+  return null;
 }
