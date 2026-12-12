@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.12.1';
+  const VERSION = '1.12.2';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -41,15 +41,16 @@
     LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc']
   };
   // Countries for home and travel. pack = Sterling's local vocabulary pack, if it has one.
-  const COUNTRIES = [
-    ['in', 'India', 'INR', 'in'], ['sg', 'Singapore', 'SGD', 'sg'], ['th', 'Thailand', 'THB'], ['my', 'Malaysia', 'MYR'], ['id', 'Indonesia', 'IDR'],
-    ['ph', 'Philippines', 'PHP'], ['vn', 'Vietnam', 'VND'], ['lk', 'Sri Lanka', 'LKR'], ['np', 'Nepal', 'NPR'], ['ae', 'UAE', 'AED'],
-    ['jp', 'Japan', 'JPY'], ['kr', 'South Korea', 'KRW'], ['hk', 'Hong Kong', 'HKD'], ['cn', 'China', 'CNY'], ['us', 'USA', 'USD'], ['gb', 'UK', 'GBP'],
-    ['eu', 'Europe (euro)', 'EUR'], ['ch', 'Switzerland', 'CHF'], ['au', 'Australia', 'AUD'], ['nz', 'New Zealand', 'NZD'], ['ca', 'Canada', 'CAD']
-  ];
+  const PACKS = { in: 'in', sg: 'sg' };
+  const COUNTRY_DATA = 'af Afghanistan AFN|al Albania ALL|dz Algeria DZD|ad Andorra EUR|ao Angola AOA|ag Antigua and Barbuda XCD|ar Argentina ARS|am Armenia AMD|aw Aruba AWG|au Australia AUD|at Austria EUR|az Azerbaijan AZN|bs Bahamas BSD|bh Bahrain BHD|bd Bangladesh BDT|bb Barbados BBD|by Belarus BYN|be Belgium EUR|bz Belize BZD|bj Benin XOF|bt Bhutan BTN|bo Bolivia BOB|ba Bosnia and Herzegovina BAM|bw Botswana BWP|br Brazil BRL|bn Brunei BND|bg Bulgaria BGN|bf Burkina Faso XOF|bi Burundi BIF|kh Cambodia KHR|cm Cameroon XAF|ca Canada CAD|cv Cape Verde CVE|cf Central African Republic XAF|td Chad XAF|cl Chile CLP|cn China CNY|co Colombia COP|km Comoros KMF|cg Congo XAF|cd Congo (DRC) CDF|cr Costa Rica CRC|ci Côte d\'Ivoire XOF|hr Croatia EUR|cu Cuba CUP|cy Cyprus EUR|cz Czechia CZK|dk Denmark DKK|dj Djibouti DJF|dm Dominica XCD|do Dominican Republic DOP|ec Ecuador USD|eg Egypt EGP|sv El Salvador USD|gq Equatorial Guinea XAF|er Eritrea ERN|ee Estonia EUR|sz Eswatini SZL|et Ethiopia ETB|fj Fiji FJD|fi Finland EUR|fr France EUR|ga Gabon XAF|gm Gambia GMD|ge Georgia GEL|de Germany EUR|gh Ghana GHS|gr Greece EUR|gd Grenada XCD|gt Guatemala GTQ|gn Guinea GNF|gw Guinea-Bissau XOF|gy Guyana GYD|ht Haiti HTG|hn Honduras HNL|hk Hong Kong HKD|hu Hungary HUF|is Iceland ISK|in India INR|id Indonesia IDR|ir Iran IRR|iq Iraq IQD|ie Ireland EUR|il Israel ILS|it Italy EUR|jm Jamaica JMD|jp Japan JPY|jo Jordan JOD|kz Kazakhstan KZT|ke Kenya KES|ki Kiribati AUD|xk Kosovo EUR|kw Kuwait KWD|kg Kyrgyzstan KGS|la Laos LAK|lv Latvia EUR|lb Lebanon LBP|ls Lesotho LSL|lr Liberia LRD|ly Libya LYD|li Liechtenstein CHF|lt Lithuania EUR|lu Luxembourg EUR|mo Macau MOP|mg Madagascar MGA|mw Malawi MWK|my Malaysia MYR|mv Maldives MVR|ml Mali XOF|mt Malta EUR|mh Marshall Islands USD|mr Mauritania MRU|mu Mauritius MUR|mx Mexico MXN|fm Micronesia USD|md Moldova MDL|mc Monaco EUR|mn Mongolia MNT|me Montenegro EUR|ma Morocco MAD|mz Mozambique MZN|mm Myanmar MMK|na Namibia NAD|nr Nauru AUD|np Nepal NPR|nl Netherlands EUR|nz New Zealand NZD|ni Nicaragua NIO|ne Niger XOF|ng Nigeria NGN|kp North Korea KPW|mk North Macedonia MKD|no Norway NOK|om Oman OMR|pk Pakistan PKR|pw Palau USD|ps Palestine ILS|pa Panama PAB|pg Papua New Guinea PGK|py Paraguay PYG|pe Peru PEN|ph Philippines PHP|pl Poland PLN|pt Portugal EUR|pr Puerto Rico USD|qa Qatar QAR|ro Romania RON|ru Russia RUB|rw Rwanda RWF|kn Saint Kitts and Nevis XCD|lc Saint Lucia XCD|vc Saint Vincent and the Grenadines XCD|ws Samoa WST|sm San Marino EUR|st São Tomé and Príncipe STN|sa Saudi Arabia SAR|sn Senegal XOF|rs Serbia RSD|sc Seychelles SCR|sl Sierra Leone SLE|sg Singapore SGD|sk Slovakia EUR|si Slovenia EUR|sb Solomon Islands SBD|so Somalia SOS|za South Africa ZAR|kr South Korea KRW|ss South Sudan SSP|es Spain EUR|lk Sri Lanka LKR|sd Sudan SDG|sr Suriname SRD|se Sweden SEK|ch Switzerland CHF|sy Syria SYP|tw Taiwan TWD|tj Tajikistan TJS|tz Tanzania TZS|th Thailand THB|tl Timor-Leste USD|tg Togo XOF|to Tonga TOP|tt Trinidad and Tobago TTD|tn Tunisia TND|tr Turkey TRY|tm Turkmenistan TMT|tv Tuvalu AUD|ug Uganda UGX|ua Ukraine UAH|ae UAE AED|gb UK GBP|us USA USD|uy Uruguay UYU|uz Uzbekistan UZS|vu Vanuatu VUV|va Vatican City EUR|ve Venezuela VES|vn Vietnam VND|ye Yemen YER|zm Zambia ZMW|zw Zimbabwe ZWG';
+  const COUNTRIES = COUNTRY_DATA.split('|').map(x => { const i = x.indexOf(' '), j = x.lastIndexOf(' '); const id = x.slice(0, i); return [id, x.slice(i + 1, j), x.slice(j + 1), PACKS[id]]; });
   const countryById = id => COUNTRIES.find(c => c[0] === id);
   const HOME = () => settings.home || 'INR';
-  const curSym = c => (CUR[c] || [c + ' '])[0];
+  const curSym = c => {
+    if (CUR[c]) return CUR[c][0];
+    try { const p = new Intl.NumberFormat('en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find(x => x.type === 'currency'); if (p && p.value) return p.value.length > 1 && /[A-Z]{2}/.test(p.value) ? p.value + ' ' : p.value; } catch (_) {}
+    return c + ' ';
+  };
   const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
   const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + curSym(HOME()) + v.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); };
   // how much of your home currency one unit of `c` is worth
@@ -346,7 +347,7 @@
     if (!rows.length) return '';
     return `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Trips</div><div class="col" style="gap:8px">${rows.map(([x, v]) => `<div class="between small"><span>✈ ${esc(x.name)}${x === t ? ' <span class="muted">· now</span>' : ''}</span><span class="num">${money(v)}</span></div>`).join('')}</div></div>`;
   }
-  let tripForm = null;
+  let tripForm = null; const rateTried = new Set();
   function openTrip() {
     layer = { kind: 'trip' };
     const t = activeTrip();
@@ -367,14 +368,14 @@
       </div>`;
       return;
     }
-    if (!tripForm) tripForm = { country: (COUNTRIES.find(c => c[0] !== settings.homeCountry) || COUNTRIES[1])[0], len: '7', end: '', withFamily: false };
+    if (!tripForm) tripForm = { country: ((settings.trips || []).slice(-1)[0] || {}).countryId || (settings.homeCountry === 'sg' ? 'in' : 'sg'), len: '7', end: '', withFamily: false };
     const f = tripForm; const c = countryById(f.country);
-    const quick = ['sg', 'th', 'my', 'id', 'ph', 'vn', 'ae', 'lk'].filter(x => x !== settings.homeCountry);
+
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><h1 style="font-size:17px">Travel mode</h1><span style="width:44px"></span></div>
       <div class="cap">Where are you going?</div>
-      <div class="chips">${quick.map(id => { const k = countryById(id); return `<button class="chip ${f.country === id ? 'on' : ''}" data-act="tripc" data-c="${id}">${esc(k[1])}</button>`; }).join('')}</div>
-      <select class="setin" id="tripCountry">${COUNTRIES.filter(k => k[0] !== settings.homeCountry).map(k => `<option value="${k[0]}" ${f.country === k[0] ? 'selected' : ''}>${esc(k[1])} · ${k[2]}</option>`).join('')}</select>
+      <input class="setin" id="tripSearch" placeholder="Search any country" autocomplete="off" autocorrect="off" value="${esc(f.q || '')}">
+      <div class="list" id="tripList">${tripListHtml(f)}</div>
       <div class="cap">How long?</div>
       <div class="chips">${[['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['pick', 'Pick date'], ['', 'Not sure']].map(([v, l]) => `<button class="chip ${f.len === v ? 'on' : ''}" data-act="tripl" data-l="${v}">${l}</button>`).join('')}</div>
       ${f.len === 'pick' ? `<input class="setin" id="tripEndPick" type="date" min="${todayYmd()}" value="${esc(f.end)}">` : ''}
@@ -384,7 +385,20 @@
       <div style="flex:1"></div>
       <button class="btn" data-act="tripstart">Start travel mode</button>
     </div>`;
-    if (!rateFor(c[2])) fetchRates().then(() => { if (layer && layer.kind === 'trip' && !activeTrip()) openTrip(); });
+    if (!rateFor(c[2]) && !rateTried.has(c[2])) { rateTried.add(c[2]); fetchRates().then(() => { if (layer && layer.kind === 'trip' && !activeTrip() && rateFor(c[2])) openTrip(); }); }
+  }
+  function tripListHtml(f) {
+    const q = String(f.q || '').trim().toLowerCase();
+    let list;
+    if (q) list = COUNTRIES.filter(k => k[0] !== settings.homeCountry && (k[1].toLowerCase().includes(q) || k[2].toLowerCase() === q)).sort((a, b) => (a[1].toLowerCase().startsWith(q) ? 0 : 1) - (b[1].toLowerCase().startsWith(q) ? 0 : 1)).slice(0, 8);
+    else {
+      // places you've been before first, then common picks
+      const past = [...new Set((settings.trips || []).slice().reverse().map(t => t.countryId).filter(Boolean))];
+      const ids = [f.country, ...past, 'sg', 'th', 'ae', 'my', 'id', 'vn', 'jp', 'gb', 'us', 'fr'].filter((x, i, a) => x && x !== settings.homeCountry && a.indexOf(x) === i).slice(0, 6);
+      list = ids.map(countryById).filter(Boolean);
+    }
+    if (!list.length) return '<div class="field"><span class="small muted">No country matches that.</span></div>';
+    return list.map(k => `<button class="field" data-act="tripc" data-c="${k[0]}" style="width:100%;text-align:left;background:${f.country === k[0] ? 'var(--surface2, #1E2125)' : 'transparent'};border:0;border-bottom:1px solid var(--line2);color:var(--text)"><span style="flex:1">${esc(k[1])}</span><span class="muted small">${esc(k[2])}</span>${f.country === k[0] ? '<span style="color:var(--good);margin-left:8px">✓</span>' : ''}</button>`).join('');
   }
   function startTrip() {
     const f = tripForm; const c = countryById(f.country); if (!c) return;
@@ -1275,7 +1289,7 @@
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
     if (c.name) settings.name = c.name;
     if (c.usdRate) settings.usdRate = c.usdRate;
-    if (c.home && CUR[c.home]) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; }
+    if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; }
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
     if (Array.isArray(c.trips)) settings.trips = c.trips;
     if (c.trip && c.trip.id) settings.trip = c.trip;
@@ -1285,7 +1299,7 @@
   // entries can come back from the sheet: keep their fields to plain, expected values
   function cleanEntry(e) {
     const t = (v, n) => v == null ? null : String(v).slice(0, n);
-    return { id: String(e.id).slice(0, 60), date: e.date, type: e.type, amount: e.amount, currency: CUR[e.currency] ? e.currency : HOME(), origAmount: typeof e.origAmount === 'number' ? e.origAmount : null, rate: typeof e.rate === 'number' ? e.rate : null,
+    return { id: String(e.id).slice(0, 60), date: e.date, type: e.type, amount: e.amount, currency: /^[A-Z]{3}$/.test(e.currency || '') ? e.currency : HOME(), origAmount: typeof e.origAmount === 'number' ? e.origAmount : null, rate: typeof e.rate === 'number' ? e.rate : null,
       trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
       createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null };
   }
@@ -1342,7 +1356,7 @@
       const r = await fetch('https://open.er-api.com/v6/latest/' + HOME()); const j = await r.json();
       if (j && j.rates) {
         const out = Object.assign({}, settings.rates);
-        for (const c of Object.keys(CUR)) if (j.rates[c] > 0 && c !== HOME()) { const v = 1 / j.rates[c]; out[c] = v >= 1 ? round2(v) : Math.round(v * 1e6) / 1e6; }
+        for (const c of Object.keys(j.rates)) if (/^[A-Z]{3}$/.test(c) && j.rates[c] > 0 && c !== HOME()) { const v = 1 / j.rates[c]; out[c] = v >= 1 ? round2(v) : Math.round(v * 1e6) / 1e6; }
         // keep a rate you typed yourself for the currency of your current trip
         const t = activeTrip(); if (t && t.rateManual && settings.rates[t.currency]) out[t.currency] = settings.rates[t.currency];
         settings.rates = out; settings.rateDate = todayYmd(); if (HOME() === 'INR' && out.USD) settings.usdRate = out.USD; persist(); return true;
@@ -1403,7 +1417,7 @@
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
       case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
       case 'trip': closeLayer(); openTrip(); break;
-      case 'tripc': tripForm.country = el.dataset.c; openTrip(); break;
+      case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
       case 'tripl': { const p = $('#tripEndPick'); if (p) tripForm.end = p.value; tripForm.len = el.dataset.l; openTrip(); break; }
       case 'tripw': tripForm.withFamily = el.dataset.w === '1'; openTrip(); break;
       case 'tripstart': startTrip(); break;
@@ -1464,7 +1478,8 @@
       case 'dtype': changeType(el.dataset.t); break;
       case 'cur': {
         readFields();
-        const opts = [...new Set([HOME(), activeTrip() && activeTrip().currency, 'USD', ...Object.keys(settings.rates || {})].filter(Boolean))];
+        const recent = entries.slice(-200).map(e => e.currency).filter(c => c && c !== HOME());
+        const opts = [...new Set([HOME(), activeTrip() && activeTrip().currency, 'USD', ...recent].filter(Boolean))].slice(0, 6);
         draft.currency = opts[(opts.indexOf(draft.currency) + 1) % opts.length]; draft.rate = rateFor(draft.currency) || draft.rate || null;
         if (draft.currency !== HOME() && !rateFor(draft.currency)) fetchRates([draft.currency]).then(() => { if (draft && !draft.rate) { draft.rate = rateFor(draft.currency); if (layer && layer.kind === 'review') openReview(); } });
         openReview(); break;
@@ -1610,12 +1625,13 @@
     }
     if (t.id === 's_name') { settings.name = t.value.trim(); persist(); }
     if (t.id === 'b_name') { const p = $('#bPrevName'); if (p) p.textContent = t.value.trim() || 'Name'; }
+    if (t.id === 'tripSearch' && tripForm) { tripForm.q = t.value; const l = $('#tripList'); if (l) l.innerHTML = tripListHtml(tripForm); return; }
     if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
     const t = ev.target;
     if (t.id === 'tripEnd') { const tr = activeTrip(); if (tr) { tr.end = t.value || null; tr.askAfter = null; persist(); openTrip(); } return; }
-    if (t.id === 'tripCountry' && tripForm) { tripForm.country = t.value; openTrip(); return; }
+
     if (t.id === 'homeCountry') {
       const c = countryById(t.value); if (!c) return;
       if (c[2] !== HOME() && entries.length && !confirm(`Your ${entries.length} entries are stored in ${HOME()}. Switch your home currency to ${c[2]}? Old amounts stay as they are; new ones are kept in ${c[2]}.`)) { t.value = settings.homeCountry; return; }
@@ -1633,7 +1649,7 @@
           // a fresh install restoring a backup: bring back buckets, home currency, trips and preferences too
           const o = j.settings;
           if (Array.isArray(o.buckets) && o.buckets.length) { window.XT.setBuckets(o.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
-          if (o.home && CUR[o.home]) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; }
+          if (o.home && /^[A-Z]{3}$/.test(o.home)) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; }
           if (o.redirects && typeof o.redirects === 'object') { settings.redirects = o.redirects; window.XT.setRedirects(o.redirects); }
           if (Array.isArray(o.trips)) settings.trips = o.trips.slice(-50);
           if (Array.isArray(o.corrections)) settings.corrections = o.corrections.slice(-40);
