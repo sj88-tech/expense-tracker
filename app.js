@@ -880,7 +880,7 @@
   }
 
   /* ================= sheet guide + backup reminders ================= */
-  const TEMPLATE_COPY_URL = 'TEMPLATE_PLACEHOLDER';
+  const TEMPLATE_COPY_URL = 'https://docs.google.com/spreadsheets/d/1naXWpT-tIA_qCiO2g1zFe3HMkM6GFQsmF6EgsISD6ck/copy';
   function openSheetGuide(from) {
     layer = { kind: 'sheetguide', from: from || 'settings' };
     const step = (n, title, body) => `<div class="card row" style="align-items:flex-start;gap:14px"><span style="width:30px;height:30px;border-radius:15px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0">${n}</span><div style="flex:1"><div style="font-weight:600;color:var(--bright)">${title}</div><div class="small muted" style="margin-top:4px;line-height:1.55">${body}</div></div></div>`;
