@@ -1,0 +1,12 @@
+const fs=require('fs');
+let rows=[[...Array(17)].map((_,i)=>'h'+i)];
+const log={getLastRow:()=>rows.length,getRange:(r,c,nr,nc)=>({getValues:()=>rows.slice(r-1,r-1+nr).map(x=>x.slice(0,nc)),setValues:v=>{v.forEach((row,i)=>{rows[r-1+i]=row.slice()})}}),deleteRow:r=>rows.splice(r-1,1)};
+global.SpreadsheetApp={getActive:()=>({getSheetByName:()=>log})};
+global.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
+global.ContentService={createTextOutput:s=>({setMimeType(){return s}}),MimeType:{JSON:1}};
+eval(fs.readFileSync('../google-sheet/Code.gs','utf8'));
+const row=id=>[id,'2026-12-12','2026-12','Expense','Personal','Food',100,'INR','','','','x',100,0,0,0,'t'];
+const post=ops=>JSON.parse(doPost({postData:{contents:JSON.stringify({ops})}}));
+console.log(post([{op:'upsert',id:'a',row:row('a')},{op:'upsert',id:'b',row:row('b')},{op:'upsert',id:'c',row:row('c')}]));
+let r=row('b');r[6]=999;console.log(post([{op:'upsert',id:'b',row:r},{op:'delete',id:'a'},{op:'delete',id:'zz'}]));
+console.log(rows.slice(1).map(x=>x[0]+':'+x[6]).join(' '));

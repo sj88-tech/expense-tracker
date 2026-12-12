@@ -1,0 +1,15 @@
+require('../parser.js');const X=globalThis.XT;
+const B=JSON.parse(JSON.stringify(X.DEFAULT_BUCKETS));
+B.splice(B.length-1,0,{id:'c_pets',label:'Pets',color:'#fff',subs:['Vet','Food'],words:'dog, supertails, grooming',subWords:{Vet:'vet, vaccination for bruno',Food:'kibble, dog food'}});
+X.setBuckets(B);
+const T=t=>{const d=X.parseText(t,{});return d.bucket+' '+(d.sub||'')};
+console.log('vet 1200 ->',T('vet 1200'));
+console.log('dog food 900 ->',T('dog food 900'));
+console.log('supertails order 700 ->',T('supertails order 700'));
+console.log('grooming for the dog 800 ->',T('grooming for the dog 800'));
+console.log('haircut 500 (unchanged) ->',T('haircut 500'));
+console.log('coffee 200 (unchanged) ->',T('coffee 200'));
+X.setBuckets(B.filter(b=>b.id!=='famtravel')); X.setRedirects({famtravel:'personal'});
+console.log('famtravel deleted, cab family trip ->',T('cab for our family trip 400'));
+X.setRedirects({famtravel:'household'});
+console.log('famtravel -> household, flight family trip ->',T('flights for the family trip 9000'));

@@ -8,7 +8,7 @@ global.UrlFetchApp={fetch:(url,o)=>{sent.push({url,key:o.headers['x-goog-api-key
   const ping=JSON.parse(o.payload).contents[0].parts[0].text==='ping';
   const out=ping?{ok:true}:{type:'expense',amount:500,bucket:'mommed',sub:null,title:'Test reports for Mom',note:null,confident:true};
   return{getResponseCode:()=>200,getContentText:()=>JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(out)}]}}]})}}};
-eval(fs.readFileSync('/home/claude/app/google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;');
+eval(fs.readFileSync('../google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;');
 const P=b=>JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}));
 console.log('bad key:',P({setGeminiKey:'BAD'}),'stored:',!!props.GEMINI_KEY);
 console.log('good key:',P({setGeminiKey:'GOOD'}),'stored:',props.GEMINI_KEY,'model saved:',props.GEMINI_MODEL);

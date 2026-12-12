@@ -31,7 +31,7 @@ try:
     E=lambda: pg.evaluate("__ledger.entries.map(e=>e.bucket+'/'+e.sub+':'+e.amount).join(', ')")
     print('entries:', E())
     pid=pg.evaluate("__ledger.settings.buckets.find(b=>b.label==='Pets').id")
-    pg.click('[data-act=settings]'); pg.click(f'[data-act=editbucket][data-b="{pid}"]'); pg.click('[data-act=bdelete]'); pg.click('[data-act=bdelete]'); pg.wait_for_timeout(50)
+    pg.click('[data-act=settings]'); pg.click(f'[data-act=editbucket][data-b="{pid}"]'); pg.click('[data-act=bdelete]'); pg.click('[data-act=bdelto][data-to=misc]'); pg.wait_for_timeout(50)
     print('after delete:', E())
     pg.reload(); pg.wait_for_timeout(200); print('after reload greeting:', pg.inner_text('h1'), '| setup shown again:', pg.is_visible('[data-act=su_next]'), '| buckets:', pg.evaluate("__ledger.settings.buckets.map(b=>b.label).join(', ')"))
     print('errors',errs); b.close()

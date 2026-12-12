@@ -100,13 +100,30 @@
     return best;
   }
 
-  function parseAmount(t) {
-    const usd = /\$|\bdollars?\b|\busd\b|\bbucks\b/.test(t);
+  // Currencies said out loud. Order matters: specific names before generic ones ("sri lankan rupees" before "rupees").
+  const CUR_WORDS = [
+    ['USD', /\b(usd|us dollars?|american dollars?)\b|\bus\$/], ['SGD', /\b(sgd|singapore dollars?|sing dollars?)\b|\bs\$/],
+    ['AUD', /\b(aud|australian dollars?)\b|\ba\$/], ['CAD', /\b(cad|canadian dollars?)\b/], ['HKD', /\b(hkd|hong kong dollars?)\b/], ['NZD', /\b(nzd|new zealand dollars?)\b/],
+    ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
+    ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\b(php|pesos?)\b/], ['VND', /₫|\b(vnd|dong)\b/],
+    ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b/],
+    ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b/],
+    ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?=\s|\d|$)/]
+  ];
+  // The currency a sentence names, or null. "dollars" alone means the local dollar when travelling (e.g. SGD), else US dollars.
+  function detectCurrency(t, dollar) {
+    for (const [code, re] of CUR_WORDS) if (re.test(t)) return code;
+    if (/\$|\bdollars?\b|\bbucks\b/.test(t)) return dollar || 'USD';
+    return null;
+  }
+  function parseAmount(t, ctx) {
+    ctx = ctx || {};
+    const named = detectCurrency(t, ctx.dollar);
     let clean = t.replace(/(\d),(?=\d)/g, '$1');
     // dictation sometimes splits a number: "four ₹50" / "four rupees 50" for 450, "two ₹99" for 299
     const DIG = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
     clean = clean.replace(/\b(one|two|three|four|five|six|seven|eight|nine)\s*(₹|rs\.?|rupees?)\s*(\d{2})\b/g, (m, w, cur, n) => '₹' + DIG[w] + n);
-    const re = /(₹|\brs\.?|\binr|\$)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|crores?|hundred)?\b/g;
+    const re = /(₹|\brs\.?|\binr|\$|€|£|¥|฿|₱|₫|₩|\brm)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|crores?|hundred)?\b/g;
     let m, best = null, marked = null;
     while ((m = re.exec(clean))) {
       let v = parseFloat(m[2]);
@@ -120,7 +137,7 @@
     }
     let amount = marked !== null ? marked : best;
     if (amount === null) amount = wordNumbers(clean);
-    return { amount: amount === null ? null : Math.round(amount * 100) / 100, currency: usd ? 'USD' : 'INR' };
+    return { amount: amount === null ? null : Math.round(amount * 100) / 100, currency: named || ctx.currency || 'INR', named: !!named };
   }
 
   /* ---------- people ---------- */
@@ -329,7 +346,29 @@
 
   const escRe = x => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Words the user's own buckets add: custom buckets/sub-buckets, and family members' allowance names.
+  // "What goes in here?" words you gave a bucket or sub-bucket win over the built-in rules
+  function wordsHit(list, t) {
+    if (!list) return -1;
+    const nt = norm(t); const st = ' ' + nt.trim().split(' ').map(stem).join(' ') + ' ';
+    let best = -1;
+    for (const w of String(list).split(',')) {
+      const n = norm(w).trim(); if (!n || n.length < 2) continue;
+      const sn = n.split(' ').map(stem).join(' ');
+      if (nt.includes(' ' + n + ' ') || st.includes(' ' + sn + ' ')) best = Math.max(best, n.length);
+    }
+    return best;
+  }
+  function wordsMatch(t) {
+    let hit = null;
+    for (const b of BUCKETS) {
+      const sw = b.subWords || {};
+      for (const sub of b.subs) { const n = wordsHit(sw[sub], t); if (n > 0 && (!hit || n > hit.n)) hit = { n, pair: [b.id, sub] }; }
+      const n = wordsHit(b.words, t); if (n > 0 && (!hit || n > hit.n)) hit = { n, pair: [b.id, null] };
+    }
+    return hit ? hit.pair : null;
+  }
   function customMatch(t) {
+    const w = wordsMatch(t); if (w) return w;
     for (const b of BUCKETS) {
       if (b.id === 'family') {
         for (const sub of b.subs) {
@@ -366,11 +405,14 @@
     return sub;
   }
   // Make sure a guess points at a bucket/sub-bucket that still exists in the user's list.
+  let REDIRECT = {};
+  function setRedirects(map) { REDIRECT = Object.assign({}, map || {}); }
   function settle(pair) {
     let [bid, sub] = pair;
     let b = bucketById(bid);
     // a default bucket the user removed: fall back to the nearest one they still have
     const FALLBACK = { mommed: [['family', 'Others'], ['personal', 'Health']], dadmed: [['family', 'Others'], ['personal', 'Health']], famtravel: [['personal', 'Travel']], gifts: [['personal', 'Shopping']], business: [['personal', 'Misc']] };
+    if (!b && REDIRECT[bid] && bucketById(REDIRECT[bid])) { const to = REDIRECT[bid]; const f = (FALLBACK[bid] || []).find(x => x[0] === to); sub = f ? f[1] : null; bid = to; b = bucketById(bid); }
     if (!b && FALLBACK[bid]) { for (const f of FALLBACK[bid]) if (bucketById(f[0])) { bid = f[0]; sub = f[1]; b = bucketById(bid); break; } }
     if (!b) return ['misc', null, false];
     if (sub && !b.subs.includes(sub) && b.aliases && b.aliases[sub] && b.subs.includes(b.aliases[sub])) sub = b.aliases[sub];
@@ -423,7 +465,7 @@
     TS.sort((a, b) => (dt.has(a[0]) ? dt.get(a[0]) : 99) - (dt.has(b[0]) ? dt.get(b[0]) : 99));
     const travelSub = TS.length ? TS[0][1] : null;
     if (famTrip || (has('fam') && travelSub)) {
-      const sub = travelSub || (has('food') ? 'Food' : 'Misc');
+      const sub = travelSub || (has('food') || has('foodApp') ? 'Food' : 'Misc');
       return ['famtravel', sub];
     }
     if (has('grocery')) return ['household', 'Grocery'];
@@ -501,8 +543,9 @@
     const t = ' ' + String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim() + ' ';
     const tt = t.trim();
 
-    const { amount, currency } = parseAmount(tt);
     let type = detectType(tt, sources);
+    // income in "dollars" is US dollars even while travelling somewhere with its own dollar
+    let { amount, currency } = parseAmount(tt, { currency: ctx.currency, dollar: type === 'income' ? 'USD' : ctx.dollar });
     if (type === 'income' && (detect(tt).has('insurance') || /\btaco bell\b/.test(tt))) type = 'expense';
     const date = ymd(parseDate(tt, today));
     const d = { type, amount, currency, date, bucket: null, sub: null, person: null, note: '', raw: String(raw || '').trim(), split: null, confident: true };
@@ -556,6 +599,11 @@
           }
           ok = true;
         }
+      }
+      // on a family trip, everyday travel, food and outings count as family travel
+      if (ctx.familyTrip && currency === (ctx.currency || currency) && !learned && b === 'personal' && ['Travel', 'Food', 'Entertainment', 'Shopping', 'Misc', null].includes(sb || null)) {
+        const ft = classifyExpense(tt + ' family trip');
+        if (ft[2] && ft[0] !== 'personal' && ft[0] !== 'misc' && bucketById(ft[0])) { b = ft[0]; sb = ft[1]; }
       }
       d.bucket = b; d.sub = sb;
       if (!learned && rule.choices) d.choices = rule.choices.map(c => ({ bucket: c[0], sub: c[1] || null }));
@@ -655,7 +703,7 @@
       owed: e.type === 'lent' ? e.amount : e.type === 'repaid_to_me' ? -e.amount : e.type === 'borrowed' ? -e.amount : e.type === 'repaid_by_me' ? e.amount : 0
     };
   }
-  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Title', 'Note', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
+  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount', 'Currency', 'Original amount', 'Person', 'Title', 'Note', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
   function toRow(e) {
     const f = effectOf(e); const b = bucketById(e.bucket);
     const label = b ? b.label : SPECIAL_LABELS[e.bucket] || 'Misc';
@@ -663,19 +711,20 @@
   }
   // A parsed draft -> one or two finished entries (two when a split creates a loan)
   function draftToEntries(d, rate, idFn) {
-    const r = d.currency === 'USD' ? (rate || 85) : 1;
+    const home = arguments[3] || 'INR';
+    const r = d.currency !== home ? (rate || 85) : 1;
     const inr = Math.round(d.amount * r * 100) / 100;
     const now = Date.now();
-    const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? r : null,
+    const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency !== home ? d.amount : null, rate: d.currency !== home ? r : null,
       bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, title: d.title || '', note: d.note || '', createdAt: now, group: null, splitTotal: null };
     const out = [e];
     if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
       const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
       e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
-      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, title: 'Split: ' + (d.title || ''), note: '', createdAt: now + 1, group: group, splitTotal: null });
+      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency !== home ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, title: 'Split: ' + (d.title || ''), note: '', createdAt: now + 1, group: group, splitTotal: null });
     }
     return out;
   }
 
-  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

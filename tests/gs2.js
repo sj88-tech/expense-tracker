@@ -1,0 +1,14 @@
+const fs=require('fs');
+let rows=[[...Array(18)].map((_,i)=>'h'+i)]; let props={};
+const log={getLastRow:()=>rows.length,getRange:(r,c,nr,nc)=>({getValues:()=>rows.slice(r-1,r-1+nr).map(x=>x.slice(0,nc)),setValues:v=>{v.forEach((row,i)=>{rows[r-1+i]=row.slice()})}}),deleteRow:r=>rows.splice(r-1,1)};
+global.SpreadsheetApp={getActive:()=>({getSheetByName:()=>log})};
+global.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
+global.ContentService={createTextOutput:s=>({setMimeType(){return s}}),MimeType:{JSON:1}};
+global.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,deleteProperty:k=>delete props[k]})};
+let n=0; global.Utilities={getUuid:()=>'abcd-'+(n++)+'-efgh-ijkl-mnop'};
+eval(fs.readFileSync('../google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;globalThis.doGet=doGet;');
+const P=b=>JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}));
+console.log(P({ops:[],ctx:{people:['Rahul'],incomeSources:['Taco','Qualtivate'],learn:{chaayos:{bucket:'personal',sub:'Food',at:1}},usdRate:84.5}}));
+for (const t of ['Swiggy 450','Chaayos 220','Lent Rahul 2,000','Dinner 3000 split with Priya','Taco paid 1,200 dollars','coffee yesterday','Lent 500','Electricity bill 2,100 yesterday','one lakh twenty five thousand from qualtivate']) console.log(t.padEnd(44), P({say:t}).summary);
+console.log(P({say:'Dinner 3000 split with Priya',commit:true}).summary);
+const g=JSON.parse(doGet({parameter:{pull:'1'}})); console.log('pull',g.entries.map(e=>e.type+':'+e.amount+':'+e.person).join(', '), 'rows',rows.length-1, 'rowlen', rows[1].length);
