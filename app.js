@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.15.0';
+  const VERSION = '1.16.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -84,6 +84,8 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const monthLabel = m => { const [y, mo] = m.split('-').map(Number); return MONTHS[mo - 1] + ' ' + y; };
   const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return ymd(d).slice(0, 7); };
+  // "Today", "Yesterday", "Sat, 12 Dec", and the year when it isn't this year
+  const niceDay = s => !s ? 'Pick a date' : dayLabel(s) + (s.slice(0, 4) !== todayYmd().slice(0, 4) && !/^(Today|Yesterday)$/.test(dayLabel(s)) ? ' ' + s.slice(0, 4) : '');
   const dayLabel = s => {
     const t = todayYmd(); if (s === t) return 'Today';
     const y = new Date(); y.setDate(y.getDate() - 1); if (s === ymd(y)) return 'Yesterday';
@@ -95,6 +97,7 @@
   const LOAN_TYPES = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
 
   const ICON = {
+    cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
     gear: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
     mic: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -268,14 +271,14 @@
     const pending = settings.sheetUrl && queue.length ? `<div class="small" style="text-align:center;color:var(--warn)">${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet. Keep Sterling on your home screen until it syncs. <button class="link" data-act="sync">Sync now</button></div>` : '';
 
     return `<div class="col" style="gap:18px">
-      <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
+      <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
       ${tripBar()}
       ${recapCard()}
       <div class="card" style="padding:18px">
         <div class="small muted">Spent this month</div>
         <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:2px;color:var(--bright)">${money(t.spend)}</div>
-        <div class="small muted" style="margin-top:4px;font-size:13px">Earned <span class="num" style="color:var(--good)">${money(t.income)}</span> · <button data-act="tab" data-v="people" style="all:unset;cursor:pointer">Owed to you <span class="num" style="color:var(--warn)">${money(owedToMe)}</span></button></div>
+        <div class="small muted" style="margin-top:4px;font-size:13px">Earned <span class="num" style="color:var(--good)">${money(t.income)}</span> · ${owedToMe > 0.5 ? `<button class="owedpill" data-act="tab" data-v="people">Owed to you <span class="num" style="color:var(--warn)">${money(owedToMe)}</span>${ICON.chev}</button>` : `<button data-act="tab" data-v="people" style="all:unset;cursor:pointer">Owed to you <span class="num">${money(0)}</span></button>`}</div>
         ${monthBudgetBar(m, daysLeft)}
         <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-top:16px">
           <button class="btn" data-act="capture" data-m="speak" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px">${ICON.micS}Speak</button>
@@ -285,10 +288,10 @@
       </div>
       ${backupCard()}
       <div>
-        <div class="between"><h2>This month</h2><button class="link" data-act="limits">Budgets</button></div>
+        <div class="between"><h2>This month</h2><button class="slink" data-act="limits">Budgets${ICON.chev}</button></div>
         ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to give it a monthly budget, and Sterling warns you at 90% and when you go over.</div>`}
       </div>
-      <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
+      <div class="between"><h2>Recent</h2><button class="slink" data-act="tab" data-v="activity">See all${ICON.chev}</button></div>
       ${recent.length ? `<div class="list">${recent.map(entryRow).join('')}</div>` : `<div class="card empty">Tap <b>Speak</b> and say something like<br>“Swiggy 450” or “Lent Rahul 2,000”.</div>`}
       ${pending}
     </div>`;
@@ -339,15 +342,16 @@
     const prev = settings.monthBudget ? Object.assign({}, settings.monthBudget) : null;
     const o = Object.assign({}, mbDraft || MB(), { amount: n > 0 ? n : 0 });
     if (n > 0) settings.monthBudget = o; else if (settings.monthBudget) settings.monthBudget = Object.assign(o, { amount: 0 });
-    mbDraft = null; settings.ctxAt = 0; persist(); closePicker();
-    setUndo(() => { settings.monthBudget = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(); });
+    mbDraft = null; touchSetup(); persist(); closePicker();
+    setUndo(() => { settings.monthBudget = prev; touchSetup(); if (layer && layer.kind === 'settings') openSettings(); });
     if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
     toast(n > 0 ? `Monthly budget: ${money(n)}` : 'Monthly budget removed', true);
   }
   // the bar under "Spent this month": only your monthly budget, never the bucket budgets added up
   function monthBudgetBar(m, daysLeft) {
     const o = MB(); const days = `<span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span>`;
-    if (!(o.amount > 0)) return `<div class="between small muted" style="margin-top:10px"><button class="link" data-act="monthbud" style="font-size:13px">+ Set a monthly budget</button>${days}</div>`;
+    if (!(o.amount > 0)) return `<div class="ghostbar" style="margin-top:12px" aria-hidden="true"></div>
+      <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>`;
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
     const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
     const left = o.amount - p.counted;
@@ -398,8 +402,8 @@
     const prev = Object.assign({}, settings.budgets || {});
     settings.budgets = Object.assign({}, prev);
     if (n > 0) settings.budgets[id] = n; else delete settings.budgets[id];
-    settings.ctxAt = 0; persist(); closePicker();
-    setUndo(() => { settings.budgets = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(); });
+    touchSetup(); persist(); closePicker();
+    setUndo(() => { settings.budgets = prev; touchSetup(); if (layer && layer.kind === 'settings') openSettings(); });
     if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
     const b = bucketById(id);
     toast(n > 0 ? `${b ? b.label : 'Budget'}: ${money(n)} a month` : 'Budget removed', true);
@@ -481,7 +485,8 @@
     const m = ui.month;
     const q = String(ui.actQ || '').trim().toLowerCase();
     // a search looks across every month; otherwise show the chosen month
-    const inMonth = entries.filter(e => (q ? searchHit(e, q) : e.date.slice(0, 7) === m) && FILTERS[ui.actFilter](e));
+    const trip = ui.actTrip ? tripById(ui.actTrip) : null; if (ui.actTrip && !trip) ui.actTrip = null;
+    const inMonth = entries.filter(e => (trip ? e.trip === trip.id && (!q || searchHit(e, q)) : q ? searchHit(e, q) : e.date.slice(0, 7) === m) && FILTERS[ui.actFilter](e));
     const list = sortDesc(inMonth.filter(e => !ui.actDay || e.date === ui.actDay));
     const groups = {};
     for (const e of list) (groups[e.date] = groups[e.date] || []).push(e);
@@ -514,6 +519,7 @@
       <div class="between"><button class="iconbtn" data-act="month" data-n="-1" aria-label="Previous month">${ICON.left}</button><div style="font-weight:600">${esc(monthLabel(m))}</div><button class="iconbtn" data-act="month" data-n="1" aria-label="Next month" ${isCurrent ? 'disabled style="opacity:.3"' : ''}>${ICON.right}</button></div>
       <input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">
       ${q ? (() => { const tot = list.reduce((a, e) => a + effect(e).spend, 0); const inc = list.reduce((a, e) => a + effect(e).income, 0); return `<div class="card between small" style="padding:12px 14px"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'} · all time</span><span class="num">${tot ? 'Spent ' + money(tot) : ''}${tot && inc ? ' · ' : ''}${inc ? 'Earned ' + money(inc) : ''}</span></div>`; })() : cal}
+      ${trip ? `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="pill" data-act="tripclear" style="border-color:#2C3E52;color:#9CC3E8;background:#111A24;min-height:34px;display:inline-flex;align-items:center;gap:8px" aria-label="Stop showing only this trip">✈ ${esc(trip.name || trip.country)} <span aria-hidden="true">✕</span></button><span class="small muted">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${money(list.reduce((a, e) => a + effect(e).spend, 0))}</span></div>` : ''}
       <div class="types">${chips}</div>
       ${ui.actDay ? `<div class="between small"><span class="muted">Showing ${esc(dayLabel(ui.actDay))}</span><button class="link" data-act="day" data-d="">Show whole month</button></div>` : ''}
       ${body || '<div class="card empty">Nothing here yet.</div>'}
@@ -524,6 +530,59 @@
   /* ================= travel mode ================= */
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { return ''; } };
   function tripSpend(id) { let n = 0; for (const e of entries) if (e.trip === id) n += effect(e).spend; return n; }
+  const tripCount = id => entries.filter(e => e.trip === id).length;
+  const tripById = id => { const t = activeTrip(); return t && t.id === id ? t : (settings.trips || []).find(x => x.id === id) || null; };
+  const tripRange = t => { const a = niceDay(t.start).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); const e = t.end || todayYmd(); return e === t.start ? a : a + ' – ' + niceDay(e).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); };
+  // a past (or current) trip: see its expenses, rename it, delete it
+  function openTripSheet(id) {
+    const t = tripById(id); if (!t) return;
+    const n = tripCount(id); const sp = tripSpend(id);
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:18px;min-width:0;overflow-wrap:anywhere">✈ ${esc(t.name || t.country)}</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-6px">${esc(tripRange(t))} · ${esc(t.country)} · ${esc(t.currency)}</div>
+      <div class="row" style="gap:10px;align-items:stretch"><div class="card" style="flex:1;padding:12px"><div class="small muted">Spent</div><div class="num" style="font-size:22px;color:var(--bright)">${money(sp)}</div></div><div class="card" style="flex:1;padding:12px"><div class="small muted">Expenses</div><div class="num" style="font-size:22px;color:var(--bright)">${n}</div></div></div>
+      <div class="list">
+        ${n ? `<button class="item" data-act="tripsee" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">See its expenses</span><span class="muted">${ICON.chev}</span></button>` : ''}
+        <button class="item" data-act="triprename" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">Rename</span><span class="muted">${ICON.chev}</span></button>
+        <button class="item" data-act="tripdel" data-id="${esc(id)}" style="padding:14px 16px;color:var(--bad)"><span class="grow">Delete this trip…</span></button>
+      </div>`);
+  }
+  function openTripDelete(id) {
+    const t = tripById(id); if (!t) return;
+    const n = tripCount(id); const sp = tripSpend(id); const name = esc(t.name || t.country);
+    if (!n) return showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1><div class="small muted">It has no expenses.</div>
+      <button class="btn danger" data-act="tripdokeep" data-id="${esc(id)}">Delete trip</button><button class="btn ghost" data-act="closepicker">Cancel</button>`);
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1>
+      <div class="small muted" style="margin-top:-4px;line-height:1.5">It has ${n} expense${n === 1 ? '' : 's'}, ${money(sp)} in total. Choose what happens to ${n === 1 ? 'it' : 'them'}.</div>
+      <button class="choice rec" data-act="tripdokeep" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bright)">Delete the trip, keep its expenses</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">They stay in your buckets and totals, just not tagged to a trip. Recommended.</span></button>
+      <button class="choice red" data-act="tripdelall" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bad)">Delete the trip and its ${n} expense${n === 1 ? '' : 's'}</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">For a test trip. Removes ${money(sp)} from your totals, this phone${settings.sheetUrl ? ' and your sheet' : ''}.</span></button>
+      <button class="btn ghost" data-act="closepicker">Cancel</button>`);
+  }
+  function openTripDeleteAll(id) {
+    const t = tripById(id); if (!t) return;
+    const list = sortDesc(entries.filter(e => e.trip === id)); const n = list.length;
+    showSheet(`<div class="grab"></div><div style="font-size:28px;text-align:center;color:var(--bad)">⚠</div>
+      <h1 style="font-size:18px;text-align:center">Delete ${n} expense${n === 1 ? '' : 's'} for good?</h1>
+      <div class="small muted" style="text-align:center;line-height:1.5">${list.slice(0, 3).map(e => esc(e.title || bucketInfo(e.bucket).label) + ' · ' + money(effect(e).spend || e.amount)).join('<br>')}${n > 3 ? `<br>and ${n - 3} more` : ''}<br>You’ll have a few seconds to Undo.</div>
+      <button class="btn" data-act="tripdoall" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete trip and ${n === 1 ? 'expense' : 'expenses'}</button>
+      <button class="btn ghost" data-act="tripdel" data-id="${esc(id)}">Go back</button>`);
+  }
+  function deleteTrip(id, withEntries) {
+    const t = tripById(id); if (!t) return;
+    const wasActive = activeTrip() && activeTrip().id === id;
+    const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null;
+    const tagged = entries.filter(e => e.trip === id).map(e => JSON.parse(JSON.stringify(e)));
+    if (withEntries) for (const e of tagged) removeEntry(e.id);
+    else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
+    settings.trips = prevTrips.filter(x => x.id !== id);
+    if (wasActive) { settings.trip = null; settings.homeTz = tz(); }
+    if (ui.actTrip === id) ui.actTrip = null;
+    settings.ctxAt = 0; persist(); closePicker();
+    if (layer && layer.kind === 'settings') openSettings('money'); else if (layer) closeLayer();
+    render(); sync(false);
+    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
+    toast(withEntries ? `Deleted the trip and ${tagged.length} expense${tagged.length === 1 ? '' : 's'}` : 'Trip deleted · expenses kept', true);
+  }
   function tripDays(t) { const end = t.end && t.end < todayYmd() ? t.end : todayYmd(); return { day: daysBetween(t.start, end) + 1, of: t.end ? daysBetween(t.start, t.end) + 1 : null }; }
   function askBack() {
     const t = activeTrip(); if (!t) return null;
@@ -546,7 +605,7 @@
     const list = [...(settings.trips || [])]; const t = activeTrip(); if (t) list.push(t);
     const rows = list.map(x => [x, tripSpend(x.id)]).filter(([, v]) => v > 0).reverse().slice(0, 8);
     if (!rows.length) return '';
-    return `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Trips</div><div class="col" style="gap:8px">${rows.map(([x, v]) => `<div class="between small"><span>✈ ${esc(x.name)}${x === t ? ' <span class="muted">· now</span>' : ''}</span><span class="num">${money(v)}</span></div>`).join('')}</div></div>`;
+    return `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Trips</div><div class="col" style="gap:0">${rows.map(([x, v]) => `<button class="legrow" data-act="${x === t ? 'trip' : 'tripopen'}" data-id="${esc(x.id)}" style="font-size:13px;min-height:38px"><span>✈ ${esc(x.name)}${x === t ? ' <span class="muted">· now</span>' : ''}</span><span class="row" style="gap:4px"><span class="num">${money(v)}</span><span class="muted" style="display:inline-flex">${ICON.chev}</span></span></button>`).join('')}</div></div>`;
   }
   let tripForm = null; const rateTried = new Set();
   function openTrip() {
@@ -566,6 +625,7 @@
         <div class="small muted">While you're travelling, amounts you say without a currency are in ${esc(t.currency)}${t.withFamily ? ', and food, rides and outings go to family travel' : ''}. Totals stay in ${esc(HOME())}.</div>
         <div style="flex:1"></div>
         <button class="btn" data-act="tripend">End trip</button>
+        <button class="btn danger" data-act="tripdel" data-id="${esc(t.id)}">Delete this trip…</button>
       </div>`;
       return;
     }
@@ -643,7 +703,7 @@
       stops.push(`${c} ${a}% ${b - gap}%`); if (gap) stops.push(`#15171A ${b - gap}% ${b}%`);
     });
     const donutBg = rows.length ? `conic-gradient(${stops.join(',')})` : '#24272B';
-    const legend = rows.map(([id, v]) => `<button data-act="sbucket" data-b="${esc(id)}" style="${ui.statsBucket === id ? 'color:var(--bright);font-weight:600' : ''}"><span class="dot" style="background:${bucketInfo(id).color}"></span><span class="grow">${esc(bucketInfo(id).label)}</span><span class="muted">${Math.round(v.total / sum * 100)}%</span></button>`).join('');
+    const legend = rows.map(([id, v]) => `<button data-act="sbucket" data-b="${esc(id)}" style="${ui.statsBucket === id ? 'color:var(--bright);font-weight:600' : ''}"><span class="dot" style="background:${bucketInfo(id).color}"></span><span class="grow">${esc(bucketInfo(id).label)}</span><span class="muted">${Math.round(v.total / sum * 100)}%</span><span class="muted" style="display:inline-flex">${ICON.chev}</span></button>`).join('');
 
     let drill = '';
     if (ui.statsBucket && byB[ui.statsBucket]) {
@@ -676,7 +736,6 @@
         <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:10px">Spent</div><div class="num" style="font-size:17px;font-weight:500">${esc(curSym(HOME()).trim())}${kfmt(t.spend)}</div></div></div>
         <div class="legend">${legend || '<div class="small muted">No spending yet</div>'}</div>
       </div>
-      ${rows.length ? '<div class="small muted" style="text-align:center;margin-top:-6px">Tap a bucket to see its sub-buckets</div>' : ''}
       ${drill}
       <div class="card">
         <div class="between small"><span style="font-weight:600;font-size:13px">Spent vs earned</span><span class="muted">${yearMode ? 'By month' : 'Last 6 months'}</span></div>
@@ -1016,7 +1075,7 @@
     const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person);
     qp.innerHTML = `<div class="card" style="padding:16px">
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
-        <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="pill" style="color:${st[1]};border-color:${st[2]}">${st[0]}</span></div>
+        <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
         ${d.fromScan && d.note ? `<div class="small muted" style="margin-top:4px;line-height:1.45">${esc(d.note)}</div>` : ''}
         <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
@@ -1079,7 +1138,7 @@
     } else {
       fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
     }
-    fields += `<div class="field"><label>Date</label><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}"></div>`;
+    fields += `<div class="field"><label for="f_date">Date</label><span class="datewrap"><span id="f_dateLbl">${esc(niceDay(d.date))}</span><span class="muted">${ICON.cal}</span><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}" aria-label="Date"></span></div>`;
     fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
     fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
     let split = '';
@@ -1100,7 +1159,7 @@
       <div style="text-align:center">
         <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${esc(curSym(d.currency).trim())}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
         ${usd ? `<div class="small muted" style="margin-top:4px">${esc(d.currency)} ≈ <span id="inrEq" class="num"></span> at ${esc(curSym(HOME()).trim())}<input id="f_rate" inputmode="decimal" value="${esc(d.rate || '')}" placeholder="rate" style="width:72px;background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--text);text-align:center;padding:4px"> per 1 ${esc(d.currency)}</div>` : ''}
-        <div class="pill" style="margin-top:10px;color:${st[1]};border-color:${st[2]}">${st[0]}</div>
+        <div style="margin-top:10px"><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
       </div>
       <div class="types">${typeChips}</div>
       <div class="list">${fields}</div>
@@ -1297,7 +1356,7 @@
       <button class="card row" data-act="setsec" data-s="advanced" style="gap:14px;text-align:left;width:100%;padding:14px 16px"><span style="width:44px;height:44px;border-radius:22px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;flex-shrink:0">${esc((settings.name || 'S').charAt(0).toUpperCase())}</span>
         <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;color:var(--bright)">${settings.name ? esc(settings.name) : 'Add your name'}</span><span class="small muted">${c ? esc(c[1]) + ' · ' : ''}${esc(HOME())} · Sterling ${VERSION}</span></span></button>
       <div class="list">
-        ${settingsRow('buckets', '▦', 'Buckets, income & budgets', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} limit${nLim === 1 ? '' : 's'}` : ''}`)}
+        ${settingsRow('buckets', '▦', 'Buckets, income & budgets', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} budget${nLim === 1 ? '' : 's'}` : ''}`)}
         ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
         ${settingsRow('sheet', '⇅', 'Backup', backupSummary(), !!(backupDue() && backupDue().late))}
         ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
@@ -1310,7 +1369,7 @@
       <div class="cap">Spending buckets</div>
       <div class="list">${BUCKETS.map(x => { const lim = Number(bud[x.id]) || 0; return `<div class="item" style="padding:8px 10px 8px 14px">
         <button data-act="editbucket" data-b="${esc(x.id)}" style="all:unset;display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer;min-height:44px"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div></button>
-        <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly budget for ${esc(x.label)}">${lim ? money(lim) : '+ Limit'}</button></div>`; }).join('')}</div>
+        <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly budget for ${esc(x.label)}">${lim ? money(lim) : '+ Budget'}</button></div>`; }).join('')}</div>
       <div class="small muted" style="margin-top:-8px;line-height:1.5">Tap a bucket to rename it, change its colour or teach it words. Tap the amount on the right to give it a monthly budget.</div>
       <div class="row"><button class="btn ghost" data-act="editbucket" data-b="new" style="flex:1">+ Add a bucket</button><button class="btn ghost" data-act="addbackdefaults" style="flex:1">Add back defaults</button></div>
       <div class="cap" style="margin-top:6px">Income sources</div>
@@ -1326,11 +1385,11 @@
         <div class="field"><label>Home</label><select id="homeCountry">${COUNTRIES.map(c => `<option value="${c[0]}" ${settings.homeCountry === c[0] ? 'selected' : ''}>${esc(c[1])} · ${c[2]}</option>`).join('')}</select></div>
         ${[...new Set(['USD', t && t.currency].filter(c => c && c !== HOME()))].map(c => `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${c}</label><input data-rate="${c}" inputmode="decimal" value="${esc(rateFor(c) || '')}" placeholder="rate"></div>`).join('')}
       </div>
-      <div class="small muted" style="margin-top:-8px;line-height:1.5">${settings.rateDate ? 'Rates updated on ' + esc(settings.rateDate) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies convert at daily rates; type a rate to use your own.</div>
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">${settings.rateDate ? 'Rates from ' + esc(settings.rateDate === todayYmd() ? 'today' : niceDay(settings.rateDate).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '')) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies convert at daily rates; type a rate to use your own.</div>
       <div class="cap" style="margin-top:6px">Travel</div>
       ${t ? `<button class="card row" data-act="trip" style="text-align:left;width:100%;border-color:#2C3E52;background:#111A24;gap:12px"><span style="font-size:20px">✈</span><span style="flex:1"><span style="display:block;font-weight:600;color:#CFE3F7">${esc(t.country)} · day ${tripDays(t).day}</span><span class="small muted">${money(tripSpend(t.id))} so far · logging in ${esc(t.currency)}</span></span><span class="muted">${ICON.chev}</span></button>`
         : `<button class="btn ghost" data-act="trip">✈ Start a trip</button><div class="small muted" style="margin-top:-8px;line-height:1.5">While travelling, amounts use the local currency and trip spending is tagged to the trip.</div>`}
-      ${past.length ? `<div class="list">${past.map(x => `<div class="item"><span>✈</span><span class="grow" style="font-size:14px">${esc(x.name || x.country)}</span><span class="num small">${money(tripSpend(x.id))}</span></div>`).join('')}</div>` : ''}`;
+      ${past.length ? `<div class="cap" style="margin-top:4px">Past trips</div><div class="list">${past.map(x => `<button class="triprow" data-act="tripopen" data-id="${esc(x.id)}"><span>✈</span><span class="grow" style="flex:1;min-width:0"><span style="display:block;font-size:14px">${esc(x.name || x.country)}</span><span class="small muted">${esc(tripRange(x))} · ${tripCount(x.id)} expense${tripCount(x.id) === 1 ? '' : 's'}</span></span><span class="num small">${money(tripSpend(x.id))}</span><span class="muted">${ICON.chev}</span></button>`).join('')}</div>` : ''}`;
     } else if (sec === 'sheet') {
       const d = backupDue(); const n = (settings.unbacked || []).length; const mode = backupRemind();
       const radio = (k, t, h) => `<button class="radio ${mode === k ? 'on' : ''}" data-act="remind" data-m="${k}" role="radio" aria-checked="${mode === k}"><span class="o"></span><span class="grow"><span style="display:block;font-size:15px">${t}</span><span class="small muted">${h}</span></span></button>`;
@@ -1393,7 +1452,8 @@
   /* ================= buckets: edit ================= */
   const PALETTE = ['#E8B4A0', '#8FB3D9', '#D9C79A', '#E6E8EB', '#8FD8B4', '#7CC9C9', '#C3A6E0', '#A7B0BA', '#F2A7B5', '#B5C99A', '#F2C46D', '#7D828A'];
   let bEdit = null;
-  function saveBuckets() { settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); settings.ctxAt = 0; persist(); }
+  function touchSetup() { settings.setupAt = Date.now(); settings.ctxAt = 0; }
+  function saveBuckets() { settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); touchSetup(); persist(); }
   function openBucketEditor(id, armed) {
     if (id === 'keep' && bEdit) { /* re-render the bucket being edited */ }
     else if (id === 'new') {
@@ -1586,7 +1646,8 @@
     toast('Testing…');
     const ok = await testUrl(url);
     if (!ok) { toast('Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
-    settings.sheetUrl = url; settings.ctxAt = 0;
+    if (settings.sheetUrl !== url) try { localStorage.removeItem('xt_seen'); } catch (_) {}
+    settings.sheetUrl = url; settings.ctxAt = 0; settings.setupAt = 0;
     for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
     persist(); await sync(false); toast('Connected to your sheet ✓');
     return true;
@@ -1639,9 +1700,20 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
   }
   // On a fresh install connected to an existing sheet, bring back your buckets, budgets, sources and learned words too.
+  // another phone changed buckets, income sources or budgets more recently: take its version
+  function adoptSetup(j) {
+    const c = j.ctx || {};
+    if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
+    if (Array.isArray(c.incomeSources)) settings.incomeSources = c.incomeSources.slice();
+    if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
+    settings.monthBudget = c.monthBudget && Number(c.monthBudget.amount) > 0 ? { amount: Number(c.monthBudget.amount), family: !!c.monthBudget.family, invest: !!c.monthBudget.invest } : (settings.monthBudget ? Object.assign({}, settings.monthBudget, { amount: 0 }) : null);
+    if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
+    settings.setupAt = Number(c.setupAt) || 0;
+    persist();
+  }
   function adoptRemote(j) {
     const c = j.ctx || {};
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
@@ -1649,6 +1721,7 @@
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
     if (c.monthBudget && Number(c.monthBudget.amount) > 0) settings.monthBudget = { amount: Number(c.monthBudget.amount), family: !!c.monthBudget.family, invest: !!c.monthBudget.invest };
     if (c.name) settings.name = c.name;
+    if (Number(c.setupAt)) settings.setupAt = Number(c.setupAt);
     if (c.usdRate) settings.usdRate = c.usdRate;
     if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; }
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
@@ -1664,16 +1737,44 @@
       trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
       createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null };
   }
+  // compare two copies of an entry, ignoring when they were first saved
+  const entryKey = e => { const c = cleanEntry(e); delete c.createdAt; return JSON.stringify(c); };
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
     if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
+    let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
-    const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
+    else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
+    const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
+    const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
+    // anything waiting to be sent from this phone is newer than the sheet's copy
+    const pending = new Set(queue.map(o => o.id));
     let n = 0;
-    for (const e of j.entries) if (e && e.id && !have.has(e.id) && !deleting.has(e.id) && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) { entries.push(cleanEntry(e)); n++; }
-    if (n) persist();
-    return n;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]; const rem = remote.get(e.id);
+      if (rem && !pending.has(e.id) && entryKey(rem) !== entryKey(e)) { entries[i] = cleanEntry(rem); n++; }
+    }
+    const have = new Set(entries.map(e => e.id));
+    for (const [id, e] of remote) if (!have.has(id) && !pending.has(id)) { entries.push(cleanEntry(e)); n++; }
+    // not on the sheet and not waiting here: if the sheet had it last time, another phone deleted it;
+    // if the sheet never had it, it never got there, so send it
+    let seen = null; try { const a = JSON.parse(localStorage.getItem('xt_seen') || 'null'); if (Array.isArray(a)) seen = new Set(a); } catch (_) { seen = null; }
+    const absent = entries.filter(e => !remote.has(e.id) && !pending.has(e.id));
+    const missing = seen ? absent.filter(e => seen.has(e.id)) : [];
+    for (const e of absent) if (!seen || !seen.has(e.id)) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
+    try { localStorage.setItem('xt_seen', JSON.stringify([...remote.keys()])); } catch (_) {}
+    if (missing.length) {
+      if (!remote.size || (missing.length > 5 && missing.length > entries.length * 0.2)) {
+        // too many at once to be a normal delete (a cleared sheet?): keep them and send them back
+        for (const e of missing) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
+        toast(`${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
+      } else {
+        const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); n += missing.length;
+      }
+    }
+    if (n || changed) persist();
+    return n + changed;
   }
   async function sync(manual) {
     if (!settings.sheetUrl) { if (manual) toast('Add your Google Sheet link in Settings first'); return; }
@@ -1681,6 +1782,7 @@
     if (!navigator.onLine) { if (manual) toast('You’re offline. It will sync later.'); return; }
     syncing = true; let pulled = 0;
     try {
+      pulled = await pull(); // read first: take newer changes from your other phone before sending this phone's
       while (queue.length) {
         const batch = queue.slice(0, 150);
         await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
@@ -1689,11 +1791,10 @@
         queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
         persist();
       }
-      pulled = await pull(); // read first, so a fresh install picks up your settings before sending its own
       if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx() }); settings.ctxAt = Date.now(); }
       settings.lastSync = Date.now(); persist();
-      if (manual) toast(pulled ? `Synced · ${pulled} entr${pulled === 1 ? 'y' : 'ies'} brought in from your sheet` : 'Synced to Google Sheet');
-      else if (pulled) toast(`${pulled} entr${pulled === 1 ? 'y' : 'ies'} brought in from your sheet`);
+      if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
+      else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
     } catch (e) {
       if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
     } finally {
@@ -1795,11 +1896,28 @@
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${entries.length} entries and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).concat([GK, GM]).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        try { Object.values(K).concat([GK, GM, 'xt_seen']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
       case 'trip': closeLayer(); openTrip(); break;
+      case 'tripopen': openTripSheet(el.dataset.id); break;
+      case 'tripdel': openTripDelete(el.dataset.id); break;
+      case 'tripdelall': openTripDeleteAll(el.dataset.id); break;
+      case 'tripdokeep': deleteTrip(el.dataset.id, false); break;
+      case 'tripdoall': deleteTrip(el.dataset.id, true); break;
+      case 'tripsee': closePicker(); closeLayer(); ui.view = 'activity'; ui.actTrip = el.dataset.id; ui.actQ = ''; ui.actDay = null; ui.actFilter = 'all'; render(); window.scrollTo(0, 0); break;
+      case 'tripclear': ui.actTrip = null; render(); break;
+      case 'triprename': {
+        const t = tripById(el.dataset.id); if (!t) break;
+        showSheet(`<div class="grab"></div><h1 style="font-size:17px">Rename trip</h1><input class="setin" id="tripName" value="${esc(t.name || t.country)}" maxlength="60" autocapitalize="words"><button class="btn" data-act="tripnamesave" data-id="${esc(t.id)}">Save</button><button class="btn ghost" data-act="tripopen" data-id="${esc(t.id)}">Cancel</button>`);
+        const i = $('#tripName'); if (i) i.focus(); break;
+      }
+      case 'tripnamesave': {
+        const t = tripById(el.dataset.id); const v = String((($('#tripName') || {}).value) || '').trim().slice(0, 60);
+        if (t && v) { t.name = v; settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings('money'); }
+        openTripSheet(el.dataset.id); break;
+      }
       case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
       case 'tripl': { const p = $('#tripEndPick'); if (p) tripForm.end = p.value; tripForm.len = el.dataset.l; openTrip(); break; }
       case 'tripw': tripForm.withFamily = el.dataset.w === '1'; openTrip(); break;
@@ -1889,12 +2007,13 @@
       case 'addsrc': case 'addsrc2': {
         const inp = $(a === 'addsrc' ? '#newSrc' : '#newSrc2'); const v = inp && inp.value.trim();
         if (!v) break;
-        if (!settings.incomeSources.some(s => s.toLowerCase() === v.toLowerCase())) settings.incomeSources.push(v);
+        if (!settings.incomeSources.some(s => s.toLowerCase() === v.toLowerCase())) { settings.incomeSources.push(v); touchSetup(); }
         persist();
         if (a === 'addsrc') { draft.sub = v; draft.warnBucket = false; closePicker(); openReview(); } else openSettings();
+        sync(false);
         break;
       }
-      case 'rmsrc': settings.incomeSources = settings.incomeSources.filter(s => s !== el.dataset.s); persist(); openSettings(); break;
+      case 'rmsrc': settings.incomeSources = settings.incomeSources.filter(s => s !== el.dataset.s); touchSetup(); persist(); openSettings(); sync(false); break;
       case 'save': saveDraft(); break;
       case 'delete': { const id = editingId; closeLayer(); deleteWithUndo(id); draft = null; editingId = null; break; }
       case 'triptoggle': {
@@ -1933,6 +2052,7 @@
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
         if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { toast('That doesn’t look like an Apps Script web app link'); break; }
+        if (settings.sheetUrl !== v) try { localStorage.removeItem('xt_seen'); } catch (_) {}
         settings.sheetUrl = v; persist();
         if (!v) { openSettings(); break; }
         toast('Testing…');
@@ -2011,7 +2131,18 @@
       case 'su_rmsrc': setup.sources.splice(Number(el.dataset.i), 1); openSetup(); break;
       case 'su_plan': setup.plan = el.dataset.p; openSetup(); break;
       case 'su_skip': { const k = el.dataset.b; setup.skip = setup.skip || []; setup.skip = setup.skip.includes(k) ? setup.skip.filter(x => x !== k) : setup.skip.concat([k]); openSetup(); break; }
-      case 'resetlearn': learn = {}; persist(); openSettings(); toast('Parser memory cleared'); break;
+      case 'resetlearn': {
+        const n = Object.keys(learn).length;
+        showSheet(`<div class="grab"></div><div style="font-weight:600;color:var(--bright);font-size:16px">Forget ${n} learned word${n === 1 ? '' : 's'}?</div>
+          <div class="small muted" style="line-height:1.5">Sterling goes back to its own rules for ${n === 1 ? 'that word' : 'those words'}. Your entries don’t change.</div>
+          <div class="row"><button class="btn ghost" data-act="closepicker" style="flex:1;min-height:46px">Keep them</button><button class="btn danger" data-act="resetlearn2" style="flex:1;min-height:46px">Forget</button></div>`);
+        break;
+      }
+      case 'resetlearn2': {
+        const prev = learn; learn = {}; settings.ctxAt = 0; persist(); closePicker(); openSettings('advanced');
+        setUndo(() => { learn = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('advanced'); });
+        toast('Learned words forgotten', true); break;
+      }
     }
   });
   let previewTimer = null; let searchTimer = null;
@@ -2026,6 +2157,7 @@
     if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
+    if (ev.target.id === 'f_date') { const l = $('#f_dateLbl'); if (l) l.textContent = niceDay(ev.target.value); }
     const t = ev.target;
     if (t.id === 'tripEnd') { const tr = activeTrip(); if (tr) { tr.end = t.value || null; tr.askAfter = null; persist(); openTrip(); } return; }
 
