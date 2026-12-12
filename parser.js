@@ -314,5 +314,38 @@
     return learn;
   }
 
-  g.XT = { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+
+  /* ---------- sheet rows (shared by the app and the Google Sheet script) ---------- */
+  const SPECIAL_LABELS = { income: 'Income', investments: 'Investments', loans: 'Loans' };
+  function effectOf(e) {
+    return {
+      spend: e.type === 'expense' ? e.amount : e.type === 'refund' ? -e.amount : 0,
+      income: e.type === 'income' ? e.amount : 0,
+      invest: e.type === 'investment' ? e.amount : 0,
+      owed: e.type === 'lent' ? e.amount : e.type === 'repaid_to_me' ? -e.amount : e.type === 'borrowed' ? -e.amount : e.type === 'repaid_by_me' ? e.amount : 0
+    };
+  }
+  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
+  function toRow(e) {
+    const f = effectOf(e); const b = bucketById(e.bucket);
+    const label = b ? b.label : SPECIAL_LABELS[e.bucket] || 'Misc';
+    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.note || '', e.raw || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString(), JSON.stringify(e)];
+  }
+  // A parsed draft -> one or two finished entries (two when a split creates a loan)
+  function draftToEntries(d, rate, idFn) {
+    const r = d.currency === 'USD' ? (rate || 85) : 1;
+    const inr = Math.round(d.amount * r * 100) / 100;
+    const now = Date.now();
+    const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? r : null,
+      bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, note: d.note || '', raw: d.raw || '', createdAt: now, group: null, splitTotal: null };
+    const out = [e];
+    if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
+      const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
+      e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
+      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, note: 'Split: ' + (d.raw || ''), raw: d.raw || '', createdAt: now + 1, group: group, splitTotal: null });
+    }
+    return out;
+  }
+
+  g.XT = { effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,40 +1,387 @@
 /**
- * Sterling → Google Sheet sync.
- * 1. Paste this whole file into Extensions › Apps Script (replace what's there).
- * 2. Run `setup` once (pick it in the function menu, press Run, allow access).
- * 3. Deploy › New deployment › Web app · Execute as: Me · Who has access: Anyone.
- * 4. Copy the web app link into Sterling › Settings › Google Sheet.
+ * Sterling → Google Sheet.
+ * Paste this whole file into Extensions › Apps Script, run `setup` once,
+ * then Deploy › New deployment › Web app (Execute as: Me · Who has access: Anyone).
+ * The parser below is the same one the app uses, so Siri entries are sorted the same way.
  */
+/* Parser + taxonomy. Pure functions, no DOM. */
+(function (g) {
+  'use strict';
 
-var HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at'];
+  const BUCKETS = [
+    { id: 'personal', label: 'Personal', color: '#E8B4A0', subs: ['Food', 'Shopping', 'Travel', 'Internet', 'Personal Maintenance', 'Health', 'Entertainment', 'Subscriptions', 'Misc'] },
+    { id: 'famtravel', label: 'Fam Travel', color: '#8FB3D9', subs: ['Cab', 'Train', 'Flight', 'Accommodation', 'Food', 'Visa', 'Misc'] },
+    { id: 'household', label: 'Household', color: '#D9C79A', subs: ['Grocery', 'Shopping', 'Entertainment', 'Electricity', 'Internet', 'Food', 'Travel', 'Misc'] },
+    { id: 'family', label: 'Family', color: '#E6E8EB', subs: ['Mom Allowance', 'Dad Allowance', 'Krishna Allowance', 'Health Insurance', 'Others'] },
+    { id: 'mommed', label: "Mom's Medical", color: '#8FD8B4', subs: [] },
+    { id: 'dadmed', label: "Dad's Medical", color: '#7CC9C9', subs: [] },
+    { id: 'gifts', label: 'Gifts', color: '#C3A6E0', subs: ['Maau Maau', 'Others'] },
+    { id: 'business', label: 'Business', color: '#A7B0BA', subs: ['Software & Tools', 'Equipment', 'Internet', 'Co-working', 'Misc'] },
+    { id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }
+  ];
+  const INVEST_SUBS = ['SIPs/Stocks', 'Physical Gold'];
+
+  const TYPES = {
+    expense: { label: 'Expense', short: 'Expense' },
+    income: { label: 'Income', short: 'Income' },
+    lent: { label: 'Lent', short: 'Lent' },
+    repaid_to_me: { label: 'Got back', short: 'Got back' },
+    borrowed: { label: 'Borrowed', short: 'Borrowed' },
+    repaid_by_me: { label: 'Paid back', short: 'Paid back' },
+    investment: { label: 'Invested', short: 'Invested' },
+    refund: { label: 'Refund', short: 'Refund' }
+  };
+
+  const bucketById = id => BUCKETS.find(b => b.id === id);
+
+  /* ---------- dates ---------- */
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fromYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+  function parseDate(t, today) {
+    const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const shift = n => { const d = new Date(base); d.setDate(d.getDate() - n); return d; };
+    if (/\bday before yesterday\b/.test(t)) return shift(2);
+    if (/\byesterday\b/.test(t)) return shift(1);
+    const wd = t.match(/\b(?:last|on|this)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
+    if (wd) {
+      const target = DAYS.indexOf(wd[1]);
+      let diff = (base.getDay() - target + 7) % 7;
+      if (/\blast\b/.test(wd[0]) && diff === 0) diff = 7;
+      return shift(diff);
+    }
+    const dm = t.match(/\bon (?:the )?(\d{1,2})(?:st|nd|rd|th)\b/);
+    if (dm) {
+      const day = Number(dm[1]);
+      if (day >= 1 && day <= 31) {
+        let d = new Date(base.getFullYear(), base.getMonth(), day);
+        if (d.getMonth() !== base.getMonth() || d > base) d = new Date(base.getFullYear(), base.getMonth() - 1, day);
+        if (d.getDate() === day) return d;
+      }
+    }
+    return base;
+  }
+
+  /* ---------- amounts ---------- */
+  const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const BIG = { thousand: 1e3, k: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
+  const SUFFIX = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100 };
+
+  function wordNumbers(t) {
+    const toks = t.split(/[^a-z]+/).filter(Boolean);
+    let best = null, total = 0, cur = 0, active = false;
+    const flush = () => { if (active) { const v = total + cur; if (v > 0 && (best === null || v > best)) best = v; } total = 0; cur = 0; active = false; };
+    for (let i = 0; i < toks.length; i++) {
+      const w = toks[i], next = toks[i + 1];
+      if (w in NUMW) { cur += NUMW[w]; active = true; }
+      else if (w === 'a' && next && (next === 'hundred' || next in BIG)) { cur += 1; active = true; }
+      else if (w === 'half' && active) { cur += 0.5; }
+      else if (w === 'hundred' && active) { cur = (cur || 1) * 100; }
+      else if (w in BIG && active) { total += (cur || 1) * BIG[w]; cur = 0; }
+      else if (w === 'and' && active) { /* keep going */ }
+      else flush();
+    }
+    flush();
+    return best;
+  }
+
+  function parseAmount(t) {
+    const usd = /\$|\bdollars?\b|\busd\b|\bbucks\b/.test(t);
+    const clean = t.replace(/(\d),(?=\d)/g, '$1');
+    const re = /(₹|\brs\.?|\binr|\$)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|crores?|hundred)?\b/g;
+    let m, best = null, marked = null;
+    while ((m = re.exec(clean))) {
+      let v = parseFloat(m[2]);
+      if (m[3]) v *= SUFFIX[m[3]];
+      const after = clean.slice(m.index + m[0].length, m.index + m[0].length + 4);
+      const isDay = !m[1] && !m[3] && /^(st|nd|rd|th)\b/.test(after);
+      const isDateCtx = !m[1] && !m[3] && /\bon (the )?$/.test(clean.slice(Math.max(0, m.index - 7), m.index));
+      if (isDay || isDateCtx) continue;
+      if (m[1] && marked === null) marked = v;
+      if (best === null || v > best) best = v;
+    }
+    let amount = marked !== null ? marked : best;
+    if (amount === null) amount = wordNumbers(clean);
+    return { amount: amount === null ? null : Math.round(amount * 100) / 100, currency: usd ? 'USD' : 'INR' };
+  }
+
+  /* ---------- people ---------- */
+  const STOP = new Set(('me my the a an him her them back rs rupees rupee inr for it some money cash i you on and half dinner lunch breakfast via ' +
+    'paytm gpay upi bank account to from with of in at by this that today yesterday last week next return returned will he she they ' +
+    'paid pay gave give got received lent borrowed loan owes owe split taco qualtivate dollars dollar usd bucks k thousand lakh hundred ' +
+    'please also just again our your their his it\'s its was is be has had have bill fees fee').split(' '));
+  const FAMILY_WORDS = /\b(mom|mum|mother|maa|mummy|ma|dad|papa|father|krishna|bro|brother|family|fam|parents)\b/;
+
+  function findPerson(t, raw, people) {
+    // known people first (longest name first)
+    const known = [...people].sort((a, b) => b.length - a.length);
+    for (const p of known) {
+      const re = new RegExp('\\b' + p.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+      if (re.test(t)) return p;
+    }
+    const pats = [
+      /\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?([a-z]+)/g,
+      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid)\b/g
+    ];
+    for (const re of pats) {
+      let m;
+      while ((m = re.exec(t))) {
+        const w = m[1];
+        if (!STOP.has(w) && !/^\d/.test(w) && w.length > 1) {
+          const orig = raw.match(new RegExp('\\b' + w + '\\b', 'i'));
+          const s = orig ? orig[0] : w;
+          return s.charAt(0).toUpperCase() + s.slice(1);
+        }
+      }
+    }
+    return null;
+  }
+
+  /* ---------- type ---------- */
+  function detectType(t, incomeSources) {
+    const srcRe = incomeSources.length ? new RegExp('\\b(' + incomeSources.map(s => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b') : null;
+    if (/\b(refund(ed)?|cashback|cash back)\b/.test(t)) return 'refund';
+    // repayments
+    if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\bpaid back\s+(?!me\b)[a-z]+/.test(t) && /^(i\b|paid back)/.test(t) || /\b(returned|repaid)\b.*\bto\b/.test(t) || /^repaid\b/.test(t))
+      return 'repaid_by_me';
+    if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b)/.test(t)) return 'repaid_to_me';
+    if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|repaid|sent)\s+(me\s+)?back\b/.test(t) || /\breturned (me|my)\b/.test(t) || /\brepaid me\b/.test(t) || /\bpaid me back\b/.test(t))
+      return 'repaid_to_me';
+    if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook .* from\b/.test(t) && !/\btook .* from (atm|bank|account)\b/.test(t))
+      return 'borrowed';
+    if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
+    if (/\bsip\b|\bmutual funds?\b|\bstocks?\b|\bshares\b|\binvest(ed|ment|ing)?\b|\b(gold (coin|coins|bar|biscuit))\b|\bphysical gold\b|\bdigital gold\b|\bbought gold\b/.test(t)) return 'investment';
+    if (srcRe && srcRe.test(t) && !/\bfor\s+(taco|qualtivate)\b/.test(t)) return 'income';
+    if (/\b(salary|invoice|got paid|credited|earned|income|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
+    return 'expense';
+  }
+
+  /* ---------- buckets ---------- */
+  const R = {
+    mom: /\b(mom|mum|mother|maa|mummy|ma)\b/,
+    dad: /\b(dad|papa|father|daddy)\b/,
+    krishna: /\b(krishna|bro|brother)\b/,
+    fam: FAMILY_WORDS,
+    home: /\b(home|house|ghar|household|flat)\b/,
+    med: /\b(medicine|medicines|meds|medical|doctor|dr|hospital|pharmacy|chemist|tests?|lab|scan|mri|x-?ray|checkup|check-up|clinic|physio|surgery|consultation|tablets?)\b/,
+    insurance: /\b(insurance|premium)\b/,
+    allowance: /\b(allowance|pocket money|monthly money|sent|transfer(red)?|gave|give|kharcha)\b/,
+    gift: /\b(gift|gifts|present|presents)\b/,
+    maau: /\b(maau|mau|maau maau)\b/,
+    trip: /\b(trip|vacation|holiday|travel|travelling|traveling|tour)\b/,
+    cab: /\b(cab|uber|ola|rapido|auto|taxi|rickshaw|metro|bus|petrol|fuel|toll|parking)\b/,
+    train: /\b(train|irctc|railway)\b/,
+    flight: /\b(flight|flights|indigo|air india|vistara|akasa|airfare|plane)\b/,
+    stay: /\b(hotel|airbnb|stay|hostel|resort|accommodation|homestay)\b/,
+    visa: /\b(visa|passport)\b/,
+    wifi: /\b(wifi|wi-fi|broadband|fiber|fibre|act fibernet|home internet)\b/,
+    mobile: /\b(recharge|mobile data|phone bill|data pack|postpaid|prepaid|jio|airtel|vi)\b/,
+    internet: /\binternet\b/,
+    electricity: /\b(electricity|electric|power bill|light bill|bescom|msedcl|tata power|adani)\b/,
+    grocery: /\b(grocer(y|ies)|blinkit|zepto|instamart|bigbasket|big basket|dmart|d-mart|vegetables|veggies|sabzi|milk|fruits|kirana|ration)\b/,
+    food: /\b(swiggy|zomato|food|lunch|dinner|breakfast|snacks?|coffee|chai|tea|restaurant|cafe|pizza|burger|biryani|starbucks|dominos|kfc|mcdonalds|eat|ate|eating|meal|dessert|ice ?cream)\b/,
+    maint: /\b(salon|haircut|hair|parlou?r|spa|manicure|pedicure|nails|skincare|skin care|makeup|nykaa|waxing|facial|grooming|threading)\b/,
+    shopping: /\b(amazon|flipkart|myntra|ajio|meesho|shopping|clothes|shoes|dress|kurta|jeans|top|bag|bought|purchase|zara|h&m)\b/,
+    subs: /\b(netflix|spotify|prime|hotstar|youtube premium|icloud|apple music|apple one|subscription|membership)\b/,
+    ent: /\b(movie|movies|cinema|pvr|inox|concert|bookmyshow|game|games|party|drinks|bar|club|pub|outing|event)\b/,
+    health: /\b(gym|fitness|yoga|vitamins|supplements|therapy|dentist|eye)\b/,
+    bizSoftware: /\b(software|figma|canva|notion|ahrefs|semrush|chatgpt|claude|domain|hosting|wordpress|grammarly|adobe|zoom|slack|tool|tools|saas|api)\b/,
+    bizEquip: /\b(laptop|monitor|keyboard|mouse|headphones|headset|webcam|mic|microphone|equipment|desk|chair|charger|ssd|ipad|macbook)\b/,
+    cowork: /\b(cowork|co-work|coworking|co-working|wework|office space)\b/,
+    work: /\b(work|business|client|office)\b/
+  };
+
+  function classifyExpense(t) {
+    const has = k => R[k].test(t);
+    const famTrip = has('fam') && (has('trip') || has('flight') || has('train') || has('stay') || has('visa'));
+    // medical for parents
+    if (has('med') && has('mom') && !has('dad')) return ['mommed', null];
+    if (has('med') && has('dad') && !has('mom')) return ['dadmed', null];
+    if (has('insurance')) return ['family', 'Health Insurance'];
+    // gifts
+    if (has('gift')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
+    // business
+    if (has('cowork')) return ['business', 'Co-working'];
+    if (has('bizSoftware')) return ['business', 'Software & Tools'];
+    if (has('bizEquip')) return ['business', 'Equipment'];
+    if (has('work') && (has('internet') || has('wifi') || has('mobile'))) return ['business', 'Internet'];
+    // travel
+    const travelSub = has('visa') ? 'Visa' : has('flight') ? 'Flight' : has('train') ? 'Train' : has('stay') ? 'Accommodation' : has('cab') ? 'Cab' : null;
+    if (famTrip || (has('fam') && travelSub)) {
+      const sub = travelSub || (has('food') ? 'Food' : 'Misc');
+      return ['famtravel', sub];
+    }
+    if (travelSub || has('trip')) {
+      if (has('home')) return ['household', 'Travel'];
+      return ['personal', 'Travel'];
+    }
+    // bills
+    if (has('electricity')) return ['household', 'Electricity'];
+    if (has('wifi')) return ['household', 'Internet'];
+    if (has('mobile')) return ['personal', 'Internet'];
+    if (has('internet')) return ['household', 'Internet'];
+    if (has('grocery')) return ['household', 'Grocery'];
+    if (has('subs')) return ['personal', 'Subscriptions'];
+    if (has('maint')) return ['personal', 'Personal Maintenance'];
+    if (has('med') || has('health')) return ['personal', 'Health'];
+    if (has('food')) return [has('home') ? 'household' : 'personal', 'Food'];
+    if (has('ent')) return [has('home') ? 'household' : 'personal', 'Entertainment'];
+    if (has('shopping')) return [has('home') ? 'household' : 'personal', 'Shopping'];
+    // family allowances (family member mentioned, nothing more specific)
+    if (has('mom') && !has('dad') && !has('krishna')) return ['family', 'Mom Allowance'];
+    if (has('dad') && !has('mom') && !has('krishna')) return ['family', 'Dad Allowance'];
+    if (has('krishna') && !has('mom') && !has('dad')) return ['family', 'Krishna Allowance'];
+    if (has('fam')) return ['family', 'Others'];
+    if (has('maau')) return ['gifts', 'Maau Maau'];
+    if (has('home')) return ['household', 'Misc'];
+    if (has('work')) return ['business', 'Misc'];
+    return ['misc', null];
+  }
+
+  /* ---------- learning ---------- */
+  const LEARN_STOP = new Set([...STOP, 'spent', 'spend', 'bought', 'for', 'the', 'and', 'paid', 'rs', 'rupees', 'today', 'yesterday', 'bill']);
+  function learnTokens(t) {
+    return [...new Set(t.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !LEARN_STOP.has(w) && !(w in NUMW) && !(w in BIG)))];
+  }
+  function learnedMatch(t, learn) {
+    let hit = null;
+    for (const w of learnTokens(t)) {
+      const v = learn[w];
+      if (v && (!hit || v.at > hit.at)) hit = v;
+    }
+    return hit;
+  }
+
+  /* ---------- main ---------- */
+  function parseText(raw, ctx) {
+    ctx = ctx || {};
+    const today = ctx.today || new Date();
+    const people = ctx.people || [];
+    const sources = ctx.incomeSources || ['Taco', 'Qualtivate'];
+    const learn = ctx.learn || {};
+    const t = ' ' + String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim() + ' ';
+    const tt = t.trim();
+
+    const { amount, currency } = parseAmount(tt);
+    let type = detectType(tt, sources);
+    const date = ymd(parseDate(tt, today));
+    const d = { type, amount, currency, date, bucket: null, sub: null, person: null, note: '', raw: String(raw || '').trim(), split: null, confident: true };
+
+    // split: "dinner 3000 split with priya" / "priya owes half" / "priya owes me 1200"
+    const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/);
+    const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
+    const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*)/);
+    if (type === 'expense' && (splitWith || owesHalf || owesAmt)) {
+      const who = (splitWith && splitWith[1]) || (owesHalf && owesHalf[1]) || (owesAmt && owesAmt[1]);
+      if (who && !STOP.has(who)) {
+        const orig = d.raw.match(new RegExp('\\b' + who + '\\b', 'i'));
+        const name = orig ? orig[0].charAt(0).toUpperCase() + orig[0].slice(1) : who;
+        let share = null;
+        if (owesAmt && !owesHalf) share = Number(owesAmt[2].replace(/,/g, ''));
+        const { amount: total } = parseAmount(tt.replace(owesAmt && !owesHalf ? owesAmt[0] : '§', ''));
+        if (total) d.amount = total;
+        if (!share && d.amount) share = Math.round(d.amount / 2);
+        d.split = { person: name, share };
+      }
+    }
+
+    if (['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(type)) {
+      d.person = findPerson(tt, d.raw, people);
+      d.bucket = 'loans';
+      if (!d.person) d.confident = false;
+    } else if (type === 'income') {
+      const src = sources.find(s => new RegExp('\\b' + s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(tt));
+      d.bucket = 'income';
+      d.sub = src || 'Other';
+      if (!src) d.confident = false;
+    } else if (type === 'investment') {
+      d.bucket = 'investments';
+      d.sub = /\bgold\b/.test(tt) ? 'Physical Gold' : 'SIPs/Stocks';
+    } else {
+      const learned = learnedMatch(tt, learn);
+      const [b, s] = learned ? [learned.bucket, learned.sub] : classifyExpense(tt);
+      d.bucket = b; d.sub = s;
+      if (b === 'misc' && !learned) d.confident = false;
+    }
+    if (d.amount === null) d.confident = false;
+    return d;
+  }
+
+  function learnFrom(raw, bucket, sub, learn) {
+    const t = String(raw || '').toLowerCase();
+    const now = Date.now();
+    for (const w of learnTokens(t)) {
+      // don't learn generic family/home words: they steer rules already
+      if (FAMILY_WORDS.test(w) || R.home.test(w)) continue;
+      learn[w] = { bucket, sub, at: now };
+    }
+    return learn;
+  }
+
+
+  /* ---------- sheet rows (shared by the app and the Google Sheet script) ---------- */
+  const SPECIAL_LABELS = { income: 'Income', investments: 'Investments', loans: 'Loans' };
+  function effectOf(e) {
+    return {
+      spend: e.type === 'expense' ? e.amount : e.type === 'refund' ? -e.amount : 0,
+      income: e.type === 'income' ? e.amount : 0,
+      invest: e.type === 'investment' ? e.amount : 0,
+      owed: e.type === 'lent' ? e.amount : e.type === 'repaid_to_me' ? -e.amount : e.type === 'borrowed' ? -e.amount : e.type === 'repaid_by_me' ? e.amount : 0
+    };
+  }
+  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
+  function toRow(e) {
+    const f = effectOf(e); const b = bucketById(e.bucket);
+    const label = b ? b.label : SPECIAL_LABELS[e.bucket] || 'Misc';
+    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.note || '', e.raw || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString(), JSON.stringify(e)];
+  }
+  // A parsed draft -> one or two finished entries (two when a split creates a loan)
+  function draftToEntries(d, rate, idFn) {
+    const r = d.currency === 'USD' ? (rate || 85) : 1;
+    const inr = Math.round(d.amount * r * 100) / 100;
+    const now = Date.now();
+    const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? r : null,
+      bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, note: d.note || '', raw: d.raw || '', createdAt: now, group: null, splitTotal: null };
+    const out = [e];
+    if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
+      const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
+      e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
+      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, note: 'Split: ' + (d.raw || ''), raw: d.raw || '', createdAt: now + 1, group: group, splitTotal: null });
+    }
+    return out;
+  }
+
+  g.XT = { effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ======================= Google Sheet side ======================= */
+var XT = globalThis.XT;
+var HEAD = XT.SHEET_HEAD;
 var INR = '[>=10000000]₹##\\,##\\,##\\,##0;[>=100000]₹##\\,##\\,##0;₹##,##0';
 var BG = '#0B0C0E', CARD = '#15171A', TEXT = '#E6E8EB', MUTED = '#9AA0A6', LINE = '#2A2D32';
 
 function setup() {
   var ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone('Asia/Kolkata');
-
-  // ---------- Log ----------
   var log = ss.getSheetByName('Log') || ss.insertSheet('Log', 0);
   log.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setBackground(CARD).setFontColor(TEXT);
   log.setFrozenRows(1);
   log.getRange('A:C').setNumberFormat('@');
   log.getRange('G:G').setNumberFormat(INR);
   log.getRange('M:P').setNumberFormat(INR);
-  log.hideColumns(1);
+  log.hideColumns(1); log.hideColumns(18);
   log.setColumnWidth(12, 260);
 
-  // ---------- Dashboard ----------
   var d = ss.getSheetByName('Dashboard') || ss.insertSheet('Dashboard', 0);
   d.clear(); d.getCharts().forEach(function (c) { d.removeChart(c); });
-  d.getRange('A1:Z200').setBackground(BG).setFontColor(TEXT).setFontFamily('Inter');
+  d.getRange('A1:Z200').setBackground(BG).setFontColor(TEXT);
   d.setColumnWidths(1, 8, 130);
   d.setHiddenGridlines(true);
-
   d.getRange('A1').setValue('STERLING').setFontColor(MUTED).setFontSize(9);
   d.getRange('A2').setValue('Month (type yyyy-mm to change)').setFontColor(MUTED).setFontSize(9);
   d.getRange('B2').setFormula('=TEXT(TODAY(),"yyyy-mm")').setFontWeight('bold').setFontSize(14);
-
   var tiles = [['A4', 'Spent', '=SUMIFS(Log!M:M,Log!C:C,$B$2)'], ['C4', 'Earned', '=SUMIFS(Log!N:N,Log!C:C,$B$2)'], ['E4', 'Invested', '=SUMIFS(Log!O:O,Log!C:C,$B$2)'], ['G4', 'Owed to you (all time)', '=SUMIF(People!B2:B,">0")']];
   tiles.forEach(function (t) {
     var r = d.getRange(t[0]);
@@ -42,19 +389,15 @@ function setup() {
     r.offset(1, 0).setFormula(t[2]).setNumberFormat(INR).setFontSize(20).setFontWeight('bold');
     r.offset(0, 0, 2, 2).setBackground(CARD);
   });
-
   d.getRange('A8').setValue('Spend by bucket').setFontWeight('bold');
   d.getRange('A9').setFormula('=IFERROR(QUERY(Log!A:P,"select E, sum(M) where C = \'"&$B$2&"\' and M <> 0 group by E order by sum(M) desc label E \'Bucket\', sum(M) \'Spent\'",1),"No spending yet")');
   d.getRange('B10:B30').setNumberFormat(INR);
-
   d.getRange('A32').setValue('Sub-buckets this month').setFontWeight('bold');
   d.getRange('A33').setFormula('=IFERROR(QUERY(Log!A:P,"select E, F, sum(M) where C = \'"&$B$2&"\' and M <> 0 group by E, F order by E, sum(M) desc label E \'Bucket\', F \'Sub-bucket\', sum(M) \'Spent\'",1),"")');
   d.getRange('C34:C90').setNumberFormat(INR);
-
   d.getRange('E8').setValue('Month by month').setFontWeight('bold');
   d.getRange('E9').setFormula('=IFERROR(QUERY(Log!A:P,"select C, sum(M), sum(N), sum(O) where C is not null group by C order by C label C \'Month\', sum(M) \'Spent\', sum(N) \'Earned\', sum(O) \'Invested\'",1),"")');
   d.getRange('F10:H60').setNumberFormat(INR);
-
   var pie = d.newChart().setChartType(Charts.ChartType.PIE).addRange(d.getRange('A9:B22'))
     .setOption('title', 'Spend by bucket').setOption('pieHole', 0.55)
     .setOption('backgroundColor', BG).setOption('titleTextStyle', { color: TEXT }).setOption('legend', { textStyle: { color: TEXT } })
@@ -69,7 +412,6 @@ function setup() {
     .setPosition(26, 10, 0, 0).setOption('width', 480).setOption('height', 300).build();
   d.insertChart(col);
 
-  // ---------- People ----------
   var p = ss.getSheetByName('People') || ss.insertSheet('People');
   p.clear();
   p.getRange('A1:F200').setBackground(BG).setFontColor(TEXT);
@@ -83,7 +425,17 @@ function setup() {
   ss.setActiveSheet(d);
 }
 
-function doGet() {
+function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function logSheet() { var ss = SpreadsheetApp.getActive(); var l = ss.getSheetByName('Log'); if (!l) { setup(); l = ss.getSheetByName('Log'); } return l; }
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.pull) {
+    var log = logSheet(); var last = log.getLastRow(); var out = [];
+    if (last > 1) log.getRange(2, 1, last - 1, HEAD.length).getValues().forEach(function (r) {
+      if (String(r[0]).indexOf('s_') === 0 && r[17]) { try { out.push(JSON.parse(r[17])); } catch (_) {} }
+    });
+    return json({ ok: true, entries: out });
+  }
   return json({ ok: true, app: 'sterling' });
 }
 
@@ -92,33 +444,10 @@ function doPost(e) {
   lock.waitLock(20000);
   try {
     var body = JSON.parse(e.postData.contents);
-    var ops = body.ops || [];
-    var ss = SpreadsheetApp.getActive();
-    var log = ss.getSheetByName('Log');
-    if (!log) { setup(); log = ss.getSheetByName('Log'); }
-    var last = log.getLastRow();
-    var ids = last > 1 ? log.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
-    var index = {};
-    ids.forEach(function (id, i) { index[id] = i + 2; });
-    var toDelete = [];
-    var appends = [];
-    ops.forEach(function (op) {
-      if (!op || !op.id) return;
-      var id = String(op.id);
-      if (op.op === 'upsert' && op.row && op.row.length === HEAD.length) {
-        var row = op.row.slice();
-        row[0] = id;
-        if (index[id]) log.getRange(index[id], 1, 1, HEAD.length).setValues([row]);
-        else { appends.push(row); index[id] = -1; }
-      } else if (op.op === 'delete') {
-        if (index[id] > 0) toDelete.push(index[id]);
-        appends = appends.filter(function (r) { return r[0] !== id; });
-        delete index[id];
-      }
-    });
-    if (appends.length) log.getRange(log.getLastRow() + 1, 1, appends.length, HEAD.length).setValues(appends);
-    toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { log.deleteRow(r); });
-    return json({ ok: true, applied: ops.length });
+    if (body.say !== undefined) return json(fromShortcut(body));
+    if (body.ctx) PropertiesService.getScriptProperties().setProperty('ctx', JSON.stringify(body.ctx).slice(0, 8500));
+    applyOps(body.ops || []);
+    return json({ ok: true, applied: (body.ops || []).length });
   } catch (err) {
     return json({ ok: false, error: String(err && err.message || err) });
   } finally {
@@ -126,6 +455,57 @@ function doPost(e) {
   }
 }
 
-function json(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+function applyOps(ops) {
+  if (!ops.length) return;
+  var log = logSheet();
+  var last = log.getLastRow();
+  var ids = last > 1 ? log.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+  var index = {};
+  ids.forEach(function (id, i) { index[id] = i + 2; });
+  var toDelete = [], appends = [];
+  ops.forEach(function (op) {
+    if (!op || !op.id) return;
+    var id = String(op.id);
+    if (op.op === 'upsert' && op.row && op.row.length === HEAD.length) {
+      var row = op.row.slice(); row[0] = id;
+      if (index[id] > 0) log.getRange(index[id], 1, 1, HEAD.length).setValues([row]);
+      else if (index[id] === -1) appends = appends.map(function (r) { return r[0] === id ? row : r; });
+      else { appends.push(row); index[id] = -1; }
+    } else if (op.op === 'delete') {
+      if (index[id] > 0) toDelete.push(index[id]);
+      appends = appends.filter(function (r) { return r[0] !== id; });
+      delete index[id];
+    }
+  });
+  if (appends.length) log.getRange(log.getLastRow() + 1, 1, appends.length, HEAD.length).setValues(appends);
+  toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { log.deleteRow(r); });
+}
+
+function rupees(n) { var s = String(Math.round(Math.abs(n))); var last3 = s.slice(-3), rest = s.slice(0, -3); return '₹' + (rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' : '') + last3; }
+
+// Called by the Siri shortcut: {say: "...", commit: false} returns a preview, commit: true saves it.
+function fromShortcut(body) {
+  var ctx = {};
+  try { ctx = JSON.parse(PropertiesService.getScriptProperties().getProperty('ctx') || '{}'); } catch (_) {}
+  var text = String(body.say || '').trim();
+  if (!text) return { ok: false, summary: 'I didn’t hear anything.' };
+  var d = XT.parseText(text, { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: ctx.learn || {} });
+  var loan = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].indexOf(d.type) >= 0;
+  if (d.amount == null) return { ok: false, summary: 'I didn’t catch an amount. Try again with the number.' };
+  if (loan && !d.person) return { ok: false, summary: 'Who was that with? Try again with their name.' };
+  var entries = XT.draftToEntries(d, ctx.usdRate || 85, function () { return 's_' + Utilities.getUuid().replace(/-/g, '').slice(0, 14); });
+  var e0 = entries[0];
+  var b = XT.bucketById(e0.bucket);
+  var what = loan ? XT.TYPES[d.type].label + ' · ' + d.person
+    : d.type === 'income' ? 'Income · ' + (d.sub || 'Other')
+    : d.type === 'investment' ? 'Invested · ' + d.sub
+    : (d.type === 'refund' ? 'Refund · ' : '') + (b ? b.label : 'Misc') + (d.sub ? ' · ' + d.sub : '');
+  var summary = rupees(e0.amount) + ' · ' + what;
+  if (d.currency === 'USD') summary += ' ($' + d.amount + ')';
+  if (entries[1]) summary += ' · ' + entries[1].person + ' owes you ' + rupees(entries[1].amount);
+  var today = XT.ymd(new Date());
+  if (e0.date !== today) summary += ' · ' + e0.date;
+  if (!body.commit) return { ok: true, summary: summary };
+  applyOps(entries.map(function (x) { return { op: 'upsert', id: x.id, row: XT.toRow(x) }; }));
+  return { ok: true, summary: 'Saved: ' + summary };
 }

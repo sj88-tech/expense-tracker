@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -629,7 +629,7 @@
       out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: d.currency === 'USD' ? rate : null, bucket: 'loans', sub: null, person: d.split.person, note: `Split: ${e.note || cleanTitle(e.raw) || bucketInfo(e.bucket).label}`, raw: e.raw, createdAt: Date.now() + 1, group, splitTotal: null });
     }
     // learn from corrections
-    if ((e.type === 'expense' || e.type === 'refund') && parsedCat && e.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(e.raw, e.bucket, e.sub, learn);
+    if ((e.type === 'expense' || e.type === 'refund') && parsedCat && e.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(e.raw, e.bucket, e.sub, learn); settings.ctxAt = 0;
     for (const x of out) upsert(x);
     const wasQuick = d.fromQuick && !editingId;
     const summary = `${money(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${out.length > 1 ? ` · ${out[1].person} owes you ${money(out[1].amount)}` : ''}`;
@@ -731,35 +731,51 @@
     queue = queue.filter(o => o.id !== op.id);
     queue.push(op);
   }
-  function toRow(e) {
-    const f = effect(e); const b = bucketInfo(e.bucket);
-    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, b.label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.note || '', e.raw || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString()];
-  }
+  const toRow = window.XT.toRow;
   let syncing = false;
+  async function post(body) {
+    const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    const j = await res.json(); if (!j.ok) throw new Error(j.error || 'Sheet said no'); return j;
+  }
+  function shareCtx() {
+    // what the Siri shortcut needs to understand you the same way the app does
+    let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
+    return { learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85 };
+  }
+  async function pull() {
+    const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
+    const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
+    let n = 0;
+    for (const e of j.entries) if (e && e.id && !have.has(e.id) && !deleting.has(e.id) && TYPES[e.type] && typeof e.amount === 'number' && e.date) { entries.push(e); n++; }
+    if (n) persist();
+    return n;
+  }
   async function sync(manual) {
     if (!settings.sheetUrl) { if (manual) toast('Add your Google Sheet link in Settings first'); return; }
     if (syncing) return;
-    if (!queue.length) { if (manual) toast('Everything is synced'); return; }
     if (!navigator.onLine) { if (manual) toast('You’re offline. It will sync later.'); return; }
-    syncing = true;
-    const batch = queue.slice(0, 150);
+    syncing = true; let pulled = 0;
     try {
-      const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) });
-      const j = await res.json();
-      if (!j.ok) throw new Error(j.error || 'Sheet said no');
-      const sent = new Set(batch.map(o => o.id + '|' + JSON.stringify(o.entry || null)));
-      // only drop ops that weren't replaced while we were sending
-      queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
+      while (queue.length) {
+        const batch = queue.slice(0, 150);
+        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: shareCtx() });
+        const sent = new Set(batch.map(o => o.id + '|' + JSON.stringify(o.entry || null)));
+        // only drop ops that weren't replaced while we were sending
+        queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
+        persist();
+      }
+      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx() }); settings.ctxAt = Date.now(); }
+      pulled = await pull();
       settings.lastSync = Date.now(); persist();
-      syncing = false;
-      if (queue.length) return sync(manual);
-      if (manual) toast('Synced to Google Sheet');
+      if (manual) toast(pulled ? `Synced · ${pulled} new from Siri` : 'Synced to Google Sheet');
+      else if (pulled) toast(`${pulled} entr${pulled === 1 ? 'y' : 'ies'} added from Siri`);
     } catch (e) {
       if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
     } finally {
       syncing = false;
       if (layer && layer.kind === 'settings') openSettings();
-      else if (!layer && ui.view === 'home') render();
+      else if (!layer) render();
     }
   }
   async function testUrl(url) {
@@ -888,7 +904,7 @@
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
       case 'backup': shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json'); break;
       case 'csv': {
-        const head = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (INR)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at'];
+        const head = window.XT.SHEET_HEAD;
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
         shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
       }
