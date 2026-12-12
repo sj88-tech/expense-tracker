@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.9.2';
+  const VERSION = '1.10.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -398,23 +398,32 @@
       try { sessionStorage.setItem('xt_resume', JSON.stringify({ text: prefill || '', saved: opts.saved || '', at: Date.now() })); micLog('fresh-page'); flushOnLeave(); location.reload(); return; } catch (_) {}
     }
     layer = { kind: 'capture', saved: opts.saved || '' }; quickDraft = null;
+    const KB = !useBuiltinMic();
+    if (KB) { settings.kbHints = (settings.kbHints || 0) + 1; persist(); }
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : SR ? 'Tap the mic to speak' : 'Type or dictate'}</span><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : KB ? 'Speak or type' : 'Tap the mic to speak'}</span><span style="width:44px"></span></div>
       ${opts.saved ? `<div class="card row" style="gap:12px;border-color:#23402F;background:#122019"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div></div>` : ''}
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
       <div style="flex:1"></div>
-      <div class="small muted" id="capHint" style="text-align:center;line-height:1.5">${SR ? 'Take your time. It stops on its own after 8 seconds of quiet.' : 'Tap the box, then the <b>mic on your keyboard</b>.'}</div>
-      ${SR ? `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>` : ''}
+      <div class="small muted" id="capHint" style="text-align:center;line-height:1.5"></div>
+      ${KB ? `<button class="micbig" id="micBtn" data-act="kbfocus" aria-label="Open the keyboard to dictate">${ICON.mic}</button>` : `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>`}
       <button class="link" data-act="manual" style="align-self:center">Fill in a form instead</button>
-      <button class="btn" id="doneBtn" data-act="done">${SR ? 'Done' : 'Preview'}</button>
+      ${KB ? '' : '<button class="btn" id="doneBtn" data-act="done">Done</button>'}
     </div>`;
     setCapUI();
     if (prefill) showQuickPreview();
-    if (opts.auto && SR && !prefill) { autoTry = true; startListening(); }
-    else if (!SR && !prefill && !opts.saved) setTimeout(() => { const s = $('#say'); s && s.focus(); }, 50);
+    if (KB) { const b = $('#say'); if (b && !prefill) b.focus(); } // same tap that opened this: iPhone allows the keyboard to come up
+    else if (opts.auto && !prefill) { autoTry = true; startListening(); }
   }
+  function useBuiltinMic() { return !!(SR && settings.builtinMic); }
   function setCapUI() {
+    if (!useBuiltinMic()) {
+      const s = $('#capState'); const h = $('#capHint');
+      if (s) { if (quickDraft) s.textContent = 'Check and save'; else if (s.textContent !== 'Saved') s.textContent = 'Speak or type'; }
+      if (h) h.innerHTML = quickDraft ? '' : (settings.kbHints || 0) <= 6 ? 'Tap <b>🎤 on your keyboard</b> (bottom right) and speak.<br>The preview fills in as you talk.' : '';
+      return;
+    }
     const m = $('#micBtn'); const s = $('#capState'); const h = $('#capHint'); const d = $('#doneBtn');
     if (m) { m.classList.toggle('listening', listening); m.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening'); }
     if (s) s.textContent = listening ? 'Listening…' : (quickDraft ? 'Check and save' : 'Tap the mic to speak');
@@ -810,6 +819,8 @@
 
       <div class="cap">Parser</div>
       <div class="between small"><span class="muted">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Reset</button>' : ''}</div>
+      <button class="btn ghost" data-act="builtinmic">${settings.builtinMic ? '✓ ' : ''}Built-in mic (experimental)</button>
+      <div class="small muted" style="margin-top:-6px">Off: Sterling uses your keyboard's mic, which is the most reliable on iPhone. On: Sterling listens by itself, which doesn't work reliably on every iPhone.</div>
       <button class="btn ghost" data-act="miclog">Mic report</button>
       <div class="small muted" style="text-align:center;padding:10px 0">Sterling ${VERSION} · ${entries.length} entries stored on this phone</div>
     </div>`;
@@ -1125,6 +1136,8 @@
       case 'toreview': toReview(); break;
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
       case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
+      case 'kbfocus': { const b = $('#say'); if (b) { b.focus(); const n = b.value.length; b.setSelectionRange(n, n); } break; }
+      case 'builtinmic': settings.builtinMic = !settings.builtinMic; persist(); openSettings(); break;
       case 'kbmic': { stopListening(); setCapUI(); const b = $('#say'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } const h = $('#capHint'); if (h) h.innerHTML = 'Now tap the <b>mic on your keyboard</b> (bottom right) and speak. Tap <b>Preview</b> when done.'; const d = $('#doneBtn'); if (d) { d.style.display = ''; d.textContent = 'Preview'; } break; }
       case 'miclog': {
         let log = []; try { log = JSON.parse(localStorage.getItem('xt_miclog') || '[]'); } catch (_) {}
@@ -1277,7 +1290,7 @@
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (layer && layer.kind === 'review' && /^f_/.test(t.id)) updateDerived();
-    if (t.id === 'say' && !listening && quickDraft) { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, 500); }
+    if (t.id === 'say' && !listening && (quickDraft || !useBuiltinMic())) { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, useBuiltinMic() ? 500 : 700); }
     if (t.dataset && t.dataset.budget) {
       const n = parseFloat(t.value.replace(/[^\d.]/g, ''));
       if (isFinite(n) && n > 0) settings.budgets[t.dataset.budget] = n; else delete settings.budgets[t.dataset.budget];
