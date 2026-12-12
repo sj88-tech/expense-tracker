@@ -1,13 +1,14 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } };
   let entries = load(K.e, []);
-  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', quickLaunch: true, usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
+  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', quickLaunch: false, usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
+  if (!settings.v11) { settings.quickLaunch = false; settings.v11 = true; }
   let learn = load(K.l, {});
   let queue = load(K.q, []);
   function persist() {
@@ -219,6 +220,10 @@
           <button data-act="tab" data-v="people" style="background:none;border:0;padding:0;text-align:left"><div class="small muted">Owed to you</div><div class="num" style="font-size:16px;color:var(--warn);margin-top:2px">${money(owedToMe)}</div></button>
         </div>
       </div>
+      <button data-act="capture" class="card row" style="gap:14px;width:100%;text-align:left;padding:14px 16px">
+        <span style="width:48px;height:48px;border-radius:24px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICON.mic}</span>
+        <span style="flex:1"><span style="display:block;font-weight:600;font-size:15px;color:var(--bright)">Log something</span><span class="small muted">Say “Swiggy 450” or “Lent Rahul 2,000”</span></span>
+      </button>
       <div class="between"><h2>Budgets</h2><button class="link" data-act="settings">${budgetCards ? 'Edit' : 'Set up'}</button></div>
       ${budgetCards ? `<div class="col" style="gap:10px">${budgetCards}</div>` : `<div class="card empty" style="padding:18px">Set a monthly limit for any bucket and you'll get warnings at 90% and when you go over.</div>`}
       <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
@@ -378,17 +383,18 @@
 
   /* ================= capture (quick log) ================= */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null; let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false;
+  let rec = null; let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false; let silenceTimer = null;
+  const SILENCE = 8000; // ms of quiet before we treat it as finished
   function openCapture(prefill, opts) {
     opts = opts || {};
     layer = { kind: 'capture' }; quickDraft = null;
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><span style="font-weight:600;letter-spacing:2px;font-size:13px;color:var(--muted)">STERLING</span><span class="cap" id="capState">${opts.saved ? 'Saved' : SR ? 'Tap the mic to speak' : 'Type or dictate'}</span><button class="link" data-act="close" style="font-weight:600">Open Sterling ${ICON.chev}</button></div>
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : SR ? 'Tap the mic to speak' : 'Type or dictate'}</span><span style="width:44px"></span></div>
       ${opts.saved ? `<div class="card row" style="gap:12px;border-color:#23402F;background:#122019"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div></div>` : ''}
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
       <div style="flex:1"></div>
-      <div class="small muted" id="capHint" style="text-align:center;line-height:1.5">${SR ? 'Take your time. Pauses are fine. Tap <b>Done</b> when you finish.' : 'Tap the box, then the <b>mic on your keyboard</b>.'}</div>
+      <div class="small muted" id="capHint" style="text-align:center;line-height:1.5">${SR ? 'Take your time. It stops on its own after 8 seconds of quiet.' : 'Tap the box, then the <b>mic on your keyboard</b>.'}</div>
       ${SR ? `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>` : ''}
       <button class="btn" id="doneBtn" data-act="done">${SR ? 'Done' : 'Preview'}</button>
     </div>`;
@@ -401,10 +407,11 @@
     const m = $('#micBtn'); const s = $('#capState'); const h = $('#capHint'); const d = $('#doneBtn');
     if (m) { m.classList.toggle('listening', listening); m.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening'); }
     if (s) s.textContent = listening ? 'Listening…' : (quickDraft ? 'Check and save' : 'Tap the mic to speak');
-    if (h) h.innerHTML = listening ? 'Take your time. Pauses are fine. Tap <b>Done</b> when you finish.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
+    if (h) h.innerHTML = listening ? 'Take your time. It stops on its own after 8 seconds of quiet, or tap <b>Done</b>.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
     if (d) { d.style.display = listening || !quickDraft ? '' : 'none'; d.textContent = listening ? 'Done' : 'Preview'; }
   }
-  function killRec() { if (rec) { const r = rec; rec = null; r.onend = null; r.onresult = null; r.onerror = null; try { r.abort(); } catch (_) {} } }
+  function clearSilence() { if (silenceTimer) { clearInterval(silenceTimer); silenceTimer = null; } }
+  function killRec() { clearSilence(); if (rec) { const r = rec; rec = null; r.onend = null; r.onresult = null; r.onerror = null; try { r.abort(); } catch (_) {} } }
   function startListening() {
     if (!SR) return;
     killRec();
@@ -438,18 +445,21 @@
       const b = $('#say'); baseText = b ? b.value.trim() : baseText;
       // iPhone ends recognition on its own after a pause: quietly start again unless you tapped Done
       // or it's been silent for 25 seconds.
-      if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < 25000) {
+      if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < SILENCE) {
         try { spawnRec(); return; } catch (_) {}
       }
-      rec = null; listening = false; wantListen = false;
+      rec = null; listening = false; wantListen = false; clearSilence();
       if (b && b.value.trim()) showQuickPreview(); else setCapUI();
     };
-    try { r.start(); rec = r; listening = true; setCapUI(); }
+    try {
+      r.start(); rec = r; listening = true; setCapUI();
+      if (!silenceTimer) silenceTimer = setInterval(() => { if (listening && wantListen && Date.now() - lastHeard > SILENCE) finishListening(); }, 400);
+    }
     catch (e) { rec = null; listening = false; wantListen = false; setCapUI(); }
   }
   function finishListening() {
     // stop() (not abort) lets the last words arrive before onend fires
-    wantListen = false;
+    wantListen = false; clearSilence();
     if (rec) { try { rec.stop(); } catch (_) { killRec(); listening = false; showQuickPreview(); } }
     else showQuickPreview();
   }
@@ -685,7 +695,7 @@
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Settings</h1><span style="width:44px"></span></div>
       <div class="cap">Opening the app</div>
       <div class="list"><div class="field"><label style="color:var(--text)">Open straight to the mic</label><button data-act="qlaunch" role="switch" aria-checked="${settings.quickLaunch ? 'true' : 'false'}" style="width:52px;height:32px;border-radius:16px;border:0;background:${settings.quickLaunch ? 'var(--plat)' : '#3A3D42'};position:relative;flex-shrink:0"><span style="position:absolute;top:3px;${settings.quickLaunch ? 'right:3px' : 'left:3px'};width:26px;height:26px;border-radius:13px;background:${settings.quickLaunch ? '#0B0C0E' : '#9AA0A6'}"></span></button></div></div>
-      <div class="small muted" style="margin-top:-8px">When on, tapping Sterling's icon opens the quick-log screen. “Open Sterling” takes you to the full app.</div>
+      <div class="small muted" style="margin-top:-8px">When on, Sterling opens on the mic screen instead of Home. Close it with ✕ to see the full app.</div>
 
       <div class="cap">Monthly budgets</div>
       <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
@@ -801,7 +811,7 @@
     const a = el.dataset.act;
     switch (a) {
       case 'tab': closeLayer(); ui.view = el.dataset.v; ui.actDay = null; render(); window.scrollTo(0, 0); break;
-      case 'capture': closeLayer(); openCapture(); break;
+      case 'capture': closeLayer(); openCapture('', { auto: true }); break;
       case 'mic': autoTry = false; listening ? finishListening() : startListening(); break;
       case 'done': listening ? finishListening() : showQuickPreview(); break;
       case 'quicksave': quickSave(); break;
