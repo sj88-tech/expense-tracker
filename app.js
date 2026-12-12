@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -847,7 +847,7 @@
       <h1>Keep your data safe</h1>
       <p class="muted" style="margin:0;line-height:1.5">Sterling keeps your entries on this phone. Pick how you’d like them backed up. You can change this later in Settings.</p>
       ${card('sheet', 'Make my Sheet', 'Your own private Google Sheet: a live backup plus a dashboard on any device. About 3 minutes, easiest on a laptop.', 'Recommended')}
-      ${card('remind', 'Just remind me to back up', 'No Google account needed. Once a month Sterling reminds you to save a backup file, ideally to iCloud Drive.')}
+      ${card('remind', 'Just remind me to back up', 'No Google account needed. Once a week Sterling reminds you to save a backup file, ideally to iCloud Drive.')}
       ${card('skip', 'Skip for now', 'You can set up either one later in Settings.')}`;
     }
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
@@ -913,7 +913,7 @@
     if (settings.sheetUrl || !entries.length) return null;
     const now = Date.now();
     if (settings.backupSnooze && now < settings.backupSnooze) return null;
-    if (settings.lastBackup) { const d = Math.floor((now - settings.lastBackup) / DAY); return d >= 30 ? d : null; }
+    if (settings.lastBackup) { const d = Math.floor((now - settings.lastBackup) / DAY); return d >= 7 ? d : null; }
     const first = Math.min(...entries.map(e => e.createdAt || now));
     return now - first >= 7 * DAY ? -1 : null;
   }
@@ -1105,7 +1105,7 @@
       }
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
       case 'backup': if (await shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backup saved'); } break;
-      case 'snooze': settings.backupSnooze = Date.now() + 7 * DAY; persist(); render(); break;
+      case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
       case 'sheetguide': openSheetGuide('settings'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
