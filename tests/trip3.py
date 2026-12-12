@@ -1,6 +1,10 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 def er(route): return route.fulfill(status=200,body=json.dumps({'result':'success','rates':{'INR':1,'USD':0.0118,'SGD':0.0159}}),headers={'Access-Control-Allow-Origin':'*'})
 try:
   with sync_playwright() as p:
@@ -10,7 +14,7 @@ try:
     pg.goto('http://localhost:8765/');pg.wait_for_timeout(300)
     pg.evaluate("()=>{const s=JSON.parse(localStorage.getItem('xt_settings')||'{}');s.setupDone=true;localStorage.setItem('xt_settings',JSON.stringify(s))}");pg.reload();pg.wait_for_timeout(500)
     pg.click('[data-act=trip]'); pg.fill('#tripSearch','singa'); pg.wait_for_timeout(100); pg.click('[data-act=tripc][data-c=sg]'); pg.click('[data-act=tripw][data-w="1"]'); pg.click('[data-act=tripstart]'); pg.wait_for_timeout(300)
-    pg.click('text=Log something')
+    pg.click('[data-act=capture][data-m=speak]')
     for t in ['Nykaa 1450','Grab to the hotel 18','Swiggy 450']:
       pg.fill('#say',''); pg.keyboard.type(t); pg.wait_for_timeout(900)
       print(t.ljust(22),'|',pg.inner_text('#quickPreview').replace('\n',' / '))

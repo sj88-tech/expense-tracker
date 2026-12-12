@@ -1,9 +1,13 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess, time, json, sys
 from playwright.sync_api import sync_playwright
-srv = subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 time.sleep(1)
 errs=[]
-shots='/home/claude/test/'
+shots=TMP+'/'
 try:
   with sync_playwright() as p:
     b=p.chromium.launch()
@@ -41,10 +45,13 @@ try:
     learned = pg.inner_text('.list .field')
     pg.click('[data-act=save]'); pg.wait_for_timeout(100); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(50)
     # budgets
-    pg.click('[data-act=tab][data-v=home]'); pg.click('[data-act=settings]')
-    pg.fill('[data-budget=personal]','1000'); pg.fill('[data-budget=household]','2300'); pg.fill('[data-budget=family]','20000')
+    pg.click('[data-act=tab][data-v=home]')
+    for bk, v in (('personal', '1000'), ('household', '2300'), ('family', '20000')):
+      pg.click('[data-act=limits]'); pg.click(f'#pickerSheet [data-act=limit][data-b={bk}]'); pg.fill('#lim_amt', v); pg.click('[data-act=limsave]'); pg.wait_for_timeout(50)
+    print('limits:', pg.evaluate("JSON.stringify(__ledger.settings.budgets)"))
+    pg.click('[data-act=settings]'); pg.click('[data-act=setsec][data-s=buckets]')
     pg.screenshot(path=shots+'05_settings.png', full_page=True)
-    pg.click('[data-act=close]'); pg.wait_for_timeout(100)
+    pg.click('.overlay [data-act=setsec][data-s=""]'); pg.click('[data-act=close]'); pg.wait_for_timeout(100)
     pg.screenshot(path=shots+'06_home.png', full_page=True)
     pg.click('[data-act=tab][data-v=activity]'); pg.screenshot(path=shots+'07_activity.png', full_page=True)
     pg.click('[data-act=actmode][data-m=calendar]'); pg.screenshot(path=shots+'08_calendar.png', full_page=True)

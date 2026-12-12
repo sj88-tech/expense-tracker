@@ -1,6 +1,10 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 URL='https://script.google.com/macros/s/TEST/exec'
 calls=[]
 def sheet(route):
@@ -24,13 +28,13 @@ try:
     pg.evaluate("u=>{const s=JSON.parse(localStorage.getItem('xt_settings')||'{}');s.setupDone=true;s.sheetUrl=u;localStorage.setItem('xt_settings',JSON.stringify(s))}",URL);pg.reload();pg.wait_for_timeout(600)
     # connect key via settings
     pg.evaluate("document.querySelector('[data-act=settings]').click()"); pg.wait_for_timeout(200)
+    pg.click('[data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(100)
     print('settings shows:', 'Connected' in pg.inner_text('.overlay') or pg.is_visible('#gemKey'))
     if pg.is_visible('#gemKey'):
       pg.fill('#gemKey','AIzaTEST'); pg.click('[data-act=gemon]'); pg.wait_for_timeout(400)
     print('after connect:', 'Connected' in pg.inner_text('.overlay'), '| key stored on phone:', 'AIzaTEST' in pg.evaluate('JSON.stringify(localStorage)'))
-    pg.click('.overlay [data-act=close]') if pg.is_visible('.overlay [data-act=close]') else None
-    pg.evaluate("document.querySelector('[data-act=close]') && document.querySelector('[data-act=close]').click()"); pg.wait_for_timeout(200)
-    pg.click('text=Log something'); pg.wait_for_timeout(100)
+    pg.click('.overlay [data-act=setsec][data-s=""]'); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(200)
+    pg.click('[data-act=capture][data-m=speak]'); pg.wait_for_timeout(100)
     pg.keyboard.type('Give 500 to mom for her test reports from Apex diagnostics', delay=5); pg.wait_for_timeout(900)
     print('rules preview:', pg.inner_text('#quickPreview').replace('\n',' / '))
     pg.wait_for_timeout(1600)

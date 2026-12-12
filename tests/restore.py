@@ -1,6 +1,10 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 SHEET={}; state={'down':False}; PROPS={}
 URL='https://script.google.com/macros/s/TEST/exec'
 def handle(r):
@@ -28,7 +32,7 @@ try:
     A=ctx().new_page(); A.on('pageerror',lambda e:errs.append(str(e)))
     A.goto('http://localhost:8765/'); A.wait_for_timeout(300)
     for t in ['Swiggy 450','Uber 230','Blinkit 860']:
-        A.click('text=Log something'); A.fill('#say',t); A.wait_for_timeout(800); A.click('[data-act=quicksave]'); A.wait_for_timeout(150); A.click('.overlay [data-act=close]')
+        A.click('[data-act=capture][data-m=speak]'); A.fill('#say',t); A.wait_for_timeout(800); A.click('[data-act=quicksave]'); A.wait_for_timeout(150); A.click('.overlay [data-act=close]')
     A.wait_for_timeout(300); print('sheet after logging:', len(SHEET))
     state['down']=True
     A.click('[data-act=tab][data-v=activity]'); A.click('text=Uber'); A.click('#delBtn'); A.wait_for_timeout(300)
@@ -42,7 +46,7 @@ try:
     B.goto('http://localhost:8765/'); B.wait_for_timeout(800)
     print('fresh install restored:', B.evaluate("__ledger.entries.map(e=>e.raw).sort().join(', ')"))
     # A renames a bucket + sets a budget, syncs
-    A.click('[data-act=settings]'); A.fill('[data-budget=personal]','9000'); A.click('[data-act=editbucket][data-b=personal]'); A.fill('#b_name','Me'); A.click('[data-act=bsave]'); A.wait_for_timeout(500)
+    A.click('[data-act=limit][data-b=personal]'); A.fill('#lim_amt','9000'); A.click('[data-act=limsave]'); A.click('[data-act=settings]'); A.click('[data-act=setsec][data-s=buckets]'); A.click('[data-act=editbucket][data-b=personal]'); A.fill('#b_name','Me'); A.click('[data-act=bsave]'); A.wait_for_timeout(500)
     A.evaluate("window.dispatchEvent(new Event('online'))"); A.wait_for_timeout(500)
     print('PROPS buckets:', [x['label'] for x in (PROPS.get('buckets') or [])][:2], '| A buckets:', A.evaluate("JSON.parse(localStorage.xt_settings).buckets.map(b=>b.label).slice(0,2).join(',')"), '| A queue', A.evaluate('__ledger.queue.length'))
     # brand-new install with nothing: restore via setup link

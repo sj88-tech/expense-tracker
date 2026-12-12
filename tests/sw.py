@@ -1,6 +1,10 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 try:
   with sync_playwright() as p:
     b=p.chromium.launch();c=b.new_context(viewport={'width':390,'height':844},has_touch=True,device_scale_factor=2)

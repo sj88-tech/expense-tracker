@@ -1,6 +1,10 @@
+import os, sys, tempfile
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo folder
+TMP = tempfile.gettempdir()
+sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 def er(route):
   return route.fulfill(status=200,body=json.dumps({'result':'success','rates':{'INR':1,'USD':0.0118,'SGD':0.0159,'THB':0.41,'EUR':0.0109}}),headers={'Access-Control-Allow-Origin':'*'})
 try:
@@ -16,7 +20,7 @@ try:
     pg.screenshot(path='t1_trip.png',full_page=True)
     pg.click('[data-act=tripstart]'); pg.wait_for_timeout(300)
     pg.screenshot(path='t2_home.png')
-    pg.click('text=Log something'); pg.keyboard.type('Grab to the hotel 18'); pg.wait_for_timeout(900)
+    pg.click('[data-act=capture][data-m=speak]'); pg.keyboard.type('Grab to the hotel 18'); pg.wait_for_timeout(900)
     print('preview:', pg.inner_text('#quickPreview').replace('\n',' / ')); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
     pg.keyboard.type('Swiggy ₹450'); pg.wait_for_timeout(900)
     print('preview2:', pg.inner_text('#quickPreview').replace('\n',' / ')); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)

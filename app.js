@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.13.0';
+  const VERSION = '1.14.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -95,7 +95,10 @@
     left: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
     right: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
     chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
-    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>'
+    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+    micS: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+    cam: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    kb: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>'
   };
   const BICON = {
     personal: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -226,7 +229,7 @@
     const book = loanBook();
     const owedToMe = Object.values(book).reduce((s, p) => s + Math.max(0, p.net), 0);
     const budgets = settings.budgets || {};
-    const totalBudget = Object.values(budgets).reduce((s, v) => s + (Number(v) || 0), 0);
+    const totalBudget = BUCKETS.reduce((s, b) => s + (Number(budgets[b.id]) || 0), 0);
     const now = new Date(); const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const daysLeft = daysInMonth - now.getDate();
     const pctAll = totalBudget ? Math.round(t.spend / totalBudget * 100) : 0;
@@ -234,49 +237,162 @@
     const hr = now.getHours();
     const greet = hr < 5 ? 'Up late' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
 
-    const budgetCards = BUCKETS.filter(b => Number(budgets[b.id]) > 0).map(b => {
-      const spent = byB[b.id] ? byB[b.id].total : 0; const lim = Number(budgets[b.id]);
-      const pct = spent / lim * 100;
-      const state = pct >= 100 ? 'over' : pct >= 90 ? 'near' : 'ok';
-      const border = state === 'over' ? '#4A2A2A' : state === 'near' ? '#4A3E26' : 'var(--line)';
-      const msg = state === 'over' ? `<div class="small" style="color:var(--bad);margin-top:8px">Over by ${money(spent - lim)}</div>`
-        : state === 'near' ? `<div class="small" style="color:var(--warn);margin-top:8px">${Math.round(pct)}% used · ${money(lim - spent)} left</div>` : '';
-      return { pct, html: `<div class="card" style="border-color:${border};padding:14px 16px">
+    // "This month": every bucket with a limit, then your biggest spenders, at least three rows
+    const withLimit = BUCKETS.filter(b => Number(budgets[b.id]) > 0);
+    const others = BUCKETS.filter(b => !(Number(budgets[b.id]) > 0) && byB[b.id] && byB[b.id].total > 0).sort((a, b) => byB[b.id].total - byB[a.id].total);
+    const pad = BUCKETS.filter(b => !withLimit.includes(b) && !others.includes(b)); // early in the month, still offer a few to set limits on
+    const shown = withLimit.concat(others, pad).slice(0, Math.max(3, withLimit.length + Math.min(others.length, 3)));
+    const maxSpent = Math.max(1, ...shown.map(b => byB[b.id] ? byB[b.id].total : 0));
+    const rows = shown.map(b => {
+      const spent = byB[b.id] ? byB[b.id].total : 0; const lim = Number(budgets[b.id]) || 0;
+      const pct = lim ? Math.min(100, spent / lim * 100) : spent / maxSpent * 100;
+      const col = lim && spent > lim ? 'var(--bad)' : lim && spent >= lim * 0.9 ? 'var(--warn)' : b.color;
+      const state = !lim ? '' : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Limit reached</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
+      return `<button class="brow" data-act="limit" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: ${lim ? 'change' : 'set'} monthly limit">
         <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>
-        <span class="num" style="color:${state === 'over' ? 'var(--bad)' : state === 'near' ? 'var(--warn)' : '#C9CDD2'}">${money(spent)} / ${money(lim)}</span></div>
-        <div class="bar" style="margin-top:10px;height:5px"><i style="width:${Math.min(100, pct)}%;background:${b.color}"></i></div>${msg}</div>` };
-    }).sort((a, b) => b.pct - a.pct).map(x => x.html).join('');
+        <span class="num">${money(spent)}${lim ? `<span class="muted" style="font-size:13px"> / ${money(lim)}</span>` : ''}</span></div>
+        <div class="bar" style="margin-top:8px"><i style="width:${pct}%;background:${col}"></i></div>
+        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : '<span class="addlim">+ Set limit</span>'}</div></button>`;
+    }).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
     const pending = settings.sheetUrl && queue.length ? `<div class="small" style="text-align:center;color:var(--warn)">${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet. Keep Sterling on your home screen until it syncs. <button class="link" data-act="sync">Sync now</button></div>` : '';
 
     return `<div class="col" style="gap:18px">
-      <div class="between"><div><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
-        <div class="row" style="gap:8px">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 14px;font-size:13px;border-color:#2C3E52;color:#9CC3E8">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
+      <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
+        <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
       ${tripBar()}
-      <div class="card" style="padding:20px">
+      ${recapCard()}
+      <div class="card" style="padding:18px">
         <div class="small muted">Spent this month</div>
-        <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:4px;color:var(--bright)">${money(t.spend)}</div>
-        ${totalBudget ? `<div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pctAll)}%;background:${pctAll >= 100 ? 'var(--bad)' : pctAll >= 90 ? 'var(--warn)' : '#D4D8DD'}"></i></div>
-        <div class="between small muted" style="margin-top:8px"><span>${pctAll}% of ${money(totalBudget)} budget</span><span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>` : ''}
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px;border-top:1px solid var(--line2);padding-top:14px">
-          <div><div class="small muted">Income</div><div class="num" style="font-size:16px;color:var(--good);margin-top:2px">${money(t.income)}</div></div>
-          <div><div class="small muted">Invested</div><div class="num" style="font-size:16px;margin-top:2px">${money(t.invest)}</div></div>
-          <button data-act="tab" data-v="people" style="background:none;border:0;padding:0;text-align:left"><div class="small muted">Owed to you</div><div class="num" style="font-size:16px;color:var(--warn);margin-top:2px">${money(owedToMe)}</div></button>
+        <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:2px;color:var(--bright)">${money(t.spend)}</div>
+        <div class="small muted" style="margin-top:4px;font-size:13px">Earned <span class="num" style="color:var(--good)">${money(t.income)}</span> · <button data-act="tab" data-v="people" style="all:unset;cursor:pointer">Owed to you <span class="num" style="color:var(--warn)">${money(owedToMe)}</span></button></div>
+        ${totalBudget ? `<div class="bar" style="margin-top:12px"><i style="width:${Math.min(100, pctAll)}%;background:${pctAll > 100 ? 'var(--bad)' : pctAll >= 90 ? 'var(--warn)' : '#D4D8DD'}"></i></div>
+        <div class="between small muted" style="margin-top:6px"><span>${pctAll}% of your ${money(totalBudget)} in limits</span><span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>` : ''}
+        <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-top:16px">
+          <button class="btn" data-act="capture" data-m="speak" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px">${ICON.micS}Speak</button>
+          <button class="btn ghost" data-act="capture" data-m="scan" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;font-size:15px;font-weight:600;color:var(--text);background:#24272B;border-color:#33373D">${ICON.cam}Scan bill</button>
         </div>
+        <div style="text-align:center;margin-top:2px"><button class="link" data-act="capture" data-m="type" style="text-decoration:underline;text-underline-offset:3px">or type it</button></div>
       </div>
-      <button data-act="capture" class="card row" style="gap:14px;width:100%;text-align:left;padding:14px 16px">
-        <span style="width:48px;height:48px;border-radius:24px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICON.mic}</span>
-        <span style="flex:1"><span style="display:block;font-weight:600;font-size:15px;color:var(--bright)">Log something</span><span class="small muted">Say “Swiggy 450” or “Lent Rahul 2,000”</span></span>
-      </button>
-      <button class="link" data-act="manual" style="align-self:center;margin-top:-10px">Or add an entry manually</button>
       ${backupCard()}
-      <div class="between"><h2>Budgets</h2><button class="link" data-act="settings">${budgetCards ? 'Edit' : 'Set up'}</button></div>
-      ${budgetCards ? `<div class="col" style="gap:10px">${budgetCards}</div>` : `<div class="card empty" style="padding:18px">Set a monthly limit for any bucket and you'll get warnings at 90% and when you go over.</div>`}
+      <div>
+        <div class="between"><h2>This month</h2><button class="link" data-act="limits">Limits</button></div>
+        ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to set a monthly limit, and Sterling warns you at 90% and when you go over.</div>`}
+      </div>
       <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
-      ${recent.length ? `<div class="list">${recent.map(entryRow).join('')}</div>` : `<div class="card empty">Tap the mic and say something like<br>“Swiggy 450” or “Lent Rahul 2,000”.</div>`}
+      ${recent.length ? `<div class="list">${recent.map(entryRow).join('')}</div>` : `<div class="card empty">Tap <b>Speak</b> and say something like<br>“Swiggy 450” or “Lent Rahul 2,000”.</div>`}
       ${pending}
     </div>`;
+  }
+
+  /* ---------- monthly limits: set from Home or Settings in one small sheet ---------- */
+  let limFrom = null;
+  function openLimit(id) {
+    const b = bucketById(id); if (!b) return;
+    const m = todayYmd().slice(0, 7);
+    const spent = (spendByBucket(e => e.date.slice(0, 7) === m)[id] || { total: 0 }).total;
+    const last = (spendByBucket(e => e.date.slice(0, 7) === shiftMonth(m, -1))[id] || { total: 0 }).total;
+    const lim = Number((settings.budgets || {})[id]) || 0;
+    const roundUp = v => Math.ceil(v / 1000) * 1000;
+    const sugg = [...new Set([last > 0 ? Math.round(last) : 0, roundUp(Math.max(spent, last) * 1.1), 5000, 10000, 20000].filter(v => v > 0 && v !== lim))].slice(0, 4);
+    showSheet(`<div class="grab"></div>
+      <div class="between"><div class="row" style="gap:8px"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><h1 style="font-size:17px">${esc(b.label)}</h1></div><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-4px">Spent ${money(spent)} this month · ${last ? money(last) + ' last month' : 'nothing last month'}</div>
+      <div class="cap" style="margin-top:4px">Monthly limit</div>
+      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No limit" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" aria-label="Monthly limit for ${esc(b.label)}"></div>
+      <div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="limfill" data-v="${v}">${v === Math.round(last) ? 'Same as last month · ' : ''}${money(v)}</button>`).join('')}</div>
+      <div class="small muted">Sterling warns you at 90% and when you go over. Limits reset on the 1st.</div>
+      <button class="btn" data-act="limsave" data-b="${esc(id)}">${lim ? 'Update limit' : 'Set limit'}</button>
+      ${lim ? `<button class="btn ghost" data-act="limrm" data-b="${esc(id)}" style="color:var(--bad)">Remove limit</button>` : ''}`);
+  }
+  function openAllLimits() {
+    const bud = settings.budgets || {};
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:17px">Monthly limits</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-4px">Tap a bucket to set or change its limit.</div>
+      <div class="list">${BUCKETS.map(b => `<button class="item" data-act="limit" data-b="${esc(b.id)}"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><span class="grow" style="font-size:14px">${esc(b.label)}</span><span class="num ${bud[b.id] ? '' : 'muted'}" style="font-size:14px">${bud[b.id] ? money(bud[b.id]) : 'No limit'}</span><span class="muted">${ICON.chev}</span></button>`).join('')}</div>`);
+  }
+  function showSheet(html) {
+    const old = $('#pickerSheet'); if (old) old.remove();
+    const sh = document.createElement('div'); sh.className = 'sheet-back'; sh.id = 'pickerSheet';
+    sh.innerHTML = `<div class="sheet">${html}</div>`;
+    document.body.appendChild(sh);
+  }
+  function setLimit(id, n) {
+    const prev = Object.assign({}, settings.budgets || {});
+    settings.budgets = Object.assign({}, prev);
+    if (n > 0) settings.budgets[id] = n; else delete settings.budgets[id];
+    settings.ctxAt = 0; persist(); closePicker();
+    setUndo(() => { settings.budgets = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(); });
+    if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
+    const b = bucketById(id);
+    toast(n > 0 ? `${b ? b.label : 'Limit'}: ${money(n)} a month` : 'Limit removed', true);
+  }
+
+  /* ---------- monthly recap: a card on Home for the first week of each month ---------- */
+  function recapData(m) {
+    const inM = e => e.date.slice(0, 7) === m;
+    const prev = shiftMonth(m, -1);
+    const t = totals(inM); const tp = totals(e => e.date.slice(0, 7) === prev);
+    const byB = spendByBucket(inM);
+    const top = Object.entries(byB).filter(([, v]) => v.total > 0).sort((a, b) => b[1].total - a[1].total).slice(0, 3).map(([id, v]) => ({ id, label: bucketInfo(id).label, color: bucketInfo(id).color, total: v.total }));
+    const bud = settings.budgets || {}; const look = []; const over = [];
+    for (const b of BUCKETS) { const lim = Number(bud[b.id]) || 0; const sp = byB[b.id] ? byB[b.id].total : 0; if (lim && sp > lim) { look.push(`${b.label} went over its ${money(lim)} limit by ${money(sp - lim)}`); over.push({ bucket: b.label, limit: Math.round(lim), spent: Math.round(sp) }); } }
+    for (const p of Object.values(loanBook())) if (p.net > 0.5 && p.openSince && daysBetween(p.openSince, todayYmd()) > 30) look.push(`${p.name} has owed you ${money(p.net)} since ${fromYmd(p.openSince).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`);
+    return { m, prev, spend: t.spend, income: t.income, prevSpend: tp.spend, top, look, over, count: entries.filter(inM).length };
+  }
+  function recapMonth() {
+    const today = todayYmd(); if (Number(today.slice(8)) > 7) return null;
+    const m = shiftMonth(today.slice(0, 7), -1);
+    return entries.some(e => e.date.slice(0, 7) === m) ? m : null;
+  }
+  function recapCard() {
+    const m = recapMonth(); if (!m || settings.recapSeen === m) return '';
+    const r = recapData(m);
+    return `<button class="card row" data-act="recap" data-m="${m}" style="gap:12px;width:100%;text-align:left;background:#111A24;border-color:#2C3E52;padding:12px 14px;color:#CFE3F7">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9CC3E8" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 15v-3M12 15V9M16 15v-5"/></svg>
+      <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">Your ${MONTHS[Number(m.slice(5)) - 1]} recap is ready</span><span class="small muted">${money(r.spend)} spent${r.look.length ? ` · ${r.look.length} thing${r.look.length === 1 ? '' : 's'} worth a look` : ''}</span></span><span class="muted">${ICON.chev}</span></button>`;
+  }
+  const insightHtml = ins => ins ? `<div class="card row" style="gap:10px;align-items:flex-start"><span style="color:var(--plat)">✨</span><span style="font-size:14px;line-height:1.5">${esc(ins)}</span></div>` : '';
+  function openRecap(m) {
+    const r = recapData(m);
+    layer = { kind: 'recap', m };
+    if (m === recapMonth() && settings.recapSeen !== m) { settings.recapSeen = m; persist(); }
+    const diff = r.prevSpend > 0 ? Math.round((r.spend - r.prevSpend) / r.prevSpend * 100) : null;
+    const prevName = MONTHS[Number(r.prev.slice(5)) - 1];
+    const kept = r.income - r.spend;
+    const maxT = Math.max(1, ...r.top.map(x => x.total));
+    const ins = (settings.recapInsight || {})[m];
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${esc(monthLabel(m))} recap</h1><span style="width:44px"></span></div>
+      <div class="card" style="padding:18px">
+        <div class="small muted">You spent</div>
+        <div class="num" style="font-size:38px;font-weight:500;letter-spacing:-1px;margin-top:2px;color:var(--bright)">${money(r.spend)}</div>
+        <div class="small" style="margin-top:4px;color:${diff == null ? 'var(--muted)' : diff > 0 ? 'var(--warn)' : 'var(--good)'}">${diff == null ? `Nothing logged in ${prevName} to compare with` : diff === 0 ? `About the same as ${prevName}` : `${Math.abs(diff)}% ${diff > 0 ? 'more' : 'less'} than ${prevName} (${money(r.prevSpend)})`}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">
+          <div><div class="small muted">Earned</div><div class="num" style="color:var(--good);font-size:17px;margin-top:2px">${money(r.income)}</div></div>
+          <div><div class="small muted">${kept >= 0 ? 'Kept' : 'Spent beyond earnings'}</div><div class="num" style="font-size:17px;margin-top:2px;color:${kept >= 0 ? 'var(--text)' : 'var(--bad)'}">${money(Math.abs(kept))}</div></div>
+        </div>
+      </div>
+      <div id="recapInsight">${insightHtml(ins)}</div>
+      <div><h2>Where it went</h2>
+        ${r.top.length ? `<div class="col" style="gap:12px;margin-top:10px">${r.top.map(x => `<div><div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</span><span class="num">${money(x.total)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${x.total / maxT * 100}%;background:${x.color}"></i></div></div>`).join('')}</div>` : '<div class="small muted" style="margin-top:8px">No spending logged.</div>'}</div>
+      <div><h2>Worth a look</h2>
+        ${r.look.length ? `<div class="list" style="margin-top:10px">${r.look.map(x => `<div class="item small" style="line-height:1.45"><span style="color:var(--warn)">•</span><span class="grow" style="white-space:normal">${esc(x)}</span></div>`).join('')}</div>` : '<div class="card small muted" style="margin-top:10px">Nothing needs your attention.</div>'}</div>
+      <div style="flex:1"></div>
+      <button class="btn" data-act="close">Done</button>
+    </div>`;
+    if (!ins && geminiOn() && settings.aiRecap !== false && r.count) fetchInsight(r);
+  }
+  async function fetchInsight(r) {
+    const box = $('#recapInsight'); if (box) box.innerHTML = '<div class="small muted">✨ Asking Gemini for a one-line summary…</div>';
+    // only totals go to Gemini: no names, notes or individual entries
+    const payload = { month: monthLabel(r.m), currencySymbol: curSym(HOME()).trim(), spent: Math.round(r.spend), previousMonthSpent: Math.round(r.prevSpend), earned: Math.round(r.income), topBuckets: r.top.map(x => ({ bucket: x.label, spent: Math.round(x.total) })), overLimit: r.over };
+    let j = null; try { j = await sheetCall({ recap: payload }, 20000); } catch (_) {}
+    const ok = j && j.ok && j.insight;
+    if (ok) { const keep = Object.entries(settings.recapInsight || {}).slice(-5); settings.recapInsight = Object.fromEntries(keep.concat([[r.m, j.insight]])); persist(); }
+    const b2 = $('#recapInsight'); if (b2 && layer && layer.kind === 'recap' && layer.m === r.m) b2.innerHTML = insightHtml(ok ? j.insight : '');
   }
 
   /* ================= activity ================= */
@@ -496,6 +612,7 @@
         <div class="card" style="padding:14px"><div class="small muted">Earned − spent</div><div class="num" style="font-size:20px;margin-top:4px;color:${net >= 0 ? 'var(--good)' : 'var(--bad)'}">${money(net)}</div></div>
         <div class="card" style="padding:14px"><div class="small muted">Invested</div><div class="num" style="font-size:20px;margin-top:4px">${money(t.invest)}</div></div>
       </div>
+      ${!yearMode && m < todayYmd().slice(0, 7) && entries.some(inPeriod) ? `<button class="btn ghost" data-act="recap" data-m="${m}">See the ${esc(MONTHS[Number(m.slice(5)) - 1])} recap</button>` : ''}
       ${tripCards()}
       ${incomeRows.length ? `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Income by source</div><div class="col" style="gap:8px">${incomeRows.map(([s, v]) => `<div class="between small"><span>${esc(s)}</span><span class="num">${money(v)} <span class="muted">· ${Math.round(v / t.income * 100)}%</span></span></div>`).join('')}</div></div>` : ''}
     </div>`;
@@ -543,161 +660,127 @@
     </div>`;
   }
 
-  /* ================= capture (quick log) ================= */
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false; let silenceTimer = null;
-  const SILENCE = 8000; // ms of quiet before we treat it as finished
+  /* ================= log something: Scan · Speak · Type ================= */
+  // Speak uses the iPhone keyboard's own mic (🎤 on the keyboard). The web speech engine in home-screen apps
+  // proved unreliable, so Sterling doesn't use it.
+  let quickDraft = null; let scanBusy = false;
+  function logTabs(mode) {
+    const tab = (m, label, icon) => `<button class="${mode === m ? 'on' : ''}${m === 'speak' ? ' mid' : ''}" data-act="logmode" data-m="${m}" aria-pressed="${mode === m}">${icon}${label}</button>`;
+    return `<div class="logtabs" role="group" aria-label="How to log">${tab('scan', 'Scan', ICON.cam)}${tab('speak', 'Speak', ICON.micS)}${tab('type', 'Type', ICON.kb)}</div>`;
+  }
   function openCapture(prefill, opts) {
     opts = opts || {};
-    if (IS_IOS && micUsed) { // the mic was already used on this page: come back on a fresh one so the next tap works
-      try { sessionStorage.setItem('xt_resume', JSON.stringify({ text: prefill || '', saved: opts.saved || '', at: Date.now() })); micLog('fresh-page'); flushOnLeave(); location.reload(); return; } catch (_) {}
-    }
-    layer = { kind: 'capture', saved: opts.saved || '' }; quickDraft = null;
-    const KB = !useBuiltinMic();
-    if (KB) { settings.kbHints = (settings.kbHints || 0) + 1; persist(); }
-    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : KB ? 'Speak or type' : 'Tap the mic to speak'}</span><span style="width:44px"></span></div>
-      ${opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : ''}
+    const mode = opts.mode || 'speak';
+    if (mode === 'type') { openManual(true); return; }
+    layer = { kind: 'capture', mode, saved: opts.saved || '' }; quickDraft = null;
+    if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); }
+    const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
+    const body = mode === 'scan' ? scanBody(opts.problem) : `
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
       <div style="flex:1"></div>
       <div class="small muted" id="capHint" style="text-align:center;line-height:1.5"></div>
-      ${KB ? `<button class="micbig" id="micBtn" data-act="kbfocus" aria-label="Open the keyboard to dictate">${ICON.mic}</button>` : `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>`}
-      <button class="link" data-act="manual" style="align-self:center">Fill in a form instead</button>
-      ${KB ? '' : '<button class="btn" id="doneBtn" data-act="done">Done</button>'}
+      <button class="micbig" id="micBtn" data-act="kbfocus" aria-label="Open the keyboard to dictate">${ICON.mic}</button>`;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : 'Log something'}</span><span style="width:44px"></span></div>
+      ${logTabs(mode)}
+      ${savedCard}
+      ${body}
     </div>`;
+    if (mode !== 'speak') return;
     setCapUI();
     if (prefill) showQuickPreview();
-    if (KB) { const b = $('#say'); if (b && !prefill) b.focus(); } // same tap that opened this: iPhone allows the keyboard to come up
-    else if (opts.auto && !prefill) { autoTry = true; startListening(); }
+    else { const b = $('#say'); if (b) b.focus(); } // same tap that opened this: iPhone allows the keyboard to come up
   }
-  function useBuiltinMic() { return false; } // keyboard mic only: iPhone's web speech engine proved unreliable
   function setCapUI() {
-    if (!useBuiltinMic()) {
-      const s = $('#capState'); const h = $('#capHint');
-      if (s) { if (quickDraft) s.textContent = 'Check and save'; else if (s.textContent !== 'Saved') s.textContent = 'Speak or type'; }
-      if (h) h.innerHTML = quickDraft ? '' : (settings.kbHints || 0) <= 6 ? 'Tap <b>🎤 on your keyboard</b> (bottom right) and speak.<br>The preview fills in as you talk.' : '';
-      return;
-    }
-    const m = $('#micBtn'); const s = $('#capState'); const h = $('#capHint'); const d = $('#doneBtn');
-    if (m) { m.classList.toggle('listening', listening); m.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening'); }
-    if (s) s.textContent = listening ? 'Listening…' : (quickDraft ? 'Check and save' : 'Tap the mic to speak');
-    if (h) h.innerHTML = listening ? 'Take your time. It stops on its own after 8 seconds of quiet, or tap <b>Done</b>.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
-    if (d) { d.style.display = listening || !quickDraft ? '' : 'none'; d.textContent = listening ? 'Done' : 'Preview'; }
+    const s = $('#capState'); const h = $('#capHint');
+    if (s) { if (quickDraft) s.textContent = 'Check and save'; else if (s.textContent !== 'Saved') s.textContent = 'Log something'; }
+    if (h) h.innerHTML = quickDraft ? '' : (settings.kbHints || 0) <= 6 ? 'Tap <b>🎤 on your keyboard</b> (bottom right) and speak.<br>The preview fills in as you talk.' : '';
   }
-  // Mic. iPhone Safari's speech engine is fragile, so: a fresh listener per tap, started straight from the tap,
-  // the old one fully aborted first, a watchdog that offers the keyboard mic if no sound arrives, and a log for diagnosis.
-  let recog = null; let running = false; let finishing = false; let gotWords = false; let deafTimer = null; let heardAudio = false; let session = 0;
-  const MICLOG_MAX = 60;
-  function micLog(ev, extra) {
-    try {
-      const log = JSON.parse(localStorage.getItem('xt_miclog') || '[]');
-      log.push(new Date().toTimeString().slice(0, 8) + ' #' + session + ' ' + ev + (extra ? ' ' + extra : ''));
-      localStorage.setItem('xt_miclog', JSON.stringify(log.slice(-MICLOG_MAX)));
-    } catch (_) {}
+  function openManual(fromLog) {
+    closeLayer();
+    draft = { type: 'expense', amount: null, currency: parseCtx().currency, rate: rateFor(parseCtx().currency) || 1, date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false, manual: true, fromLog: !!fromLog, tripTag: !!activeTrip() };
+    parsedCat = null; editingId = null; openReview();
+    const a = $('#f_amt'); if (a) a.focus();
   }
-  function killRecog() {
-    const r = recog; recog = null; running = false;
-    if (!r) return;
-    r.onstart = r.onresult = r.onerror = r.onend = r.onaudiostart = r.onsoundstart = r.onspeechstart = null;
-    try { r.abort(); } catch (_) {}
+
+  /* ---------- Scan a bill: the photo goes to Gemini through your own sheet script and isn't kept ---------- */
+  function geminiOn() { return !!(settings.aiOn && settings.sheetUrl); }
+  function scanBody(problem) {
+    if (!geminiOn()) return `
+      <div class="card" style="text-align:center;padding:22px 18px">
+        <div style="font-size:26px;color:var(--plat)">✦</div>
+        <div style="font-weight:600;color:var(--bright);margin-top:6px;font-size:16px">Connect Gemini to scan bills</div>
+        <div class="small muted" style="margin-top:6px;line-height:1.55">Reading a photo needs Gemini. It takes about 3 minutes, and your key stays in your own Google Sheet.</div>
+      </div>
+      <button class="btn" data-act="setsec" data-s="${settings.sheetUrl ? 'gemini' : 'sheet'}">Show me how</button>
+      ${settings.sheetUrl ? '' : '<div class="small muted" style="text-align:center;line-height:1.5">You’ll connect your Google Sheet first. Gemini works through it.</div>'}`;
+    if (settings.aiScan === false) return `
+      <div class="card" style="text-align:center;padding:22px 18px"><div style="font-weight:600;color:var(--bright)">Reading receipts is switched off</div>
+      <div class="small muted" style="margin-top:6px;line-height:1.55">Turn it back on in Settings → Gemini.</div></div>
+      <button class="btn ghost" data-act="setsec" data-s="gemini">Open Gemini settings</button>`;
+    return `<div id="scanArea" class="col" style="gap:12px">
+      ${problem ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(problem)}</div>` : ''}
+      <div class="card"><div style="font-weight:600;color:var(--bright)">Snap a bill, receipt or screenshot</div><div class="small muted" style="margin-top:4px;line-height:1.5">Gemini reads the amount, shop and date, and picks the bucket. You check it, then save.</div></div>
+      <label class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px">${ICON.cam}Take photo<input type="file" id="scanCam" accept="image/*" capture="environment" style="display:none"></label>
+      <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Choose from Photos<input type="file" id="scanPick" accept="image/*" style="display:none"></label>
+      <div class="small muted" style="text-align:center;line-height:1.5">The photo goes to Gemini through your own sheet script and isn’t saved anywhere.</div>
+    </div>
+    <div id="quickPreview"></div>`;
   }
-  function newRecog() {
-    killRecog();
-    const r = new SR(); const me = session;
-    r.lang = 'en-IN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-    r.onstart = () => { if (recog !== r) return; running = true; micLog('start'); };
-    r.onaudiostart = () => { if (recog !== r) return; heardAudio = true; micLog('audio'); };
-    r.onspeechstart = () => { if (recog !== r) return; heardAudio = true; micLog('speech'); };
-    r.onresult = ev => {
-      if (recog !== r || (!wantListen && !finishing)) return;
-      let fin = '', interim = '';
-      for (let i = 0; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
-      const heard = (fin + ' ' + interim).replace(/\s+/g, ' ').trim();
-      if (heard) { if (!gotWords) micLog('words'); lastHeard = Date.now(); autoTry = false; gotWords = true; heardAudio = true; clearTimeout(deafTimer); hideKeyboardOffer(); }
-      const b = $('#say'); if (b) b.value = [baseText, heard].filter(Boolean).join(' ');
-    };
-    r.onerror = ev => {
-      if (recog !== r) return;
-      micLog('error', ev.error);
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
-        wantListen = false;
-        if (autoTry) { autoTry = false; return; }
-        const s = $('#capState'); if (s) s.textContent = 'Mic not available';
-        offerKeyboard('Your iPhone blocked the mic for Sterling just now.');
-      }
-    };
-    r.onend = () => {
-      if (recog !== r) return;
-      running = false; micLog('end');
-      const b = $('#say'); if (b) baseText = b.value.trim();
-      // iPhone stops after a pause: carry on with a fresh listener unless you tapped Done or it's been quiet for 8 seconds
-      if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < SILENCE) {
-        setTimeout(() => { if (wantListen && me === session && !startRecog()) { wantListen = false; listening = false; clearSilence(); setCapUI(); } }, 120);
-        return;
-      }
-      const wasFinishing = finishing;
-      listening = false; wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
-      recog = null;
-      if (!layer || layer.kind !== 'capture') return;
-      if (b && b.value.trim() && (wasFinishing || gotWords)) showQuickPreview(); else setCapUI();
-      scheduleFresh();
-    };
-    recog = r; return r;
+  // Phone photos are large: shrink to ~1600 px as JPEG so the upload to your sheet script stays small.
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file); const im = new Image();
+      im.onload = () => {
+        try {
+          const max = 1600; const k = Math.min(1, max / Math.max(im.naturalWidth || 1, im.naturalHeight || 1));
+          const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const g = c.getContext('2d'); g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+          const data = c.toDataURL('image/jpeg', 0.7).split(',')[1];
+          URL.revokeObjectURL(url); resolve({ mime: 'image/jpeg', data });
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+      im.src = url;
+    });
   }
-  // iPhone's web speech engine turns sound into words only once per page load (seen in the mic report: later tries get
-  // sound but no words). So after each voice session, Sterling quietly reloads itself and comes back to the same screen.
-  let micUsed = false; let freshTimer = null;
-  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  function scheduleFresh() {
-    if (!IS_IOS || !micUsed) return;
-    clearTimeout(freshTimer);
-    freshTimer = setTimeout(() => {
-      if (listening || !layer || layer.kind !== 'capture') return;
-      if (document.activeElement && document.activeElement.id === 'say') return; // typing: don't interrupt
-      const b = $('#say');
-      try { sessionStorage.setItem('xt_resume', JSON.stringify({ text: b ? b.value : '', saved: (layer.saved || ''), at: Date.now() })); } catch (_) { return; }
-      micLog('fresh-page'); flushOnLeave && flushOnLeave(); location.reload();
-    }, 350);
+  async function readReceipt(file) {
+    if (!file || scanBusy) return;
+    scanBusy = true;
+    const area = $('#scanArea');
+    if (area) area.innerHTML = `<div class="card" style="text-align:center;padding:30px 18px"><div class="spin" aria-hidden="true"></div><div style="font-weight:600;color:var(--bright);margin-top:14px">Reading your receipt…</div><div class="small muted" style="margin-top:4px">Finding the total, the shop and a bucket</div></div>`;
+    let img = null; let j = null;
+    try { img = await shrinkImage(file); } catch (_) {}
+    if (img) { try { j = await sheetCall({ scan: img, ctx: aiContext() }, 45000); } catch (_) { j = null; } }
+    scanBusy = false;
+    if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan') return;
+    if (!img) return openCapture('', { mode: 'scan', problem: 'Couldn’t open that photo. Try another one.' });
+    if (j && j.ok && j.entry) return showScanResult(j.entry);
+    if (j && j.error === 'nokey') { settings.aiOn = false; persist(); return openCapture('', { mode: 'scan' }); }
+    if (j && j.error === 'limit') return openCapture('', { mode: 'scan', problem: 'Google says your Gemini key is out of quota. Check billing in AI Studio.' });
+    if (j && j.error === 'notbill') return openCapture('', { mode: 'scan', problem: 'That doesn’t look like a bill or receipt. Try again with the total in the photo.' });
+    if (j && j.ok && j.entry === undefined) return openCapture('', { mode: 'scan', problem: 'Your sheet script needs the latest version before it can read bills.' });
+    openCapture('', { mode: 'scan', problem: navigator.onLine === false ? 'You’re offline. Scanning needs the internet.' : 'Couldn’t read that one. Try again with the whole bill in the photo, or use Type.' });
   }
-  function startRecog() {
-    clearTimeout(freshTimer);
-    if (IS_IOS && micUsed) { micLog('used-already'); }
-    try { newRecog().start(); micUsed = true; listening = true; setCapUI(); return true; } catch (e) { micLog('start-failed', e && e.name); return false; }
+  function showScanResult(a) {
+    const cur = a.currency && /^[A-Z]{3}$/.test(a.currency) ? a.currency : parseCtx().currency;
+    const d = { type: 'expense', amount: null, currency: cur, rate: cur === HOME() ? 1 : (rateFor(cur) || null), date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false,
+      fromQuick: true, fromScan: true, tripTouched: true, tripTag: !!activeTrip() && cur !== HOME() };
+    aiMerge(d, a);
+    if (d.type !== 'expense' && d.type !== 'refund') { d.type = 'expense'; if (!bucketById(d.bucket)) d.bucket = 'misc'; }
+    const items = Array.isArray(a.items) ? a.items.map(x => String(x).trim()).filter(Boolean).slice(0, 30) : [];
+    if (!d.note && items.length) d.note = items.join(', ').slice(0, 300);
+    if (!d.title) d.title = String(a.shop || 'Bill').slice(0, 48);
+    d.titleEdited = true; d.warnAmount = d.amount == null;
+    d.suggested = { bucket: d.bucket, sub: d.sub || null };
+    if (cur !== HOME() && !d.rate) fetchRates([cur]).then(() => { if (quickDraft === d && !d.rate) { d.rate = rateFor(cur); renderQuick(d); } });
+    quickDraft = d; parsedCat = null;
+    const area = $('#scanArea'); if (area) area.innerHTML = `<div class="small muted" style="text-align:center">Read from your photo${items.length ? ` · ${items.length} item${items.length === 1 ? '' : 's'}` : ''}</div>`;
+    renderQuick(d);
   }
-  function offerKeyboard(why) {
-    const h = $('#capHint'); if (!h) return;
-    h.innerHTML = `${why ? esc(why) + ' ' : ''}<button class="btn ghost" data-act="kbmic" style="margin-top:10px">Use the keyboard mic instead</button>`;
-  }
-  function hideKeyboardOffer() { const h = $('#capHint'); if (h && h.querySelector('[data-act=kbmic]')) setCapUI(); }
-  function showDeaf() {
-    micLog('deaf', heardAudio ? 'audio-but-no-words' : 'no-audio');
-    const s = $('#capState'); if (s) s.textContent = 'Not hearing anything';
-    offerKeyboard("iPhone's mic for web apps isn't passing words through right now.");
-  }
-  function clearSilence() { if (silenceTimer) { clearInterval(silenceTimer); silenceTimer = null; } }
-  // Must be called straight from a tap: iPhone only lets the mic start inside the tap itself.
-  function startListening() {
-    if (!SR) return;
-    const box = $('#say'); if (!box) return;
-    session++; micLog('tap');
-    baseText = box.value.trim(); wantListen = true; finishing = false; gotWords = false; heardAudio = false; lastHeard = Date.now();
-    quickDraft = null; const qp = $('#quickPreview'); if (qp) qp.innerHTML = '';
-    if (!startRecog()) { wantListen = false; listening = false; setCapUI(); showDeaf(); return; }
-    if (!silenceTimer) silenceTimer = setInterval(() => { if (listening && wantListen && Date.now() - lastHeard > SILENCE) finishListening(); }, 400);
-    clearTimeout(deafTimer); deafTimer = setTimeout(() => { if (listening && !gotWords) showDeaf(); }, 4500);
-  }
-  function finishListening() {
-    wantListen = false; finishing = true; clearSilence(); clearTimeout(deafTimer);
-    if (running && recog) { try { recog.stop(); } catch (_) { killRecog(); listening = false; finishing = false; showQuickPreview(); } }
-    else { killRecog(); listening = false; finishing = false; showQuickPreview(); }
-    // safety: if iPhone never reports the end, don't hang on "Listening…"
-    const me = session; setTimeout(() => { if (finishing && me === session) { killRecog(); listening = false; finishing = false; showQuickPreview(); } }, 1500);
-  }
-  function stopListening() {
-    wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
-    killRecog(); listening = false;
-  }
+  function stopListening() { /* the built-in mic is gone; kept so older calls stay harmless */ }
   function buildDraft(text) {
     window.XT.setRegions(activeRegions());
     const d = parseText(text, Object.assign({ today: new Date(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx()));
@@ -729,7 +812,7 @@
   }
   /* ---------- Gemini: checks each entry through your own Google Sheet script ---------- */
   let aiTimer = null; let aiSeq = 0;
-  function aiReady() { return !!(settings.aiOn && settings.sheetUrl && navigator.onLine !== false); }
+  function aiReady() { return !!(settings.aiOn && settings.sheetUrl && settings.aiSort !== false && navigator.onLine !== false); }
   async function sheetCall(body, ms) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
@@ -801,9 +884,10 @@
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="pill" style="color:${st[1]};border-color:${st[2]}">${st[0]}</span></div>
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
+        ${d.fromScan && d.note ? `<div class="small muted" style="margin-top:4px;line-height:1.45">${esc(d.note)}</div>` : ''}
         <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
         ${splitLine}
-        ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? '<div class="small muted" style="margin-top:6px">✨ Sorted by Gemini</div>' : ''}
+        ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? `<div class="small muted" style="margin-top:6px">✨ ${d.fromScan ? 'Read' : 'Sorted'} by Gemini</div>` : ''}
         ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
       ${tripChip(d)}
@@ -871,8 +955,11 @@
         : `<button class="btn ghost" data-act="addsplit">Split with someone</button>`;
     }
     const usd = d.currency !== HOME();
+    const head = d.manual && d.fromLog && !editingId
+      ? `<div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap">Log something</span><span style="width:44px"></span></div>${logTabs('type')}`
+      : `<div class="between"><button class="iconbtn" data-act="${editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.manual ? 'Add entry' : d.fromScan ? 'Check the bill' : 'Review'}</h1><span style="width:44px"></span></div>`;
     $('#layer').innerHTML = `<div class="overlay">
-      <div class="between"><button class="iconbtn" data-act="${editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.manual ? 'Add entry' : 'Review'}</h1><span style="width:44px"></span></div>
+      ${head}
       ${d.raw && !editingId ? `<div class="small muted" style="text-align:center;font-style:italic">You said: “${esc(d.raw)}”</div>` : ''}
       <div style="text-align:center">
         <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${esc(curSym(d.currency).trim())}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
@@ -886,7 +973,7 @@
       ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Fixes teach the parser.</div>'}
       <div style="flex:1"></div>
       <button class="btn" data-act="save">${editingId ? 'Save changes' : 'Save entry'}</button>
-      ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : d.manual ? '' : '<button class="btn ghost" data-act="again">Record again</button>'}
+      ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : d.manual ? '' : d.fromScan ? '<button class="btn ghost" data-act="again">Scan again</button>' : '<button class="btn ghost" data-act="again">Record again</button>'}
     </div>`;
     updateDerived();
   }
@@ -967,7 +1054,7 @@
     const wasQuick = d.fromQuick && !editingId;
     const summary = `${money(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${out.length > 1 ? ` · ${out[1].person} owes you ${money(out[1].amount)}` : ''}`;
     persist(); closeLayer(); render(); sync(false);
-    if (wasQuick) { draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true }); return; }
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); return; }
     toast(editingId ? 'Updated' : out.length > 1 ? `Saved · ${out[1].person} owes you ${money(out[1].amount)}` : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
   }
@@ -981,7 +1068,7 @@
   function runUndo() {
     const f = undoFn; undoFn = null; if (!f) return;
     f(); persist(); render(); sync(false);
-    if (layer && layer.kind === 'capture') { const c = $('#savedCard'); if (c) c.remove(); const st = $('#capState'); if (st) st.textContent = 'Speak or type'; }
+    if (layer && layer.kind === 'capture') { const c = $('#savedCard'); if (c) c.remove(); const st = $('#capState'); if (st) st.textContent = 'Log something'; }
     toast('Undone');
   }
   function removeEntry(id) {
@@ -1035,64 +1122,113 @@
   function closePicker() { const s = $('#pickerSheet'); if (s) s.remove(); pickOpen = null; }
 
   /* ================= settings ================= */
-  function openSettings() {
-    layer = { kind: 'settings' };
-    const b = settings.budgets || {};
-    const learnCount = Object.keys(learn).length;
-    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Settings</h1><span style="width:44px"></span></div>
-      <div class="cap">Opening the app</div>
-      <div class="list"><div class="field"><label style="color:var(--text)">Open straight to the mic</label><button data-act="qlaunch" role="switch" aria-checked="${settings.quickLaunch ? 'true' : 'false'}" style="width:52px;height:32px;border-radius:16px;border:0;background:${settings.quickLaunch ? 'var(--plat)' : '#3A3D42'};position:relative;flex-shrink:0"><span style="position:absolute;top:3px;${settings.quickLaunch ? 'right:3px' : 'left:3px'};width:26px;height:26px;border-radius:13px;background:${settings.quickLaunch ? '#0B0C0E' : '#9AA0A6'}"></span></button></div></div>
-      <div class="small muted" style="margin-top:-8px">When on, Sterling opens on the mic screen instead of Home. Close it with ✕ to see the full app.</div>
-
-      <div class="cap">You</div>
-      <div class="list"><div class="field"><label>Name</label><input id="s_name" value="${esc(settings.name || '')}" placeholder="Your first name" autocapitalize="words"></div></div>
-
-      <div class="cap">Buckets</div>
-      <div class="list">${BUCKETS.map(x => `<button class="item" data-act="editbucket" data-b="${esc(x.id)}"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div><span class="muted">${ICON.chev}</span></button>`).join('')}</div>
+  const GEM_KEY_URL = 'https://aistudio.google.com/apikey';
+  const stepHtml = (n, title, body) => `<div class="step"><span class="n">${n}</span><div style="flex:1;min-width:0"><div class="t">${title}</div><div class="d">${body}</div></div></div>`;
+  function sheetSteps(inputId, act) {
+    return `<div class="card col" style="gap:18px">
+      ${stepHtml(1, 'Make your copy', `<a class="btn" href="${TEMPLATE_COPY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Make my copy</a>Google asks to <b>Make a copy</b>. Tap it. Your own empty Sterling sheet opens, and nobody else can see it. <button class="link" data-act="copytpl" style="min-height:32px;padding:0;text-decoration:underline">Copy the link to open on a laptop</button>`)}
+      ${stepHtml(2, 'Open the Sterling menu', 'At the top of the new sheet, open <b>Sterling → Connect to the app</b>. It can take a few seconds to appear.')}
+      ${stepHtml(3, 'Allow access', 'Pick your account → <b>Advanced</b> → <b>Go to … (unsafe)</b> → <b>Allow</b>. The warning is normal: the script is your own copy.')}
+      ${stepHtml(4, 'Copy your link', 'A box shows the last steps: <b>Extensions → Apps Script → Deploy → New deployment → Web app → Anyone → Deploy</b>. Copy the <b>Web app URL</b>.')}
+      ${stepHtml(5, 'Paste it here', `<input class="setin" id="${inputId}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off" style="margin-top:8px"><button class="btn" data-act="${act}" style="min-height:44px;font-size:14px;margin-top:8px">Connect</button>`)}
+    </div>`;
+  }
+  function settingsRow(id, icon, name, hint, warn) {
+    return `<button class="item" data-act="setsec" data-s="${id}" style="padding:14px 16px"><span style="width:28px;text-align:center;font-size:17px;color:#C9CDD2">${icon}</span><span class="grow"><span class="t" style="display:block;font-size:15px">${name}</span><span class="s" style="display:block;${warn ? 'color:var(--warn)' : ''}">${hint}</span></span><span class="muted">${ICON.chev}</span></button>`;
+  }
+  function openSettings(sec) {
+    if (sec === undefined) sec = layer && layer.kind === 'settings' ? (layer.sec || '') : '';
+    layer = { kind: 'settings', sec };
+    const head = t => `<div class="between"><button class="iconbtn" data-act="${sec ? 'setsec' : 'close'}" data-s="" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${t}</h1><span style="width:44px"></span></div>`;
+    const bud = settings.budgets || {};
+    const nLim = BUCKETS.filter(b => Number(bud[b.id]) > 0).length;
+    const syncLine = settings.sheetUrl ? (queue.length ? `⚠ ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected';
+    const backupLine = settings.lastBackup ? 'Last saved ' + new Date(settings.lastBackup).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No backup file saved yet';
+    let body = '';
+    if (!sec) {
+      const c = countryById(settings.homeCountry);
+      const t = activeTrip();
+      body = `${head('Settings')}
+      <button class="card row" data-act="setsec" data-s="advanced" style="gap:14px;text-align:left;width:100%;padding:14px 16px"><span style="width:44px;height:44px;border-radius:22px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;flex-shrink:0">${esc((settings.name || 'S').charAt(0).toUpperCase())}</span>
+        <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;color:var(--bright)">${settings.name ? esc(settings.name) : 'Add your name'}</span><span class="small muted">${c ? esc(c[1]) + ' · ' : ''}${esc(HOME())} · Sterling ${VERSION}</span></span></button>
+      <div class="list">
+        ${settingsRow('buckets', '▦', 'Buckets, income & limits', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} limit${nLim === 1 ? '' : 's'}` : ''}`)}
+        ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
+        ${settingsRow('sheet', '⇅', 'Sheet & backup', settings.sheetUrl ? esc(syncLine) : 'Not connected · tap to set up', !settings.sheetUrl)}
+        ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
+        ${settingsRow('advanced', '⋯', 'Advanced', 'Your name, quick open, learned words')}
+      </div>
+      <div class="small muted" style="text-align:center;padding:6px 0">Sterling ${VERSION} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} on this phone</div>`;
+    } else if (sec === 'buckets') {
+      const src0 = settings.incomeSources[0];
+      body = `${head('Buckets, income & limits')}
+      <div class="cap">Spending buckets</div>
+      <div class="list">${BUCKETS.map(x => { const lim = Number(bud[x.id]) || 0; return `<div class="item" style="padding:8px 10px 8px 14px">
+        <button data-act="editbucket" data-b="${esc(x.id)}" style="all:unset;display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer;min-height:44px"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div></button>
+        <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly limit for ${esc(x.label)}">${lim ? money(lim) : '+ Limit'}</button></div>`; }).join('')}</div>
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">Tap a bucket to rename it, change its colour or teach it words. Tap the amount on the right to set a monthly limit.</div>
       <div class="row"><button class="btn ghost" data-act="editbucket" data-b="new" style="flex:1">+ Add a bucket</button><button class="btn ghost" data-act="addbackdefaults" style="flex:1">Add back defaults</button></div>
-
-      <div class="cap">Monthly budgets</div>
-      <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
-      <div class="small muted" style="margin-top:-8px">Leave blank for no limit. You'll see a warning at 90% and when you go over.</div>
-
-      <div class="cap">Income sources</div>
-      <div class="chips">${settings.incomeSources.map(s => `<span class="chip row" style="border:1px solid #23402F;color:#BFEBD3;gap:6px;padding-right:4px">${esc(s)}<button data-act="rmsrc" data-s="${esc(s)}" aria-label="Remove ${esc(s)}" style="background:none;border:0;color:var(--muted);min-width:32px;min-height:32px">${ICON.x}</button></span>`).join('')}</div>
-      <div class="row"><input class="setin" id="newSrc2" placeholder="Add a source, e.g. a new client" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsrc2">Add</button></div>
-
-      <div class="cap">Google Sheet</div>
-      <div class="card col" style="gap:10px">
-        <input class="setin" id="sheetUrl" placeholder="Paste your web app link (script.google.com/…)" value="${esc(settings.sheetUrl)}" autocapitalize="off" autocorrect="off">
-        <div class="row"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button><button class="btn ghost" data-act="resync">Send everything again</button></div>
-        <div class="small muted">${settings.sheetUrl ? (queue.length ? `⚠ ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected.'}</div>
-        ${settings.sheetUrl ? '' : '<button class="link" data-act="sheetguide" style="text-align:left">Don’t have a sheet yet? Make my Sheet →</button>'}
-      </div>
-
-      <div class="cap">Smarter sorting with Gemini</div>
-      <div class="card col" style="gap:10px">
-        ${!settings.sheetUrl ? '<div class="small muted">Connect your Google Sheet first. Gemini works through it, so your key stays in your own Google account.</div>'
-          : settings.aiOn ? `<div class="small" style="color:var(--good)">✓ Connected. Gemini checks each entry and Sterling's own rules learn from it.</div><button class="btn ghost" data-act="gemoff">Disconnect Gemini</button>`
-          : `<div class="small muted">Optional. Paste a Gemini API key from aistudio.google.com. It's sent once to your own Google Sheet script and isn't kept on this phone. With Google AI Pro, your monthly credits cover it.</div>
-             <input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off">
-             <button class="btn" style="min-height:44px;font-size:14px" data-act="gemon">Connect Gemini</button>`}
-      </div>
-
-      <div class="cap">Dollar rate</div>
+      <div class="cap" style="margin-top:6px">Income sources</div>
+      <div class="list">${settings.incomeSources.map(x => `<div class="item" style="padding:6px 6px 6px 16px"><span class="dot" style="background:var(--good)"></span><span class="grow" style="font-size:14px">${esc(x)}</span><button class="iconbtn" data-act="rmsrc" data-s="${esc(x)}" aria-label="Remove ${esc(x)}" style="border:0;background:none">${ICON.x}</button></div>`).join('')}
+        <div class="item" style="padding:8px 8px 8px 12px;gap:8px"><input class="setin" id="newSrc2" placeholder="New client or source" autocapitalize="words" style="flex:1"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsrc2">Add</button></div></div>
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">${src0 ? `Say “${esc(src0)} paid 1,200 dollars” or “got 40k from ${esc(src0)}” and it lands under that source.` : 'Add where your money comes from: your salary, clients or side income.'}</div>`;
+    } else if (sec === 'money') {
+      const t = activeTrip();
+      const past = (settings.trips || []).slice(-5).reverse();
+      body = `${head('Money & travel')}
+      <div class="cap">Home currency</div>
       <div class="list">
         <div class="field"><label>Home</label><select id="homeCountry">${COUNTRIES.map(c => `<option value="${c[0]}" ${settings.homeCountry === c[0] ? 'selected' : ''}>${esc(c[1])} · ${c[2]}</option>`).join('')}</select></div>
-        ${[...new Set(['USD', activeTrip() && activeTrip().currency].filter(c => c && c !== HOME()))].map(c => `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${c}</label><input data-rate="${c}" inputmode="decimal" value="${esc(rateFor(c) || '')}" placeholder="rate"></div>`).join('')}
+        ${[...new Set(['USD', t && t.currency].filter(c => c && c !== HOME()))].map(c => `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${c}</label><input data-rate="${c}" inputmode="decimal" value="${esc(rateFor(c) || '')}" placeholder="rate"></div>`).join('')}
       </div>
-      <div class="small muted" style="margin-top:-8px">${settings.rateDate ? 'Updated automatically on ' + esc(settings.rateDate) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies are converted at these rates, which update daily.</div>
-
-      <div class="cap">Backup</div>
-      <div class="small muted" style="margin-top:-8px">${settings.lastBackup ? 'Last backup file: ' + esc(new Date(settings.lastBackup).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : 'No backup file saved yet.'}${settings.sheetUrl ? ' Your Google Sheet also keeps a live copy.' : ''}</div>
-      <div class="row"><button class="btn ghost" data-act="backup">Save backup file</button><button class="btn ghost" data-act="csv">Export CSV</button></div>
-      <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Restore from backup<input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
-
-      <div class="cap">Parser</div>
-      <div class="between small"><span class="muted">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Reset</button>' : ''}</div>
-      <div class="small muted" style="text-align:center;padding:10px 0">Sterling ${VERSION} · ${entries.length} entries stored on this phone</div>
-    </div>`;
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">${settings.rateDate ? 'Rates updated on ' + esc(settings.rateDate) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies convert at daily rates; type a rate to use your own.</div>
+      <div class="cap" style="margin-top:6px">Travel</div>
+      ${t ? `<button class="card row" data-act="trip" style="text-align:left;width:100%;border-color:#2C3E52;background:#111A24;gap:12px"><span style="font-size:20px">✈</span><span style="flex:1"><span style="display:block;font-weight:600;color:#CFE3F7">${esc(t.country)} · day ${tripDays(t).day}</span><span class="small muted">${money(tripSpend(t.id))} so far · logging in ${esc(t.currency)}</span></span><span class="muted">${ICON.chev}</span></button>`
+        : `<button class="btn ghost" data-act="trip">✈ Start a trip</button><div class="small muted" style="margin-top:-8px;line-height:1.5">While travelling, amounts use the local currency and trip spending is tagged to the trip.</div>`}
+      ${past.length ? `<div class="list">${past.map(x => `<div class="item"><span>✈</span><span class="grow" style="font-size:14px">${esc(x.name || x.country)}</span><span class="num small">${money(tripSpend(x.id))}</span></div>`).join('')}</div>` : ''}`;
+    } else if (sec === 'sheet') {
+      body = `${head('Sheet & backup')}
+      ${settings.sheetUrl ? `
+        <div class="card"><div style="color:var(--good);font-weight:600">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
+          <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div></div>
+        <details class="card"><summary style="cursor:pointer;font-size:14px;color:#C9CDD2">Change the sheet link</summary>
+          <div class="col" style="gap:10px;margin-top:12px"><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div></details>`
+      : `<div class="muted" style="font-size:14px;line-height:1.55">Your own private Google Sheet keeps a live copy of everything, so nothing is lost if you change phones, and gives you a dashboard on any device. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
+        ${sheetSteps('guideUrl', 'guide_connect')}`}
+      <div class="warnbox">Keep your sheet link private: anyone who has it can read and add to your entries. Backup files contain it too, so don’t share them.</div>
+      <div class="cap" style="margin-top:6px">Backup file</div>
+      <div class="card col" style="gap:10px"><div class="small muted">${backupLine}${settings.sheetUrl ? '. Your Google Sheet also keeps a live copy.' : '. Sterling reminds you every 7 days.'}</div>
+        <div class="row" style="gap:8px"><button class="btn ghost" data-act="backup" style="flex:1">Save backup</button><label class="btn ghost" style="flex:1;display:flex;align-items:center;justify-content:center">Restore<input type="file" id="restore" accept=".json,application/json" style="display:none"></label></div>
+        <button class="btn ghost" data-act="csv">Export CSV</button></div>`;
+    } else if (sec === 'gemini') {
+      const sw = (k, name, hint) => { const on = settings[k] !== false; return `<div class="item" style="padding:12px 16px"><span class="grow"><span class="t" style="display:block;font-size:15px;white-space:normal">${name}</span><span class="s" style="display:block;white-space:normal">${hint}</span></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${name}" data-act="aitog" data-k="${k}"><span></span></button></div>`; };
+      body = `${head('Gemini')}
+      ${!settings.sheetUrl ? `<div class="card" style="text-align:center;padding:20px 16px"><div style="font-weight:600;color:var(--bright)">Connect your Google Sheet first</div><div class="small muted" style="margin-top:6px;line-height:1.55">Gemini runs through your own sheet, so your key never sits on this phone.</div><button class="btn" data-act="setsec" data-s="sheet" style="margin-top:12px">Set up my Sheet</button></div>`
+      : settings.aiOn ? `
+        <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">It works through your own sheet. Sterling’s own rules answer first and learn from Gemini.</div></div>
+        <div class="list">${sw('aiSort', 'Sort my entries', 'Checks bucket, title and note after you speak')}${sw('aiScan', 'Read receipts', 'Turns a bill photo into an entry')}${sw('aiRecap', 'Monthly recap', 'Adds a one-line summary to your recap on the 1st')}</div>
+        <button class="btn ghost" data-act="gemoff">Disconnect Gemini</button>`
+      : `<div class="muted" style="font-size:14px;line-height:1.55">Gemini makes sorting smarter and lets you <b style="color:var(--text)">scan bills</b>. Optional, about <b style="color:var(--text)">3 minutes</b>.</div>
+        <div class="card col" style="gap:18px">
+          ${stepHtml(1, 'Open Google AI Studio', `<a class="btn" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Sign in with the <b>same Google account</b> as your sheet.`)}
+          ${stepHtml(2, 'Create a key', 'Tap <b>Create API key</b>, then <b>Copy</b>. It’s a long code that starts with “AIza”.')}
+          ${stepHtml(3, 'Keep it private: turn on billing', 'On Google’s free plan, what you send to Gemini can be used to improve Google’s products. In AI Studio, <b>set up billing</b> for your key so your entries and bill photos stay private. Personal use usually costs well under a dollar a month.')}
+          ${stepHtml(4, 'Paste it here', `<input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off" style="margin-top:8px"><button class="btn" data-act="gemon" style="min-height:44px;font-size:14px;margin-top:8px">Connect Gemini</button>`)}
+        </div>
+        <div class="small muted" style="line-height:1.55">Your key goes once to your own sheet script and is kept there, not on this phone or anywhere else.</div>`}`;
+    } else if (sec === 'advanced') {
+      const learnCount = Object.keys(learn).length;
+      body = `${head('Advanced')}
+      <div class="list">
+        <div class="field"><label>Your name</label><input id="s_name" value="${esc(settings.name || '')}" placeholder="First name" autocapitalize="words"></div>
+        <div class="field"><label style="color:var(--text)">Open straight to Speak</label><button class="switch" role="switch" aria-checked="${!!settings.quickLaunch}" aria-label="Open straight to Speak" data-act="qlaunch"><span></span></button></div>
+      </div>
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">When on, Sterling opens on the Speak screen instead of Home.</div>
+      <div class="card between"><span class="small">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Clear</button>' : ''}</div>
+      <button class="btn danger" data-act="erase">Erase everything on this phone</button>
+      <div class="small muted" style="text-align:center;padding:6px 0">Sterling ${VERSION} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} on this phone</div>`;
+    }
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">${body}</div>`;
   }
 
   /* ================= buckets: edit ================= */
@@ -1110,7 +1246,7 @@
     layer = { kind: 'bucket' }; deleteArmed = !!armed;
     const e = bEdit; const used = entries.filter(x => x.bucket === e.id).length;
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
-      <div class="between"><button class="iconbtn" data-act="settings" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${e.isNew ? 'New bucket' : 'Edit bucket'}</h1><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="setsec" data-s="buckets" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${e.isNew ? 'New bucket' : 'Edit bucket'}</h1><span style="width:44px"></span></div>
       <div class="row" style="justify-content:center;padding:6px 0"><div class="btile" style="width:120px;border:1.5px solid ${e.color};background:${alpha(e.color, .14)};color:${e.color}">${bicon(e.isNew || e.id.startsWith('c_') ? 'tag' : e.id, e.color)}<span style="color:var(--text)" id="bPrevName">${esc(e.label || 'Name')}</span></div></div>
       <div class="cap">Name</div>
       <input class="setin" id="b_name" value="${esc(e.label)}" placeholder="e.g. Pets, Wedding, Car" ${e.id === 'misc' ? 'disabled' : ''} autocapitalize="words">
@@ -1157,7 +1293,7 @@
     const nb = { id: e.id, label: e.label, color: e.color, subs: names, aliases, words: e.words || '', subWords };
     if (old) Object.assign(old, nb);
     else { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, nb); }
-    saveBuckets(); bEdit = null; openSettings(); render(); sync(false);
+    saveBuckets(); bEdit = null; openSettings('buckets'); render(); sync(false);
     toast(old ? (touched ? `Saved · ${touched} past entr${touched === 1 ? 'y' : 'ies'} updated` : 'Saved') : 'Bucket created');
   }
   function cleanWords(v) { return String(v || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 80).join(', '); }
@@ -1173,7 +1309,7 @@
     for (const k in learn) if (learn[k].bucket === e.id) delete learn[k];
     const i = BUCKETS.findIndex(b => b.id === e.id); if (i >= 0) BUCKETS.splice(i, 1);
     if (settings.budgets) delete settings.budgets[e.id];
-    saveBuckets(); bEdit = null; openSettings(); render(); sync(false);
+    saveBuckets(); bEdit = null; openSettings('buckets'); render(); sync(false);
     toast(moved ? `Deleted · ${moved} entr${moved === 1 ? 'y' : 'ies'} moved to ${bucketInfo(to).label}` : 'Bucket deleted');
   }
 
@@ -1266,18 +1402,11 @@
   const TEMPLATE_COPY_URL = 'https://docs.google.com/spreadsheets/d/1naXWpT-tIA_qCiO2g1zFe3HMkM6GFQsmF6EgsISD6ck/copy';
   function openSheetGuide(from) {
     layer = { kind: 'sheetguide', from: from || 'settings' };
-    const step = (n, title, body) => `<div class="card row" style="align-items:flex-start;gap:14px"><span style="width:30px;height:30px;border-radius:15px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0">${n}</span><div style="flex:1"><div style="font-weight:600;color:var(--bright)">${title}</div><div class="small muted" style="margin-top:4px;line-height:1.55">${body}</div></div></div>`;
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="${layer.from === 'setup' ? 'guide_done' : 'settings'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Make your Sheet</h1><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="guide_done" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Make your Sheet</h1><span style="width:44px"></span></div>
       <p class="muted" style="margin:0;line-height:1.5">Your own private Google Sheet keeps a live backup of everything and gives you a dashboard on any device. It takes about 3 minutes and is <b>easiest on a laptop</b>.</p>
-      <div class="row"><a class="btn" href="${TEMPLATE_COPY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;flex:2">Make my copy</a><button class="btn ghost" data-act="copytpl" style="flex:1">Copy link</button></div>
-      ${step(1, 'Make a copy', 'Google opens and asks to <b>Make a copy</b>. Tap it. Your own empty Sterling sheet opens. Nobody else can see it.')}
-      ${step(2, 'Sterling → Connect to the app', 'In the new sheet, open the <b>Sterling</b> menu at the top (it can take a few seconds to appear) and choose <b>Connect to the app</b>.')}
-      ${step(3, 'Allow access', 'Google asks for permission. Pick your account → <b>Advanced</b> → <b>Go to … (unsafe)</b> → <b>Allow</b>. The warning is normal: the script is your own copy.')}
-      ${step(4, 'Deploy and copy the link', 'A box shows the last steps: <b>Extensions → Apps Script → Deploy → New deployment → Web app → Anyone → Deploy</b>. Copy the <b>Web app URL</b>.')}
-      ${step(5, 'Paste it here', '<input class="setin" id="guideUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off" style="margin-top:8px">')}
-      <button class="btn" data-act="guide_connect">Connect</button>
-      <button class="btn ghost" data-act="${layer.from === 'setup' ? 'guide_done' : 'settings'}">${layer.from === 'setup' ? 'I’ll do this later' : 'Back to Settings'}</button>
+      ${sheetSteps('guideUrl', 'guide_connect')}
+      <button class="btn ghost" data-act="guide_done">I’ll do this later</button>
     </div>`;
   }
   async function connectSheet(url) {
@@ -1382,7 +1511,8 @@
       if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
     } finally {
       syncing = false;
-      if (layer && layer.kind === 'settings') openSettings();
+      // don't redraw Settings under your fingers while you're typing a link or key
+      if (layer && layer.kind === 'settings') { const f = document.activeElement; if (!f || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) openSettings(); }
       else if (!layer) render();
     }
   }
@@ -1454,14 +1584,29 @@
     const a = el.dataset.act;
     switch (a) {
       case 'tab': closeLayer(); ui.view = el.dataset.v; ui.actDay = null; render(); window.scrollTo(0, 0); break;
-      case 'capture': closeLayer(); openCapture('', { auto: true }); break;
-      case 'mic': autoTry = false; listening ? finishListening() : startListening(); break;
-      case 'done': listening ? finishListening() : showQuickPreview(); break;
+      case 'capture': closeLayer(); openCapture('', { mode: el.dataset.m || 'speak' }); break;
+      case 'logmode': { const m = el.dataset.m; if (layer && layer.kind === 'capture' && layer.mode === m) break; if (m === 'type') openManual(true); else { closePicker(); openCapture('', { mode: m }); } break; }
+      case 'limit': openLimit(el.dataset.b); break;
+      case 'limits': openAllLimits(); break;
+      case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
+      case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
+      case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'limrm': setLimit(el.dataset.b, 0); break;
+      case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
       case 'quicksave': quickSave(); break;
-      case 'quickedit': if (listening) stopListening(); if (!quickDraft) { const b = $('#say'); if (!b || !b.value.trim()) break; quickDraft = buildDraft(b.value.trim()); } draft = quickDraft; editingId = null; openReview(); break;
+      case 'quickedit': if (!quickDraft) { const b = $('#say'); if (!b || !b.value.trim()) break; quickDraft = buildDraft(b.value.trim()); } draft = quickDraft; editingId = null; openReview(); break;
       case 'toreview': toReview(); break;
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
-      case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
+      case 'aitog': { const k = el.dataset.k; if (['aiSort', 'aiScan', 'aiRecap'].includes(k)) { settings[k] = settings[k] === false; persist(); openSettings(); } break; }
+      case 'erase': {
+        const waiting = settings.sheetUrl && queue.length ? ` ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet and will be lost.` : '';
+        const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
+        if (!confirm(`Erase all ${entries.length} entries and your settings from this phone?${keep}${waiting}`)) break;
+        if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
+        try { Object.values(K).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        location.reload(); break;
+      }
+      case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
       case 'trip': closeLayer(); openTrip(); break;
       case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
       case 'tripl': { const p = $('#tripEndPick'); if (p) tripForm.end = p.value; tripForm.len = el.dataset.l; openTrip(); break; }
@@ -1488,10 +1633,10 @@
         toast('Added ' + (def ? def.label : 'bucket'));
         break;
       }
-      case 'manual': closeLayer(); draft = { type: 'expense', amount: null, currency: parseCtx().currency, rate: rateFor(parseCtx().currency) || 1, date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false, manual: true, tripTag: !!activeTrip() }; parsedCat = null; editingId = null; openReview(); setTimeout(() => { const a = $('#f_amt'); if (a) a.focus(); }, 60); break;
-      case 'again': closeLayer(); openCapture(''); break;
+      case 'manual': openManual(false); break;
+      case 'again': { const sc = draft && draft.fromScan; closeLayer(); openCapture('', { mode: sc ? 'scan' : 'speak' }); break; }
       case 'close': closeLayer(); render(); break;
-      case 'settings': openSettings(); break;
+      case 'settings': closePicker(); openSettings(''); break;
       case 'month': {
         const n = Number(el.dataset.n); const next = shiftMonth(ui.month, n);
         if (next > todayYmd().slice(0, 7)) break;
@@ -1585,7 +1730,7 @@
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
       case 'backup': if (await shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backup saved'); } break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
-      case 'sheetguide': openSheetGuide('settings'); break;
+      case 'sheetguide': openSettings('sheet'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'copytpl': try { await navigator.clipboard.writeText(TEMPLATE_COPY_URL); toast('Link copied. Open it on your laptop.'); } catch (_) { toast(TEMPLATE_COPY_URL); } break;
@@ -1656,12 +1801,7 @@
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (layer && layer.kind === 'review' && /^f_/.test(t.id)) updateDerived();
-    if (t.id === 'say' && !listening && (quickDraft || !useBuiltinMic())) { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, useBuiltinMic() ? 500 : 700); }
-    if (t.dataset && t.dataset.budget) {
-      const n = parseFloat(t.value.replace(/[^\d.]/g, ''));
-      if (isFinite(n) && n > 0) settings.budgets[t.dataset.budget] = n; else delete settings.budgets[t.dataset.budget];
-      persist();
-    }
+    if (t.id === 'say') { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, 700); }
     if (t.id === 's_name') { settings.name = t.value.trim(); persist(); }
     if (t.id === 'b_name') { const p = $('#bPrevName'); if (p) p.textContent = t.value.trim() || 'Name'; }
     if (t.id === 'actSearch') { ui.actQ = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('#actSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
@@ -1705,19 +1845,21 @@
       } catch (_) { toast('That file isn’t a Sterling backup'); }
     }
     if (t.id === 'f_sub' && draft) draft.sub = t.value;
+    if ((t.id === 'scanCam' || t.id === 'scanPick') && t.files && t.files[0]) { const file = t.files[0]; t.value = ''; readReceipt(file); }
   });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Enter' && ['su_fam', 'su_src', 'newSub', 'su_name'].includes(ev.target.id)) { ev.preventDefault(); const map = { su_fam: 'su_addfam', su_src: 'su_addsrc', newSub: 'addsub', su_name: 'su_next' }; const b = document.querySelector(`[data-act="${map[ev.target.id]}"]`); if (b) b.click(); return; }
-    if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); if (listening) finishListening(); else showQuickPreview(); }
+    if (ev.key === 'Enter' && ['su_fam', 'su_src', 'newSub', 'su_name', 'newSrc2'].includes(ev.target.id)) { ev.preventDefault(); const map = { su_fam: 'su_addfam', su_src: 'su_addsrc', newSub: 'addsub', su_name: 'su_next', newSrc2: 'addsrc2' }; const b = document.querySelector(`[data-act="${map[ev.target.id]}"]`); if (b) b.click(); return; }
+    if (ev.key === 'Enter' && ev.target.id === 'lim_amt') { ev.preventDefault(); const b = document.querySelector('[data-act="limsave"]'); if (b) b.click(); return; }
+    if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); showQuickPreview(); }
   });
   window.addEventListener('online', () => sync(false));
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); if (listening) stopListening(); return; }
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     checkTz(); refreshRate(); sync(false);
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
     const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings');
-    if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture('', { auto: true }); }
+    if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture(''); }
     else if (!layer) render();
   });
 
@@ -1738,9 +1880,8 @@
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();
-  else if ((() => { try { const j = JSON.parse(sessionStorage.getItem('xt_resume') || 'null'); sessionStorage.removeItem('xt_resume'); if (j && Date.now() - j.at < 60000) { openCapture(j.text || '', j.saved ? { saved: j.saved } : {}); if (j.saved && !j.text) { const s = $('#capState'); if (s) s.textContent = 'Saved'; } return true; } } catch (_) {} return false; })()) { /* resumed after a fresh page for the mic */ }
   else if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
-  else if (params.get('add') || settings.quickLaunch) { openCapture('', { auto: true }); if (params.get('add')) history.replaceState(null, '', location.pathname); }
+  else if (params.get('add') || settings.quickLaunch) { openCapture(''); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   /* swipe a row left to reveal Bucket / Delete */
   function closeSwipes(except) { document.querySelectorAll('.swipe.open').forEach(w => { if (w !== except) w.classList.remove('open'); }); }
   let sw = null;
@@ -1767,7 +1908,7 @@
     if (w && (w.dataset.justSwiped || (w.classList.contains('open') && !ev.target.closest('.swacts')))) { ev.stopPropagation(); ev.preventDefault(); w.classList.remove('open'); delete w.dataset.justSwiped; }
   }, true);
 
-  try { localStorage.removeItem('xt_miclog'); } catch (_) {}
+  try { localStorage.removeItem('xt_miclog'); sessionStorage.removeItem('xt_resume'); } catch (_) {} // left over from the old built-in mic
   checkTz(); refreshRate(); sync(false);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});

@@ -968,7 +968,7 @@ function aiCall(key, system, user, schema) {
   var models = preferred ? [preferred].concat(AI_MODELS.filter(function (m) { return m !== preferred; })) : AI_MODELS;
   var lastErr = '';
   for (var i = 0; i < models.length; i++) {
-    var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }],
+    var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: Array.isArray(user) ? user : [{ text: user }] }],
       generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema } };
     var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', {
       method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
@@ -1017,7 +1017,37 @@ function aiSystem(c) {
     (c.corrections && c.corrections.length ? 'The user corrected these before; follow their preferences:\n' + c.corrections.map(function (x) { return '- "' + x.t + '" -> ' + x.b + (x.s ? ' / ' + x.s : ''); }).join('\n') : '')
   ].join('\n');
 }
+// Receipts: the same fields as a spoken entry, plus the shop and the items bought.
+var SCAN_SCHEMA = JSON.parse(JSON.stringify(AI_SCHEMA));
+SCAN_SCHEMA.properties.shop = { type: 'STRING', nullable: true };
+SCAN_SCHEMA.properties.items = { type: 'ARRAY', items: { type: 'STRING' } };
+SCAN_SCHEMA.properties.isBill = { type: 'BOOLEAN' };
+SCAN_SCHEMA.required = ['type', 'bucket', 'title', 'confident', 'isBill'];
+function scanSystem(c) {
+  return aiSystem(c) + '\n' + [
+    'The user sent a PHOTO of a bill, receipt, invoice or payment screenshot instead of words. Read it carefully.',
+    'isBill: false if the image is not a bill, receipt, invoice or payment confirmation.',
+    'type: "expense" (or "refund" if it is clearly a refund). amount: the final total actually paid (after tax, discounts and tips), not a subtotal. currency: the ISO code printed or implied by the bill.',
+    'date: the bill date as YYYY-MM-DD if printed, else null. shop: the shop or company name as printed, in normal capitalisation.',
+    'title: 2 to 4 words, like "DMart groceries" or "Dinner at Toit". items: up to 12 short item names in plain English, without prices. note: null.'
+  ].join('\n');
+}
 function aiHandle(body) {
+  if (body.scan) {
+    var key = aiKey(); if (!key) return { ok: false, error: 'nokey' };
+    var img = body.scan || {}; var mime = String(img.mime || '');
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || typeof img.data !== 'string' || !img.data || img.data.length > 8000000) return { ok: false, error: 'badimage' };
+    var r0 = aiCall(key, scanSystem(body.ctx || {}), [{ inlineData: { mimeType: mime, data: img.data } }, { text: 'Read this bill and return the entry.' }], SCAN_SCHEMA);
+    if (!r0.ok) return { ok: false, error: r0.error };
+    if (!r0.data || r0.data.isBill === false) return { ok: false, error: 'notbill' };
+    return { ok: true, entry: r0.data, model: r0.model };
+  }
+  if (body.recap) {
+    var rk = aiKey(); if (!rk) return { ok: false, error: 'nokey' };
+    var rs = aiCall(rk, 'You write one short, warm, specific sentence (under 25 words) about a person\'s month of spending for their own money app. Plain English, no emojis, no advice lists, no judgement. Mention the most notable change or pattern using the numbers given. Use the currency symbol given.',
+      JSON.stringify(body.recap).slice(0, 3000), { type: 'OBJECT', properties: { insight: { type: 'STRING' } }, required: ['insight'] });
+    return rs.ok && rs.data ? { ok: true, insight: String(rs.data.insight || '').slice(0, 220) } : { ok: false, error: rs.error };
+  }
   if (body.setGeminiKey !== undefined) {
     var key = String(body.setGeminiKey || '').trim();
     var props = PropertiesService.getScriptProperties();

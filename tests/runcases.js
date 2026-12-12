@@ -15,8 +15,8 @@ console.log(`${lines.length - fail}/${lines.length} passed`);
 const L = {}; const T = (t, l) => XT.parseText(t, Object.assign({}, ctx, { learn: l || L }));
 const check = (name, cond) => { if (!cond) { fail++; console.log('FAIL learning:', name); } };
 // the bad memory she likely had: "trip" -> gifts. It must be cleaned and never override.
-const bad = XT.cleanLearn({ trip: { bucket: 'gifts', sub: 'Others', at: 1 }, paid: { bucket: 'gifts', sub: 'Others', at: 1 }, chaayos: { bucket: 'personal', sub: 'Food', at: 1 } });
-check('generic memories removed', !bad.trip && !bad.paid && bad.chaayos);
+const bad = XT.cleanLearn({ trip: { bucket: 'gifts', sub: 'Others', at: 1 }, paid: { bucket: 'gifts', sub: 'Others', at: 1 }, zorvela: { bucket: 'personal', sub: 'Food', at: 1 } });
+check('generic memories removed', !bad.trip && !bad.paid && bad.zorvela);
 check('Ladakh cab with old bad memory', (d => d.bucket === 'famtravel' && d.sub === 'Cab')(T('paid for cab 450 rupees for a family trip to Ladakh', bad)));
 // learning a distinctive word
 XT.learnFrom('Chaayos 220', 'personal', 'Food', L);

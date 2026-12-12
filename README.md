@@ -16,7 +16,7 @@ Your entries are saved on your phone. The Google Sheet is your live copy and bac
    - Execute as: **Me**
    - Who has access: **Anyone**
    - Click **Deploy**, then copy the **Web app URL**.
-6. In Sterling, go to **⚙ Settings → Google Sheet**, paste the link and tap **Save & test**.
+6. In Sterling, go to **⚙ Settings → Sheet & backup**, paste the link and tap **Connect**. The same screen walks you through these steps.
 
 Every entry now syncs on its own. If you're offline, entries wait and sync later.
 
@@ -45,8 +45,17 @@ Every entry now syncs on its own. If you're offline, entries wait and sync later
 
 Say "yesterday", "last Friday" or "on the 5th" to set the date. Whenever you change a bucket on the review screen, the app remembers that word for next time.
 
+## Scan a bill (optional, needs Gemini)
+Connect Gemini in **⚙ Settings → Gemini**. The screen walks you through it in 4 steps. Then tap **Scan bill** on Home and take a photo or pick one. Gemini reads the total, shop and date and picks the bucket. You check it, then save. Photos aren't kept anywhere.
+
+## Monthly limits
+Tap any bucket under **This month** on Home to set, change or remove its limit. During the first week of each month a card on Home opens last month's recap.
+
 ## Opening from Siri later
 `https://sj88-tech.github.io/expense-tracker/?say=Swiggy 450` opens the review screen with that text already parsed. The Siri Shortcut will use this.
 
 ## Updating the app
 When an update is published, close the app fully and open it again. It picks up the new version by itself.
+
+## Running the tests (for whoever builds the next version)
+From the `tests` folder: `node runcases.js`, `node hard.js`, `node sweep.js`, `node gsai.js`, `node gsscan.js` and the rest of the `.js` files. Browser tests need Python with Playwright (`pip install playwright` then `playwright install chromium`). Run each one with `python <name>.py`, for example `python scan.py`.

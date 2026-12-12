@@ -124,3 +124,25 @@ button.pill{background:transparent}
 .toastbtn{background:var(--plat);color:#0B0C0E;border:0;border-radius:9px;min-height:32px;padding:0 12px;font-weight:600;font-size:13px}
 .swipe .item{border-bottom:1px solid var(--line2)}
 .swipe:last-child .item{border-bottom:0}
+/* 1.14: log tabs, scanning, limits, settings guides, recap */
+.logtabs{display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:6px;background:#111214;border:1px solid var(--line);border-radius:16px;padding:5px}
+.logtabs button{min-height:46px;border-radius:12px;border:0;background:none;color:var(--muted);font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:6px}
+.logtabs button.on{background:var(--plat);color:#0B0C0E}
+.logtabs button.mid{font-size:15px}
+.spin{width:34px;height:34px;border-radius:17px;border:3px solid #33373D;border-top-color:var(--plat);margin:0 auto;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.brow{display:block;background:none;border:0;border-bottom:1px solid var(--line2);width:100%;text-align:left;padding:12px 0;color:inherit}
+.brow:last-child{border-bottom:0}
+.addlim{font-size:11.5px;color:var(--muted);border:1px dashed #3A3D42;border-radius:10px;padding:2px 8px}
+.limamt{display:flex;align-items:center;gap:6px;background:#0F1012;border:1px solid var(--line);border-radius:14px;padding:0 16px;min-height:64px}
+.limamt input{flex:1;background:none;border:0;color:var(--bright);font-size:30px;font-family:'Space Grotesk',Inter,sans-serif;outline:0;width:100%;min-width:0}
+.limamt input::placeholder{color:#5E636A}
+.step{display:flex;gap:14px;align-items:flex-start}
+.step .n{width:30px;height:30px;border-radius:15px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0}
+.step .t{font-weight:600;color:var(--bright)}
+.step .d{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+.step .d b{color:var(--text)}
+.switch{width:50px;height:30px;border-radius:15px;border:0;padding:3px;display:flex;flex-shrink:0;background:#3A3D42;justify-content:flex-start}
+.switch[aria-checked="true"]{background:var(--good);justify-content:flex-end}
+.switch span{width:24px;height:24px;border-radius:12px;background:#0B0C0E}
+.warnbox{background:#1C1912;border:1px solid #4A3E26;border-radius:14px;padding:12px 14px;font-size:12.5px;line-height:1.55;color:#E9DDBF}
