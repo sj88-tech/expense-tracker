@@ -146,3 +146,14 @@ button.pill{background:transparent}
 .switch[aria-checked="true"]{background:var(--good);justify-content:flex-end}
 .switch span{width:24px;height:24px;border-radius:12px;background:#0B0C0E}
 .warnbox{background:#1C1912;border:1px solid #4A3E26;border-radius:14px;padding:12px 14px;font-size:12.5px;line-height:1.55;color:#E9DDBF}
+.tick{width:22px;height:22px;border-radius:7px;border:2px solid #4A4E55;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:#0B0C0E}.tick svg{width:14px;height:14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#0F1012;border:1px solid var(--line);border-radius:6px;padding:1px 5px;color:var(--text)}
+.bk{border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;width:100%;text-align:left;font:inherit;cursor:pointer}
+.bk .grow{min-width:0}.bk b{display:block;font-size:14px;color:var(--bright)}.bk .small{display:block}
+.bk.due{background:#111A24;border:1px solid #2C3E52;color:#CFE3F7}
+.bk.late{background:#1C1912;border:1px solid #4A3E26;color:#E9DDBF}
+.bk .go{height:38px;padding:0 14px;border-radius:12px;background:var(--plat);color:#0B0C0E;font-weight:600;font-size:14px;flex-shrink:0;display:inline-flex;align-items:center}
+.radio{display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border:0;border-bottom:1px solid var(--line2);background:none;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.radio:last-child{border-bottom:0}
+.radio .o{width:20px;height:20px;border-radius:10px;border:2px solid #4A4E55;flex-shrink:0;margin-top:1px}
+.radio.on .o{border:6px solid var(--plat)}

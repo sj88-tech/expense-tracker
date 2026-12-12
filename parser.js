@@ -39,7 +39,7 @@
   const STARTER_BUCKETS = function (family) {
     const list = clone(DEFAULT_BUCKETS).filter(b => b.id !== 'mommed' && b.id !== 'dadmed');
     const fam = list.find(b => b.id === 'family');
-    fam.subs = (family || []).map(n => n + ' Allowance').concat(['Health Insurance', 'Others']);
+    fam.subs = (family || []).concat(['Health Insurance', 'Others']); // one sub-bucket per person you named in setup
     const ft = list.find(b => b.id === 'famtravel'); ft.label = 'Family Travel';
     const gifts = list.find(b => b.id === 'gifts'); gifts.subs = ['Family', 'Friends', 'Others'];
     const biz = list.find(b => b.id === 'business'); biz.label = 'Work';
@@ -380,15 +380,30 @@
     }
     return hit ? hit.pair : null;
   }
+  // People in your Family bucket: "Rohan" or "Rohan Allowance" sub-buckets (not "Health Insurance", "Others"...)
+  const NOT_PERSON = /^(others?|misc|general|health insurance|insurance|school|fees|rent|education|household|savings)$/i;
+  function famPeople() {
+    const b = bucketById('family'); if (!b) return [];
+    const out = [];
+    for (const sub of b.subs) {
+      const m = sub.match(/^(.+?)\s+allowance$/i);
+      const name = m ? m[1] : (NOT_PERSON.test(sub) || sub.trim().split(/\s+/).length > 2 || DEFAULT_SUBS.has('family|' + sub) ? null : sub);
+      if (name) out.push({ name, sub });
+    }
+    return out;
+  }
+  const BUILTIN_FAM = { mom: 'mom', dad: 'dad', krishna: 'krishna' };
+  function famPersonIn(t) {
+    for (const p of famPeople()) {
+      const n = p.name.toLowerCase();
+      if (BUILTIN_FAM[n] ? R[BUILTIN_FAM[n]].test(t) : new RegExp('\\b' + escRe(n) + "(?:'s|s)?\\b").test(t)) return p;
+    }
+    return null;
+  }
   function customMatch(t) {
     const w = wordsMatch(t); if (w) return w;
     for (const b of BUCKETS) {
-      if (b.id === 'family') {
-        for (const sub of b.subs) {
-          const m = sub.match(/^(.+?)\s+allowance$/i);
-          if (m && !/^(mom|dad|krishna)$/i.test(m[1]) && new RegExp('\\b' + escRe(m[1]) + '\\b').test(t)) return [b.id, sub];
-        }
-      }
+      if (b.id === 'family') continue; // people are handled in classifyExpense, after the built-in rules
       for (const sub of b.subs) {
         if (DEFAULT_SUBS.has(b.id + '|' + sub)) continue;
         const w = sub.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
@@ -407,10 +422,11 @@
   // Inside the chosen bucket, a sub-bucket you named that's said outright wins (e.g. Gifts → "Family" for "gift for mom").
   function refineSub(bid, sub, t) {
     const b = bucketById(bid); if (!b) return sub;
-    const fam = FAMILY_WORDS.test(t);
+    const fam = FAMILY_WORDS.test(t) || !!famPersonIn(t);
     for (const x of b.subs) {
       const w = x.toLowerCase();
       if (DEFAULT_SUBS.has(bid + '|' + x) && bid !== 'gifts') continue;
+      if (bid === 'family' && famPeople().some(p => p.sub === x)) continue; // people are placed in classifyExpense
       if (new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return x;
       if (bid === 'gifts' && w === 'family' && fam) return x;
       if (bid === 'gifts' && (w === 'friends' || w === 'friend') && /\bfriends?\b/.test(t)) return x;
@@ -460,10 +476,36 @@
     const c = customMatch(t);
     if (c) { const r = settle(c); if (r[2] && r[0] !== 'misc') r[1] = refineSub(r[0], r[1], t); return r; }
     const rawA = rawClassify(t);
-    const r = settle(rawA);
+    let r = settle(rawA);
     if (r[2] && r[0] !== 'misc') r[1] = refineSub(r[0], r[1], t);
     // a default bucket the rules wanted, but you don't have it (e.g. Mom's Medical)
-    if (!bucketById(rawA[0]) && MISSABLE[rawA[0]]) r.missing = rawA[0];
+    if (!bucketById(rawA[0]) && MISSABLE[rawA[0]]) {
+      r.missing = rawA[0];
+      // meanwhile it goes to that person's own Family sub-bucket, if you have one ("Mom")
+      const who = rawA[0] === 'mommed' ? 'mom' : rawA[0] === 'dadmed' ? 'dad' : null;
+      // (not an "Allowance" sub-bucket: allowance and medical are kept apart)
+      const p = who && r[0] === 'family' && famPeople().find(x => x.name.toLowerCase() === who && !/allowance$/i.test(x.sub));
+      if (p) r[1] = p.sub;
+    }
+    // someone from your Family bucket (other than the built-in Mom/Dad rules)
+    const fp = famPersonIn(t);
+    if (fp && !BUILTIN_FAM[fp.name.toLowerCase()]) {
+      const name = fp.name.toLowerCase();
+      const shared = new RegExp('\\bwith ' + escRe(name) + '\\b').test(t);
+      const keep = (o) => { const x = [o[0], o[1], o[2]]; return x; };
+      if (rawA[0] === 'gifts') {
+        const g = bucketById('gifts');
+        if (g) r = keep([g.id, g.subs.find(x => x.toLowerCase() === 'family') || r[1], true]);
+      } else if (R.med.test(t)) {
+        const mb = BUCKETS.find(b => b.label.toLowerCase() === name + "'s medical");
+        if (mb) r = keep([mb.id, null, true]);
+        else { r = keep(['family', fp.sub, true]); r.offerMed = fp.name; }
+      } else if (rawA[0] === 'famtravel' || (rawA[0] === 'family' && rawA[1] === 'Health Insurance')) {
+        // a family trip or insurance: keep
+      } else if (shared && rawA[0] !== 'misc' && rawA[0] !== 'family') {
+        // something you did together ("dinner with Rohan"): it's your own spending
+      } else r = keep(['family', fp.sub, true]);
+    }
     // two different things mentioned: also read it by the thing said first, and ask if the readings disagree
     const det = detect(t);
     const cats = CATEGORY.filter(k => det.has(k)).sort((a, b) => det.get(a) - det.get(b));
@@ -544,6 +586,7 @@
     if (w.length < 3 || GENERIC.has(w) || LEARN_STOP.has(w) || (w in NUMW) || (w in BIG) || /^\d/.test(w)) return false;
     for (const k in R) if (R[k].test(w)) return false; // the rules already know this word
     if (FAMILY_WORDS.test(w)) return false;
+    if (famPeople().some(p => p.name.toLowerCase() === w)) return false; // the Family rules handle them
     return true;
   }
   const LEARN_STOP = new Set([...STOP, 'spent', 'spend', 'bought', 'for', 'the', 'and', 'paid', 'rs', 'rupees', 'today', 'yesterday', 'bill']);
@@ -640,6 +683,17 @@
       d.bucket = b; d.sub = sb;
       if (!learned && rule.choices) d.choices = rule.choices.map(c => ({ bucket: c[0], sub: c[1] || null }));
       if (!learned && rule.missing) d.missing = rule.missing;
+      if (!learned && rule.offerMed && d.bucket === 'family') d.offerMed = rule.offerMed;
+      // "sent Priya 3000": someone not in your Family bucket yet. Offer to add them.
+      if (d.bucket !== 'family' && !learned) {
+        const m = String(d.raw || '').match(/\b(?:sent|send|gave|give|given|transferred|transfer)\s+(?:to\s+)?([A-Za-z]{3,})\b/i);
+        const n = m && m[1].toLowerCase();
+        if (n && !GENERIC.has(n) && !LEARN_STOP.has(n) && !/^(money|cash|rupees|rupee|her|him|them|back|some|our|his|their|you|bucks|dollars|amount|payment)$/.test(n)
+          && !famPersonIn(n)) {
+          const fw = FAMILY_WORDS.test(n);
+          if (fw ? !/^(family|fam|parents|home)$/.test(n) : (!detect(n).size && !Object.keys(R).some(k => R[k].test(n)))) d.offerPerson = cap(TR[n] || n);
+        }
+      }
       if (!ok) d.confident = false;
     }
     if (d.amount === null) d.confident = false;
@@ -686,10 +740,10 @@
     else if (d.type === 'repaid_to_me') title = person ? person + ' paid back' : 'Paid back to me';
     else if (d.type === 'repaid_by_me') title = person ? 'Paid back ' + person : 'Paid back';
     else if (d.type === 'income') title = d.sub && d.sub !== 'Other' ? d.sub + ' payment' : 'Income';
-    else if (d.bucket === 'family' && /Allowance$/.test(d.sub || '')) title = 'Given to ' + d.sub.replace(/ Allowance$/, '') + (why && !/^(Mom|Dad|Krishna)$/.test(why) ? ' · ' + why : '');
+    else if (d.bucket === 'family' && (/Allowance$/.test(d.sub || '') || (famPeople().some(p => p.sub === d.sub) && !d.offerMed && !CATEGORY.some(k => detect(String(raw).toLowerCase()).has(k))))) { const who = d.sub.replace(/ Allowance$/, ''); title = 'Given to ' + who + (why && !/^(Mom|Dad|Krishna)$/.test(why) && why.toLowerCase() !== who.toLowerCase() ? ' · ' + why : ''); }
     else {
       const head = []; let i = 0;
-      const FAM = ['Mom', 'Dad', 'Krishna'];
+      const FAM = ['Mom', 'Dad', 'Krishna'].concat(famPeople().map(p => cap(p.name)));
       while (i < ws.length && (FILLER.has(low[i]) || VERBS.has(low[i]) || CONNECT.has(low[i]) || ws[i] === ',' || (FAM.includes(ws[i]) && ws.slice(i + 1).some((w, k) => !FILLER.has(low[i + 1 + k]) && !CONNECT.has(low[i + 1 + k]) && !FAM.includes(w) && w !== ',')))) i++;
       for (; i < ws.length && head.length < 4; i++) {
         if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i])) break;
@@ -705,7 +759,7 @@
       } else {
         const fam = [];
         low.forEach((w, k) => { if ((w === 'for' || w === 'with') && ws[k + 1] && ws[k + 1] !== ',' && (['Mom', 'Dad', 'Krishna', 'parents', 'family', 'friends'].includes(ws[k + 1]) || /^[A-Z]/.test(ws[k + 1])) && !hl.includes(low[k + 1])) fam.push([w, ws[k + 1]]); });
-        ['Mom', 'Dad', 'Krishna'].forEach(n => { if (ws.includes(n) && !head.includes(n) && !fam.some(f => f[1] === n)) fam.push(['for', n]); });
+        FAM.forEach(n => { if (ws.includes(n) && !head.includes(n) && !fam.some(f => f[1] === n)) fam.push(['for', n]); });
         if (fam.length) ctx = fam[0][0] + ' ' + fam.map(f => f[1]).join(' & ');
       }
       title = cap(head.join(' '));
@@ -758,5 +812,65 @@
     return out;
   }
 
-  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+
+  /* ---------- Gemini: the instructions and answer shapes, shared by the app (key on the phone) and the sheet script ---------- */
+  const AI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash'];
+  const AI_SCHEMA = { type: 'OBJECT', properties: {
+    type: { type: 'STRING', enum: ['expense', 'income', 'lent', 'repaid_to_me', 'borrowed', 'repaid_by_me', 'investment', 'refund'] },
+    amount: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
+    bucket: { type: 'STRING' }, sub: { type: 'STRING', nullable: true }, person: { type: 'STRING', nullable: true },
+    title: { type: 'STRING' }, note: { type: 'STRING', nullable: true },
+    splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, tripRelated: { type: 'BOOLEAN', nullable: true }, confident: { type: 'BOOLEAN' } },
+    required: ['type', 'bucket', 'title', 'confident'] };
+  function aiSystem(c) {
+    var lines = (c.buckets || []).map(function (b) {
+      var sw = b.subWords || {};
+      return '- ' + b.id + ' = "' + b.label + '"' + (b.subs && b.subs.length ? ' (sub-buckets: ' + b.subs.map(function (s) { return '"' + s + '"' + (sw[s] ? ' [the user puts here: ' + String(sw[s]).slice(0, 200) + ']' : ''); }).join(', ') + ')' : '') + (b.words ? ' [the user puts here: ' + String(b.words).slice(0, 300) + ']' : '');
+    });
+    return [
+      'You turn one spoken or typed personal-finance note into a structured entry for the Sterling expense tracker.',
+      'Today is ' + c.today + '. Home currency: ' + (c.home || 'INR') + '. Amounts said without a currency are in ' + (c.local || c.home || 'INR') + '. The user may speak English, Hindi, Hinglish or Singlish.',
+      (c.trip ? 'tripRelated: true if this was spent as part of the trip (food, rides, stays, tickets, shopping there); false for things back home such as bills, subscriptions, online orders from home-country apps, rent or money for family. Amounts for home things are usually in ' + (c.home || 'INR') + '.' : 'tripRelated: null.'),
+      (c.trip ? 'The user is travelling in ' + c.trip.country + (c.trip.withFamily ? ' with family: everyday travel, food, outings and shopping on this trip belong to the family travel bucket if one exists.' : '.') : ''),
+      'Types: expense (money spent), income (money earned, sources: ' + (c.incomeSources || []).join(', ') + '), lent (user gave a loan to someone), borrowed (user took a loan), repaid_to_me (someone returned money they owed the user), repaid_by_me (user returned borrowed money), investment (SIPs, stocks, gold), refund (money back from a purchase).',
+      'Money given to a family member for their upkeep is an expense (family allowance), not a loan, unless the user says it is a loan.',
+      'For expense and refund, pick bucket (use the id) and sub (exact sub-bucket text, or null) ONLY from this list:',
+      lines.join('\n'),
+      'For income use bucket "income" with sub = the source name. For investment use bucket "investments". For loans use bucket "loans" and set person.',
+      'Medical costs for a parent go to that parent\'s medical bucket if one exists. Things for a family trip go to the family travel bucket. Choose the closest bucket; use "misc" only if nothing fits.',
+      'title: 2 to 5 words, clean, Title-case first word, like "Cab · Ladakh trip", "Test reports for Mom", "Given to Mom". No amounts.',
+      'note: only if the user gave extra detail worth keeping, as one clean sentence in English; otherwise null.',
+      'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
+      'If the user split a bill with someone, set splitPerson and splitShare (their share; half if not said).',
+      'confident: false if the note is ambiguous.',
+      (c.corrections && c.corrections.length ? 'The user corrected these before; follow their preferences:\n' + c.corrections.map(function (x) { return '- "' + x.t + '" -> ' + x.b + (x.s ? ' / ' + x.s : ''); }).join('\n') : '')
+    ].join('\n');
+  }
+  // Receipts: the same fields as a spoken entry, plus the shop and the items bought.
+  const SCAN_SCHEMA = JSON.parse(JSON.stringify(AI_SCHEMA));
+  SCAN_SCHEMA.properties.shop = { type: 'STRING', nullable: true };
+  SCAN_SCHEMA.properties.items = { type: 'ARRAY', items: { type: 'STRING' } };
+  SCAN_SCHEMA.properties.isBill = { type: 'BOOLEAN' };
+  SCAN_SCHEMA.required = ['type', 'bucket', 'title', 'confident', 'isBill'];
+  function scanSystem(c) {
+    return aiSystem(c) + '\n' + [
+      'The user sent a PHOTO of a bill, receipt, invoice or payment screenshot instead of words. Read it carefully.',
+      'isBill: false if the image is not a bill, receipt, invoice or payment confirmation.',
+      'type: "expense" (or "refund" if it is clearly a refund). amount: the final total actually paid (after tax, discounts and tips), not a subtotal. currency: the ISO code printed or implied by the bill.',
+      'date: the bill date as YYYY-MM-DD if printed, else null. shop: the shop or company name as printed, in normal capitalisation.',
+      'title: 2 to 4 words, like "DMart groceries" or "Dinner at Toit". items: up to 12 short item names in plain English, without prices. note: null.'
+    ].join('\n');
+  }
+  const RECAP_SYSTEM = 'You write one short, warm, specific sentence (under 25 words) about a person\'s month of spending for their own money app. Plain English, no emojis, no advice lists, no judgement. Mention the most notable change or pattern using the numbers given. Use the currency symbol given.';
+  const RECAP_SCHEMA = { type: 'OBJECT', properties: { insight: { type: 'STRING' } }, required: ['insight'] };
+  function suggestPrompt(q) {
+    return {
+      system: 'You help set up a personal expense tracker. For a spending bucket, list words people would say when logging an expense that belongs there: item names, shop and app names, services (common worldwide plus India and Singapore). Lowercase, 1 to 3 words each, no duplicates. Avoid words that clearly belong to these other buckets: ' + (q.others || []).join(', ') + '.',
+      user: 'Bucket: "' + String(q.label).slice(0, 60) + '". Sub-buckets: ' + (q.subs || []).slice(0, 12).map(function (x) { return '"' + String(x).slice(0, 40) + '"'; }).join(', ') + '. Give up to 25 words for the bucket overall and up to 12 for each sub-bucket.',
+      schema: { type: 'OBJECT', properties: { words: { type: 'ARRAY', items: { type: 'STRING' } }, subs: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, words: { type: 'ARRAY', items: { type: 'STRING' } } } } } }, required: ['words'] }
+    };
+  }
+  const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, system: aiSystem, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
+
+  g.XT = { AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

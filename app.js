@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.14.1';
+  const VERSION = '1.15.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -18,6 +18,12 @@
   // 1.14.1: repair phones that 1.12–1.14 wrongly sent past setup. If nothing was ever logged or connected, show setup now.
   if (settings.setupDone && !settings.setupChecked && !entries.length && !settings.sheetUrl && !settings.name) { settings.setupDone = false; delete settings.buckets; delete settings.incomeSources; settings.incomeSources = ['Salary']; }
   settings.setupChecked = true;
+  if (!Array.isArray(settings.unbacked)) {
+    const since = settings.lastBackup || 0;
+    const nb = entries.filter(e => (e.createdAt || 0) > since);
+    settings.unbacked = nb.map(e => e.id);
+    settings.unbackedSince = nb.length ? (since || Math.min(...nb.map(e => e.createdAt || Date.now()))) : 0;
+  }
   if (settings.buckets) window.XT.setBuckets(settings.buckets);
   window.XT.setRedirects(settings.redirects || {});
   let learn = load(K.l, {});
@@ -394,7 +400,7 @@
     const box = $('#recapInsight'); if (box) box.innerHTML = '<div class="small muted">✨ Asking Gemini for a one-line summary…</div>';
     // only totals go to Gemini: no names, notes or individual entries
     const payload = { month: monthLabel(r.m), currencySymbol: curSym(HOME()).trim(), spent: Math.round(r.spend), previousMonthSpent: Math.round(r.prevSpend), earned: Math.round(r.income), topBuckets: r.top.map(x => ({ bucket: x.label, spent: Math.round(x.total) })), overLimit: r.over };
-    let j = null; try { j = await sheetCall({ recap: payload }, 20000); } catch (_) {}
+    let j = null; try { j = await aiRequest({ recap: payload }, 20000); } catch (_) {}
     const ok = j && j.ok && j.insight;
     if (ok) { const keep = Object.entries(settings.recapInsight || {}).slice(-5); settings.recapInsight = Object.fromEntries(keep.concat([[r.m, j.insight]])); persist(); }
     const b2 = $('#recapInsight'); if (b2 && layer && layer.kind === 'recap' && layer.m === r.m) b2.innerHTML = insightHtml(ok ? j.insight : '');
@@ -710,16 +716,15 @@
   }
 
   /* ---------- Scan a bill: the photo goes to Gemini through your own sheet script and isn't kept ---------- */
-  function geminiOn() { return !!(settings.aiOn && settings.sheetUrl); }
+  function geminiOn() { return !!(gemKey() || (settings.aiOn && settings.sheetUrl)); }
   function scanBody(problem) {
     if (!geminiOn()) return `
       <div class="card" style="text-align:center;padding:22px 18px">
         <div style="font-size:26px;color:var(--plat)">✦</div>
         <div style="font-weight:600;color:var(--bright);margin-top:6px;font-size:16px">Connect Gemini to scan bills</div>
-        <div class="small muted" style="margin-top:6px;line-height:1.55">Reading a photo needs Gemini. It takes about 3 minutes, and your key stays in your own Google Sheet.</div>
+        <div class="small muted" style="margin-top:6px;line-height:1.55">Reading a photo needs Gemini. It takes about 4 minutes, and your key stays on this phone.</div>
       </div>
-      <button class="btn" data-act="setsec" data-s="${settings.sheetUrl ? 'gemini' : 'sheet'}">Show me how</button>
-      ${settings.sheetUrl ? '' : '<div class="small muted" style="text-align:center;line-height:1.5">You’ll connect your Google Sheet first. Gemini works through it.</div>'}`;
+      <button class="btn" data-act="setsec" data-s="gemini">Show me how</button>`;
     if (settings.aiScan === false) return `
       <div class="card" style="text-align:center;padding:22px 18px"><div style="font-weight:600;color:var(--bright)">Reading receipts is switched off</div>
       <div class="small muted" style="margin-top:6px;line-height:1.55">Turn it back on in Settings → Gemini.</div></div>
@@ -758,12 +763,13 @@
     if (area) area.innerHTML = `<div class="card" style="text-align:center;padding:30px 18px"><div class="spin" aria-hidden="true"></div><div style="font-weight:600;color:var(--bright);margin-top:14px">Reading your receipt…</div><div class="small muted" style="margin-top:4px">Finding the total, the shop and a bucket</div></div>`;
     let img = null; let j = null;
     try { img = await shrinkImage(file); } catch (_) {}
-    if (img) { try { j = await sheetCall({ scan: img, ctx: aiContext() }, 45000); } catch (_) { j = null; } }
+    if (img) { try { j = await aiRequest({ scan: img, ctx: aiContext() }, 45000); } catch (_) { j = null; } }
     scanBusy = false;
     if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan') return;
     if (!img) return openCapture('', { mode: 'scan', problem: 'Couldn’t open that photo. Try another one.' });
     if (j && j.ok && j.entry) return showScanResult(j.entry);
-    if (j && j.error === 'nokey') { settings.aiOn = false; persist(); return openCapture('', { mode: 'scan' }); }
+    if (j && j.error === 'nokey') { if (!gemKey()) { settings.aiOn = false; persist(); } return openCapture('', { mode: 'scan' }); }
+    if (j && (j.error === 'key' || j.error === 'blocked')) return openCapture('', { mode: 'scan', problem: j.error === 'blocked' ? 'Your Gemini key is locked to a different website. In Google Cloud, add sj88-tech.github.io/* to its website list.' : 'Google didn’t accept your Gemini key. Check it in Settings › Gemini.' });
     if (j && j.error === 'limit') return openCapture('', { mode: 'scan', problem: 'Google says your Gemini key is out of quota. Check billing in AI Studio.' });
     if (j && j.error === 'notbill') return openCapture('', { mode: 'scan', problem: 'That doesn’t look like a bill or receipt. Try again with the total in the photo.' });
     if (j && j.ok && j.entry === undefined) return openCapture('', { mode: 'scan', problem: 'Your sheet script needs the latest version before it can read bills.' });
@@ -817,7 +823,65 @@
   }
   /* ---------- Gemini: checks each entry through your own Google Sheet script ---------- */
   let aiTimer = null; let aiSeq = 0;
-  function aiReady() { return !!(settings.aiOn && settings.sheetUrl && settings.aiSort !== false && navigator.onLine !== false); }
+  function aiReady() { return !!(geminiOn() && settings.aiSort !== false && navigator.onLine !== false); }
+  /* ---------- Gemini on the phone (1.15): your key is kept only on this phone and talks to Google directly ---------- */
+  const GK = 'xt_gemkey', GM = 'xt_gemmodel';
+  const gemKey = () => { try { return localStorage.getItem(GK) || ''; } catch (_) { return ''; } };
+  async function geminiFetch(key, system, user, schema, ms) {
+    const A = window.XT.AI; let pref = ''; try { pref = localStorage.getItem(GM) || ''; } catch (_) {}
+    const models = pref && A.MODELS.includes(pref) ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
+    let last = 'failed';
+    for (const m of models) {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const to = ctl ? setTimeout(() => ctl.abort(), ms || 15000) : null;
+      let res;
+      try {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          // only Sterling's address goes with it (never a page or entry), so a key locked to Sterling works
+          referrerPolicy: 'strict-origin', credentials: 'omit', cache: 'no-store',
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: Array.isArray(user) ? user : [{ text: user }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema } }),
+          signal: ctl ? ctl.signal : undefined });
+      } catch (_) { if (to) clearTimeout(to); return { ok: false, error: 'offline' }; }
+      if (to) clearTimeout(to);
+      if (res.status === 200) {
+        let part = null; try { const j = await res.json(); part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0]; } catch (_) {}
+        try { localStorage.setItem(GM, m); } catch (_) {}
+        try { return { ok: true, model: m, data: part ? JSON.parse(part.text) : null }; } catch (_) { return { ok: false, error: 'failed' }; }
+      }
+      const txt = await res.text().catch(() => '');
+      if (/REFERRER_BLOCKED|referer/i.test(txt)) return { ok: false, error: 'blocked' };
+      if ((res.status === 400 && /API key|API_KEY/i.test(txt)) || res.status === 401 || res.status === 403) return { ok: false, error: 'key' };
+      if (res.status === 429) return { ok: false, error: 'limit' };
+      // 404 (model not available here) or 5xx: try the next model
+    }
+    return { ok: false, error: last };
+  }
+  // Same answers as the sheet script's aiHandle, so the rest of the app doesn't care which one answered.
+  async function phoneAI(body, ms) {
+    const key = gemKey(); if (!key) return { ok: false, error: 'nokey' };
+    const A = window.XT.AI; let r;
+    if (body.ping) r = await geminiFetch(key, 'Reply with JSON {"ok": true}.', 'ping', { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } } }, ms);
+    else if (body.scan) {
+      const img = body.scan || {}; const mime = String(img.mime || '');
+      if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || typeof img.data !== 'string' || !img.data || img.data.length > 8000000) return { ok: false, error: 'badimage' };
+      r = await geminiFetch(key, A.scanSystem(body.ctx || {}), [{ inlineData: { mimeType: mime, data: img.data } }, { text: 'Read this bill and return the entry.' }], A.SCAN_SCHEMA, ms);
+      if (r.ok) return !r.data || r.data.isBill === false ? { ok: false, error: 'notbill' } : { ok: true, entry: r.data, model: r.model };
+    } else if (body.recap) {
+      r = await geminiFetch(key, A.RECAP_SYSTEM, JSON.stringify(body.recap).slice(0, 3000), A.RECAP_SCHEMA, ms);
+      if (r.ok) return r.data ? { ok: true, insight: String(r.data.insight || '').slice(0, 220) } : { ok: false, error: 'failed' };
+    } else if (body.suggestWords) {
+      const sp = A.suggestPrompt(body.suggestWords); r = await geminiFetch(key, sp.system, sp.user, sp.schema, ms);
+      if (r.ok && r.data) { const subWords = {}; (r.data.subs || []).forEach(x => { if (x && x.name) subWords[x.name] = (x.words || []).slice(0, 15); }); return { ok: true, words: (r.data.words || []).slice(0, 30), subWords }; }
+    } else if (body.ai !== undefined) {
+      r = await geminiFetch(key, A.system(body.ctx || {}), String(body.ai).slice(0, 600), A.SCHEMA, ms);
+      if (r.ok) return { ok: true, entry: r.data, model: r.model };
+    } else return { ok: false, error: 'failed' };
+    if (r.error === 'offline') throw new Error('offline');
+    return r.ok ? { ok: true, model: r.model } : { ok: false, error: r.error };
+  }
+  // A key on the phone wins; otherwise a key kept in your sheet's script (how 1.14 and earlier worked).
+  const aiRequest = (body, ms) => gemKey() ? phoneAI(body, ms) : sheetCall(body, ms);
   async function sheetCall(body, ms) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
@@ -834,11 +898,11 @@
   async function aiCheck(d) {
     const me = ++aiSeq; const text = d.raw;
     let j = null;
-    try { j = await sheetCall({ ai: text, ctx: aiContext() }, 9000); } catch (_) { j = null; }
+    try { j = await aiRequest({ ai: text, ctx: aiContext() }, 9000); } catch (_) { j = null; }
     if (me !== aiSeq) return;
     d.aiPending = false;
     if (j && j.ok && j.entry) aiMerge(d, j.entry);
-    else if (j && j.error === 'nokey') { settings.aiOn = false; persist(); }
+    else if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); }
     if (layer && layer.kind === 'capture' && quickDraft === d) renderQuick(d);
     else if (layer && layer.kind === 'review' && draft === d && !editingId) openReview();
   }
@@ -897,7 +961,9 @@
       </button>
       ${tripChip(d)}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
-      ${d.missing ? `<div class="small" style="color:var(--warn);margin-top:12px">This looks like <b>${esc(window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label)}</b>, but that isn't one of your buckets.</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label)}</button>` : ''}
+      ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
+      ${d.offerMed && d.bucket === 'family' && !d.missing ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Want <b style="color:var(--text)">${esc(d.offerMed)}’s</b> medical costs in their own bucket?</div><button class="btn ghost" data-act="addmed" data-n="${esc(d.offerMed)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerMed)}’s Medical</button>` : ''}
+      ${d.offerPerson && d.bucket !== 'family' && !d.missing && !d.choices && d.type === 'expense' ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Is <b style="color:var(--text)">${esc(d.offerPerson)}</b> someone you send money to?</div><button class="btn ghost" data-act="addperson" data-n="${esc(d.offerPerson)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerPerson)} to Family</button>` : ''}
       <div class="row" style="margin-top:14px;gap:8px">
         <button class="btn ghost" data-act="quickedit" style="flex:1">Edit</button>
         <button class="btn" data-act="quicksave" style="flex:2;min-height:46px;font-size:15px">${needsEdit ? 'Fix & save' : 'Save'}</button>
@@ -1159,7 +1225,7 @@
       <div class="list">
         ${settingsRow('buckets', '▦', 'Buckets, income & limits', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} limit${nLim === 1 ? '' : 's'}` : ''}`)}
         ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
-        ${settingsRow('sheet', '⇅', 'Sheet & backup', settings.sheetUrl ? esc(syncLine) : 'Not connected · tap to set up', !settings.sheetUrl)}
+        ${settingsRow('sheet', '⇅', 'Backup', backupSummary(), !!(backupDue() && backupDue().late))}
         ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
         ${settingsRow('advanced', '⋯', 'Advanced', 'Your name, quick open, learned words')}
       </div>
@@ -1192,35 +1258,48 @@
         : `<button class="btn ghost" data-act="trip">✈ Start a trip</button><div class="small muted" style="margin-top:-8px;line-height:1.5">While travelling, amounts use the local currency and trip spending is tagged to the trip.</div>`}
       ${past.length ? `<div class="list">${past.map(x => `<div class="item"><span>✈</span><span class="grow" style="font-size:14px">${esc(x.name || x.country)}</span><span class="num small">${money(tripSpend(x.id))}</span></div>`).join('')}</div>` : ''}`;
     } else if (sec === 'sheet') {
-      body = `${head('Sheet & backup')}
-      ${settings.sheetUrl ? `
-        <div class="card"><div style="color:var(--good);font-weight:600">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
-          <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div></div>
-        <details class="card"><summary style="cursor:pointer;font-size:14px;color:#C9CDD2">Change the sheet link</summary>
-          <div class="col" style="gap:10px;margin-top:12px"><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div></details>`
-      : `<div class="muted" style="font-size:14px;line-height:1.55">Your own private Google Sheet keeps a live copy of everything, so nothing is lost if you change phones, and gives you a dashboard on any device. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
-        ${sheetSteps('guideUrl', 'guide_connect')}`}
-      <div class="warnbox">Keep your sheet link private: anyone who has it can read and add to your entries. Backup files contain it too, so don’t share them.</div>
-      <div class="cap" style="margin-top:6px">Backup file</div>
-      <div class="card col" style="gap:10px"><div class="small muted">${backupLine}${settings.sheetUrl ? '. Your Google Sheet also keeps a live copy.' : '. Sterling reminds you every 7 days.'}</div>
-        <div class="row" style="gap:8px"><button class="btn ghost" data-act="backup" style="flex:1">Save backup</button><label class="btn ghost" style="flex:1;display:flex;align-items:center;justify-content:center">Restore<input type="file" id="restore" accept=".json,application/json" style="display:none"></label></div>
-        <button class="btn ghost" data-act="csv">Export CSV</button></div>`;
+      const d = backupDue(); const n = (settings.unbacked || []).length; const mode = backupRemind();
+      const radio = (k, t, h) => `<button class="radio ${mode === k ? 'on' : ''}" data-act="remind" data-m="${k}" role="radio" aria-checked="${mode === k}"><span class="o"></span><span class="grow"><span style="display:block;font-size:15px">${t}</span><span class="small muted">${h}</span></span></button>`;
+      body = `${head('Backup')}
+      <div class="card">
+        <div class="between"><span class="small muted">Last backup</span><span class="small" style="color:${d && d.late ? 'var(--warn)' : 'var(--muted)'}">${settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet'}</span></div>
+        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : 'live only on this phone'}.`}</div>
+        <button class="btn" data-act="backup" style="margin-top:14px">${DOC_ICON} Back up now</button>
+        <div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
+      </div>
+      <div><div class="cap" style="margin-bottom:8px">Remind me</div><div class="list" role="radiogroup">${radio('daily', 'Daily, when something’s new', 'Recommended. Only on days you logged something.')}${radio('weekly', 'Weekly', 'If anything changed in the last week')}${radio('off', 'Off', settings.sheetUrl ? 'Your Google Sheet keeps a live copy' : 'You back up when you want')}</div></div>
+      <div class="list">
+        <label class="item" style="cursor:pointer"><span class="grow"><span style="display:block;font-size:15px">Restore from a backup file</span><span class="small muted">Adds anything missing, never duplicates</span></span><span class="muted">${ICON.chev}</span><input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
+        <button class="item" data-act="csv"><span class="grow"><span style="display:block;font-size:15px">Download as a spreadsheet (CSV)</span><span class="small muted">Opens in Excel or Numbers</span></span><span class="muted">${ICON.chev}</span></button>
+      </div>
+      <details class="card" id="sheetBox" ${settings.sheetUrl || ui.sheetOpen ? 'open' : ''}><summary style="cursor:pointer;font-size:15px">Google Sheet copy <span class="small muted">· optional</span></summary>
+        ${settings.sheetUrl ? `
+          <div style="color:var(--good);font-weight:600;margin-top:12px">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
+          <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
+          <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
+        : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Only if you want an automatic live copy and a dashboard on your laptop. Sterling doesn’t need it for anything else. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
+          ${sheetSteps('guideUrl', 'guide_connect')}`}
+        <div class="warnbox" style="margin-top:12px">Keep your sheet link private: anyone who has it can read and add to your entries. Backup files contain it too, so don’t share them.</div>
+      </details>`;
     } else if (sec === 'gemini') {
       const sw = (k, name, hint) => { const on = settings[k] !== false; return `<div class="item" style="padding:12px 16px"><span class="grow"><span class="t" style="display:block;font-size:15px;white-space:normal">${name}</span><span class="s" style="display:block;white-space:normal">${hint}</span></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${name}" data-act="aitog" data-k="${k}"><span></span></button></div>`; };
+      const GCLOUD_URL = 'https://console.cloud.google.com/apis/credentials';
+      const lockStep = n => stepHtml(n, 'Lock the key to Sterling <span class="small" style="color:var(--good);font-weight:500">· recommended</span>', `So the key only works inside Sterling, even if someone copied it. Easiest on a laptop, about a minute:<br>• Open <a href="${GCLOUD_URL}" target="_blank" rel="noopener" style="color:var(--text)">Google Cloud › Credentials</a> and tap your key<br>• <b>Website restrictions</b> → add <code>sj88-tech.github.io/*</code><br>• <b>API restrictions</b> → <b>Generative Language API</b> → <b>Save</b>`);
+      const phone = !!gemKey();
       body = `${head('Gemini')}
-      ${!settings.sheetUrl ? `<div class="card" style="text-align:center;padding:20px 16px"><div style="font-weight:600;color:var(--bright)">Connect your Google Sheet first</div><div class="small muted" style="margin-top:6px;line-height:1.55">Gemini runs through your own sheet, so your key never sits on this phone.</div><button class="btn" data-act="setsec" data-s="sheet" style="margin-top:12px">Set up my Sheet</button></div>`
-      : settings.aiOn ? `
-        <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">It works through your own sheet. Sterling’s own rules answer first and learn from Gemini.</div></div>
+      ${geminiOn() ? `
+        <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>
         <div class="list">${sw('aiSort', 'Sort my entries', 'Checks bucket, title and note after you speak')}${sw('aiScan', 'Read receipts', 'Turns a bill photo into an entry')}${sw('aiRecap', 'Monthly recap', 'Adds a one-line summary to your recap on the 1st')}</div>
+        ${phone && !settings.gemLocked ? `<div class="card col" style="gap:12px">${lockStep(5)}<button class="btn ghost" data-act="gemlocked" style="min-height:42px;font-size:14px">I’ve done this</button></div>` : ''}
         <button class="btn ghost" data-act="gemoff">Disconnect Gemini</button>`
-      : `<div class="muted" style="font-size:14px;line-height:1.55">Gemini makes sorting smarter and lets you <b style="color:var(--text)">scan bills</b>. Optional, about <b style="color:var(--text)">3 minutes</b>.</div>
+      : `<div class="muted" style="font-size:14px;line-height:1.55">Gemini makes sorting smarter and lets you <b style="color:var(--text)">scan bills</b>. Optional, no Google Sheet needed, about <b style="color:var(--text)">4 minutes</b>.</div>
         <div class="card col" style="gap:18px">
-          ${stepHtml(1, 'Open Google AI Studio', `<a class="btn" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Sign in with the <b>same Google account</b> as your sheet.`)}
+          ${stepHtml(1, 'Open Google AI Studio', `<a class="btn" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Sign in with your Google account.`)}
           ${stepHtml(2, 'Create a key', 'Tap <b>Create API key</b>, then <b>Copy</b>. It’s a long code that starts with “AIza”.')}
           ${stepHtml(3, 'Keep it private: turn on billing', 'On Google’s free plan, what you send to Gemini can be used to improve Google’s products. In AI Studio, <b>set up billing</b> for your key so your entries and bill photos stay private. Personal use usually costs well under a dollar a month.')}
-          ${stepHtml(4, 'Paste it here', `<input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off" style="margin-top:8px"><button class="btn" data-act="gemon" style="min-height:44px;font-size:14px;margin-top:8px">Connect Gemini</button>`)}
-        </div>
-        <div class="small muted" style="line-height:1.55">Your key goes once to your own sheet script and is kept there, not on this phone or anywhere else.</div>`}`;
+          ${stepHtml(4, 'Paste it here', `<input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off" style="margin-top:8px"><button class="btn" data-act="gemon" style="min-height:44px;font-size:14px;margin-top:8px">Connect Gemini</button><div style="margin-top:6px">Sterling checks it with Google right away. The key stays on this phone and goes only to Google.</div>`)}
+          ${lockStep(5)}
+        </div>`}`;
     } else if (sec === 'advanced') {
       const learnCount = Object.keys(learn).length;
       body = `${head('Advanced')}
@@ -1321,7 +1400,7 @@
   /* ================= first-run setup ================= */
   let setup = null;
   function openSetup() {
-    if (!setup) setup = { step: 0, name: '', family: [], sources: ['Salary'], plan: 'starter', safety: 'sheet', country: guessCountry() };
+    if (!setup) setup = { step: 0, name: '', family: [], sources: ['Salary'], plan: 'starter', safety: 'remind', country: guessCountry() };
     layer = { kind: 'setup' };
     const s = setup; const dots = [0, 1, 2, 3, 4].map(i => `<span style="width:${i === s.step ? 18 : 6}px;height:6px;border-radius:3px;background:${i === s.step ? 'var(--plat)' : '#3A3D42'}"></span>`).join('');
     let body = '';
@@ -1334,7 +1413,9 @@
       <div class="cap" style="margin-top:6px">Where do you live?</div>
       <select class="setin" id="su_country">${COUNTRIES.map(c => `<option value="${c[0]}" ${s.country === c[0] ? 'selected' : ''}>${esc(c[1])} · ${c[2]}</option>`).join('')}</select>
       <div class="small muted" style="margin-top:-4px">Your totals are kept in this currency. You can log other currencies too.</div>
-      <button class="link" data-act="su_restore" style="align-self:center;margin-top:4px">Already use Sterling? Restore from your Sheet</button>`;
+      <div class="col" style="gap:4px;align-items:center;margin-top:4px"><div class="small muted">Already use Sterling?</div>
+        <label class="link" style="cursor:pointer">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
+        <button class="link" data-act="su_restore">Restore from your Google Sheet</button></div>`;
     if (s.step === 1) body = `
       <h1>Who do you send money to?</h1>
       <p class="muted" style="margin:0;line-height:1.5">Family or anyone you give a regular allowance. Each person gets their own sub-bucket, so “sent Mom 5,000” lands in the right place.</p>
@@ -1347,21 +1428,31 @@
       <div class="row"><input class="setin" id="su_src" placeholder="e.g. Salary, a client’s name" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="su_addsrc">Add</button></div>`;
     if (s.step === 3) {
       const starter = window.XT.STARTER_BUCKETS(s.family);
-      const card = (k, title, sub, extra) => `<button data-act="su_plan" data-p="${k}" class="card" style="text-align:left;width:100%;border:${s.plan === k ? '1.5px solid var(--plat)' : '1px solid var(--line)'}"><div class="between"><span style="font-weight:600;font-size:15px;color:var(--bright)">${title}</span>${s.plan === k ? `<span style="color:var(--plat)">${ICON.check}</span>` : ''}</div><div class="small muted" style="margin-top:6px;line-height:1.5">${sub}</div>${extra || ''}</button>`;
+      const off = s.skip || [];
+      const mine = x => `<b style="color:var(--bright)">${esc(x)}</b>`;
+      const subLine = b => b.id === 'family' ? s.family.map(mine).concat(['Health insurance', 'Others']).join(', ') : b.subs.slice(0, 5).join(', ') + (b.subs.length > 5 ? '…' : '');
+      const rows = starter.map(b => {
+        const on = !off.includes(b.id); const fixed = b.id === 'misc';
+        return `<button class="item" ${fixed ? 'disabled' : `data-act="su_skip" data-b="${esc(b.id)}"`} role="checkbox" aria-checked="${on}" aria-label="${esc(b.label)}" style="align-items:flex-start;padding:12px 14px;opacity:${on ? 1 : .5}">
+          <span class="tick" style="margin-top:2px;background:${on ? 'var(--plat)' : 'none'};border-color:${on ? 'var(--plat)' : '#4A4E55'}">${on ? ICON.check : ''}</span>
+          <span class="grow" style="white-space:normal"><span class="row" style="gap:8px;font-size:15px;font-weight:600;color:var(--bright)"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}${fixed ? '<span class="small muted" style="font-weight:400">· always on</span>' : ''}</span>
+          <span class="small muted" style="display:block;margin-top:3px;line-height:1.45">${fixed ? 'Anything that fits nowhere else' : subLine(b)}</span></span></button>`;
+      }).join('');
+      const income = `<div class="item" style="align-items:flex-start;padding:12px 14px"><span class="tick" style="margin-top:2px;background:var(--plat);border-color:var(--plat)">${ICON.check}</span><span class="grow" style="white-space:normal"><span class="row" style="gap:8px;font-size:15px;font-weight:600;color:var(--bright)"><span class="dot" style="background:var(--good)"></span>Income<span class="small muted" style="font-weight:400">· always on</span></span><span class="small muted" style="display:block;margin-top:3px;line-height:1.45">${s.sources.length ? s.sources.map(mine).join(', ') : 'None yet. Add them any time in Settings'}</span></span></div>`;
       body = `
       <h1>Pick your buckets</h1>
-      <p class="muted" style="margin:0;line-height:1.5">You can rename, add or delete buckets any time in Settings.</p>
-      ${card('starter', 'Starter set', 'Ready-made buckets with sub-buckets, so the voice sorting works well from day one.', `<div class="chips" style="margin-top:10px">${starter.map(b => `<span class="chip row" style="border:1px solid ${alpha(b.color, .4)};gap:6px;min-height:30px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>`).join('')}</div>`)}
-      ${card('blank', 'Start blank', 'Just a Misc bucket. Build your own in Settings. Sterling learns your words as you fix entries.')}`;
+      <p class="muted" style="margin:0;line-height:1.5">${s.family.length ? 'Built from your answers: <b style="color:var(--bright)">your people</b> and income are in bold. ' : ''}Untick anything you don’t need. You can change all of it later in Settings.</p>
+      <div class="seg"><button class="${s.plan === 'starter' ? 'on' : ''}" data-act="su_plan" data-p="starter">Starter set</button><button class="${s.plan === 'blank' ? 'on' : ''}" data-act="su_plan" data-p="blank">Start blank</button></div>
+      ${s.plan === 'starter' ? `<div class="list">${rows}${income}</div>` : '<div class="card small muted" style="line-height:1.55">Just Income and a Misc bucket. Build your own in Settings. Sterling learns your words as you fix entries.</div>'}`;
     }
     if (s.step === 4) {
       const card = (k, title, sub, tag) => `<button data-act="su_safety" data-p="${k}" class="card" style="text-align:left;width:100%;border:${s.safety === k ? '1.5px solid var(--plat)' : '1px solid var(--line)'}"><div class="between"><span style="font-weight:600;font-size:15px;color:var(--bright)">${title}${tag ? ` <span class="pill" style="font-size:11px;padding:2px 8px;margin-left:6px;color:var(--good);border-color:#23402F">${tag}</span>` : ''}</span>${s.safety === k ? `<span style="color:var(--plat)">${ICON.check}</span>` : ''}</div><div class="small muted" style="margin-top:6px;line-height:1.5">${sub}</div></button>`;
       body = `
       <h1>Keep your data safe</h1>
       <p class="muted" style="margin:0;line-height:1.5">Sterling keeps your entries on this phone. Pick how you’d like them backed up. You can change this later in Settings.</p>
-      ${card('sheet', 'Make my Sheet', 'Your own private Google Sheet: a live backup plus a dashboard on any device. About 3 minutes, easiest on a laptop.', 'Recommended')}
-      ${card('remind', 'Just remind me to back up', 'No Google account needed. Once a week Sterling reminds you to save a backup file, ideally to iCloud Drive.')}
-      ${card('skip', 'Skip for now', 'You can set up either one later in Settings.')}`;
+      ${card('remind', 'Back up to iCloud Drive', 'On days you log something, a card on Home asks you to back up. One tap saves a file to iCloud Drive. No Google account needed.', 'Recommended')}
+      ${card('sheet', 'Also keep a Google Sheet copy', 'An automatic live copy plus a dashboard on your laptop. About 3 minutes, easiest on a laptop.')}
+      ${card('skip', 'Decide later', 'Sterling still reminds you on days you log something. Change it any time in Settings › Backup.')}`;
     }
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
       <div class="between"><span style="width:44px">${s.step ? `<button class="iconbtn" data-act="su_back" aria-label="Back">${ICON.back}</button>` : ''}</span><div class="row" style="gap:6px">${dots}</div><span style="width:44px"></span></div>
@@ -1395,7 +1486,7 @@
     settings.name = s.name;
     { const c = countryById(s.country) || COUNTRIES[0]; settings.homeCountry = c[0]; settings.home = c[2]; settings.homePack = c[3] || 'in'; settings.rateDate = null; settings.homeTz = tz(); }
     settings.incomeSources = s.sources.slice();
-    const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
+    const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
     settings.backupMode = s.safety; settings.setupDone = true; saveBuckets();
     setup = null; closeLayer(); render();
@@ -1421,33 +1512,48 @@
     const ok = await testUrl(url);
     if (!ok) { toast('Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
     settings.sheetUrl = url; settings.ctxAt = 0;
-    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e });
+    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
     persist(); await sync(false); toast('Connected to your sheet ✓');
     return true;
   }
   const DAY = 864e5;
-  function backupDue() {
-    if (settings.sheetUrl || !entries.length) return null;
-    const now = Date.now();
-    if (settings.backupSnooze && now < settings.backupSnooze) return null;
-    if (settings.lastBackup) { const d = Math.floor((now - settings.lastBackup) / DAY); return d >= 7 ? d : null; }
-    const first = Math.min(...entries.map(e => e.createdAt || now));
-    return now - first >= 7 * DAY ? -1 : null;
+  const whenLabel = t => { const d = ymd(new Date(t)); const time = new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); return d === todayYmd() ? 'Today, ' + time : dayLabel(d) + (d.slice(0, 4) === todayYmd().slice(0, 4) ? '' : ' ' + d.slice(0, 4)); };
+  function backupSummary() {
+    const d = backupDue();
+    const last = settings.lastBackup ? (ymd(new Date(settings.lastBackup)) === todayYmd() ? 'Backed up today' : 'Last backup ' + dayLabel(ymd(new Date(settings.lastBackup))).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '')) : 'Not backed up yet';
+    return (d && d.late ? `<span style="color:var(--warn)">${esc(last)}</span>` : esc(last)) + (settings.sheetUrl ? ' · Google Sheet on' : '');
   }
+  const backupRemind = () => settings.backupRemind || (settings.sheetUrl ? 'off' : 'daily');
+  // null = nothing to ask; otherwise how many entries aren't in a backup file yet and since when
+  function backupDue() {
+    const mode = backupRemind(); const n = (settings.unbacked || []).length;
+    if (mode === 'off' || !n || !entries.length) return null;
+    const now = Date.now(); const last = settings.lastBackup || 0;
+    // calendar days, so the 13th to the 22nd reads as 9 days
+    const days = Math.round((fromYmd(todayYmd()) - fromYmd(ymd(new Date(last || settings.unbackedSince || now)))) / DAY);
+    if (mode === 'daily' && last && days === 0) return null;
+    if (mode === 'weekly' && days < 7) return null;
+    return { n, days, late: days >= 7, never: !last };
+  }
+  const DOC_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>';
   function backupCard() {
-    const d = backupDue(); if (d === null) return '';
-    return `<div class="card" style="border-color:#4A3E26;background:#1C1912">
-      <div style="font-weight:600;color:var(--bright)">Back up your entries</div>
-      <div class="small muted" style="margin-top:4px;line-height:1.5">${d < 0 ? 'You haven’t saved a backup yet.' : `Your last backup was ${d} days ago.`} Sterling keeps everything on this phone, so a backup protects you if the app gets deleted or you switch phones.</div>
-      <div class="row" style="margin-top:12px"><button class="btn" data-act="backup" style="min-height:44px;font-size:14px;flex:2">Save backup</button><button class="btn ghost" data-act="snooze" style="flex:1">Later</button></div>
-      <button class="link" data-act="sheetguide" style="margin-top:4px">Or set up a Google Sheet for automatic backups</button>
-    </div>`;
+    const d = backupDue(); if (!d) return '';
+    const n = `${d.n} ${d.n === 1 ? 'entry' : 'entries'}`;
+    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} live only on this phone</span></span><span class="go">Back up</span></button>`;
+    return `<button class="bk due" data-act="backup"><span style="color:#9CC3E8">${DOC_ICON}</span><span class="grow"><b>Back up today</b><span class="small" style="color:#9CC3E8">${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive</span></span><span class="go">Back up</span></button>`;
   }
 
   /* ================= sync ================= */
-  function enqueue(op) {
+  function enqueue(op, resend) {
     queue = queue.filter(o => o.id !== op.id);
     queue.push(op);
+    if (!resend) markChanged(op.id);
+  }
+  // entries changed since the last backup file (for the daily backup card)
+  function markChanged(id) {
+    const u = settings.unbacked || (settings.unbacked = []);
+    if (!u.includes(id)) u.push(id); if (u.length > 5000) u.splice(0, u.length - 5000);
+    if (!settings.unbackedSince) settings.unbackedSince = Date.now();
   }
   const toRow = window.XT.toRow;
   let syncing = false;
@@ -1485,7 +1591,7 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
-    if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai) { settings.aiOn = j.ai; persist(); }
+    if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
     let n = 0;
@@ -1608,7 +1714,7 @@
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${entries.length} entries and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        try { Object.values(K).concat([GK, GM]).forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
@@ -1627,6 +1733,23 @@
         if (d.raw) { learnFrom(d.raw, c.bucket, c.sub, learn); settings.ctxAt = 0; persist(); }
         if (d.raw && !d.titleEdited) { const ds = window.XT.describe(d.raw, d); d.title = ds.title; }
         if (quickDraft === d) renderQuick(d); else openReview();
+        break;
+      }
+      case 'addmed': case 'addperson': {
+        const n = String(el.dataset.n || '').trim(); if (!n) break;
+        const mi = () => { const i = BUCKETS.findIndex(b => b.id === 'misc'); return i < 0 ? BUCKETS.length : i; };
+        if (a === 'addmed') {
+          const label = n + "'s Medical";
+          if (!BUCKETS.some(b => b.label.toLowerCase() === label.toLowerCase())) BUCKETS.splice(mi(), 0, { id: 'c_' + uid(), label, color: '#F2A7B5', subs: [] });
+        } else {
+          let fam = bucketById('family');
+          if (!fam) { fam = { id: 'family', label: 'Family', color: '#E6E8EB', subs: ['Health Insurance', 'Others'] }; BUCKETS.splice(mi(), 0, fam); }
+          if (!fam.subs.some(x => x.toLowerCase() === n.toLowerCase())) { const hi = fam.subs.findIndex(x => /^(health insurance|others)$/i.test(x)); fam.subs.splice(hi < 0 ? fam.subs.length : hi, 0, n); }
+        }
+        saveBuckets(); sync(false);
+        const d = quickDraft || draft;
+        if (d && quickDraft === d) showQuickPreview(); else if (d) { const re = buildDraft(d.raw || ''); d.bucket = re.bucket; d.sub = re.sub; d.title = re.title; d.offerMed = null; d.offerPerson = null; openReview(); }
+        toast(a === 'addmed' ? `Added ${n}’s Medical` : `Added ${n} to Family`);
         break;
       }
       case 'addmissing': {
@@ -1707,19 +1830,24 @@
       case 'gemon': {
         const k = (($('#gemKey') || {}).value || '').trim();
         if (!k) { toast('Paste your key first'); break; }
-        toast('Checking your key…');
-        let j = null; try { j = await sheetCall({ setGeminiKey: k }, 20000); } catch (_) {}
+        if (!/^AIza[\w-]{20,}$/.test(k)) { toast('That doesn’t look like a Gemini key. It starts with “AIza”.'); break; }
+        toast('Checking your key with Google…');
+        let j = null; try { localStorage.setItem(GK, k); j = await phoneAI({ ping: true }, 20000); } catch (_) { j = null; }
         const inp = $('#gemKey'); if (inp) inp.value = '';
-        if (j && j.ok && j.connected) { settings.aiOn = true; persist(); toast('Gemini connected'); openSettings(); }
-        else if (j && j.error === 'key') toast('Google didn’t accept that key. Check it and try again.');
+        if (j && j.ok) { settings.aiOn = true; settings.gemLocked = false; persist(); toast('Gemini connected'); openSettings('gemini'); break; }
+        try { localStorage.removeItem(GK); } catch (_) {}
+        if (j && j.error === 'key') toast('Google didn’t accept that key. Check it and try again.');
+        else if (j && j.error === 'blocked') toast('That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.');
         else if (j && j.error === 'limit') toast('Google says the key is out of quota. Check billing in AI Studio.');
-        else if (j && /doGet|aiHandle|not defined|Unknown/i.test(String(j.error || ''))) toast('Your sheet script needs the latest version first.');
-        else toast('Couldn’t reach Gemini just now. Try again in a minute.');
+        else toast('Couldn’t reach Gemini just now. Check your connection and try again.');
         break;
       }
+      case 'gemlocked': settings.gemLocked = true; persist(); openSettings('gemini'); break;
       case 'gemoff': {
-        try { await sheetCall({ setGeminiKey: '' }, 15000); } catch (_) {}
-        settings.aiOn = false; persist(); toast('Gemini disconnected'); openSettings(); break;
+        if (!confirm('Disconnect Gemini? Sterling will sort with its own rules, and scanning bills turns off. You can connect again any time.')) break;
+        try { localStorage.removeItem(GK); localStorage.removeItem(GM); } catch (_) {}
+        if (settings.sheetUrl && settings.aiOn) { try { await sheetCall({ setGeminiKey: '' }, 15000); } catch (_) {} }
+        settings.aiOn = false; persist(); toast('Gemini disconnected'); openSettings('gemini'); break;
       }
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
@@ -1732,8 +1860,9 @@
         if (ok) await sync(false);
         openSettings(); break;
       }
-      case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
-      case 'backup': if (await shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backup saved'); } break;
+      case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); sync(true); break;
+      case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
+      case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
       case 'sheetguide': openSettings('sheet'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
@@ -1784,7 +1913,7 @@
         readBucketForm();
         if (!bEdit.label) { toast('Give the bucket a name first'); break; }
         toast('Asking Gemini…');
-        let j = null; try { j = await sheetCall({ suggestWords: { label: bEdit.label, subs: bEdit.subs.map(x => x.name).filter(Boolean), others: BUCKETS.filter(b => b.id !== bEdit.id).map(b => b.label) } }, 15000); } catch (_) {}
+        let j = null; try { j = await aiRequest({ suggestWords: { label: bEdit.label, subs: bEdit.subs.map(x => x.name).filter(Boolean), others: BUCKETS.filter(b => b.id !== bEdit.id).map(b => b.label) } }, 15000); } catch (_) {}
         if (j && j.ok && j.words) {
           bEdit.words = cleanWords([bEdit.words, (j.words || []).join(', ')].join(', '));
           for (const s of bEdit.subs) { const add = j.subWords && j.subWords[s.name]; if (add && add.length) s.words = cleanWords([s.words, add.join(', ')].join(', ')); }
@@ -1799,6 +1928,7 @@
       case 'su_rmfam': setup.family.splice(Number(el.dataset.i), 1); openSetup(); break;
       case 'su_rmsrc': setup.sources.splice(Number(el.dataset.i), 1); openSetup(); break;
       case 'su_plan': setup.plan = el.dataset.p; openSetup(); break;
+      case 'su_skip': { const k = el.dataset.b; setup.skip = setup.skip || []; setup.skip = setup.skip.includes(k) ? setup.skip.filter(x => x !== k) : setup.skip.concat([k]); openSetup(); break; }
       case 'resetlearn': learn = {}; persist(); openSettings(); toast('Parser memory cleared'); break;
     }
   });
@@ -1828,7 +1958,7 @@
         const j = JSON.parse(await t.files[0].text());
         if (!j || !Array.isArray(j.entries)) throw new Error('bad');
         const ids = new Set(entries.map(e => e.id)); let added = 0; const wasEmpty = !entries.length;
-        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }); added++; }
+        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }, true); added++; }
         if (j.learn && typeof j.learn === 'object') learn = Object.assign(window.XT.cleanLearn(j.learn), learn);
         if (j.settings && wasEmpty) {
           // a fresh install restoring a backup: bring back buckets, home currency, trips and preferences too
@@ -1846,7 +1976,11 @@
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
-        persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false);
+        if (layer && layer.kind === 'setup') {
+          if (!settings.buckets) { window.XT.setBuckets(window.XT.DEFAULT_BUCKETS); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
+          settings.setupDone = true; setup = null; settings.lastBackup = Date.now(); persist(); closeLayer(); render();
+          toast(`Welcome back · restored ${added} entr${added === 1 ? 'y' : 'ies'}`); sync(false);
+        } else { persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false); }
       } catch (_) { toast('That file isn’t a Sterling backup'); }
     }
     if (t.id === 'f_sub' && draft) draft.sub = t.value;

@@ -112,13 +112,16 @@ try:
     aiOnSheet['v'] = False  # the sheet reports no Gemini key from here on
     pg.evaluate("()=>{const s=JSON.parse(localStorage.xt_settings);s.aiOn=false;delete s.sheetUrl;localStorage.xt_settings=JSON.stringify(s)}"); pg.reload(); pg.wait_for_timeout(300)
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(100)
+    check('Backup screen: sheet is an optional extra, closed', 'Back up now' in pg.inner_text('.overlay') and not pg.is_visible('#guideUrl'))
+    pg.click('#sheetBox summary'); pg.wait_for_timeout(100)
     check('Sheet guide has 5 steps', pg.locator('.overlay .step').count() == 5)
     pg.click('.overlay [data-act=setsec][data-s=""]'); pg.click('.overlay [data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(100)
-    check('Gemini asks for the sheet first', 'Google Sheet' in pg.inner_text('.overlay'))
+    check('Gemini works without a sheet', pg.is_visible('#gemKey') and 'no Google Sheet needed' in pg.inner_text('.overlay'))
     pg.evaluate("u=>{const s=JSON.parse(localStorage.xt_settings);s.sheetUrl=u;localStorage.xt_settings=JSON.stringify(s)}", URL); pg.reload(); pg.wait_for_timeout(300)
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(100)
     g = pg.inner_text('.overlay')
-    check('Gemini guide has 4 steps + key box', pg.locator('.overlay .step').count() == 4 and pg.is_visible('#gemKey'))
+    check('Gemini guide has 5 steps + key box', pg.locator('.overlay .step').count() == 5 and pg.is_visible('#gemKey'))
+    check('step 5 locks the key to Sterling', 'sj88-tech.github.io/*' in g)
     check('guide links to AI Studio', pg.locator('.overlay a[href="https://aistudio.google.com/apikey"]').count() >= 1)
     check('guide explains billing for privacy', 'billing' in g.lower())
     # erase: cancel keeps everything

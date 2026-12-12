@@ -29,10 +29,10 @@ try:
     # connect key via settings
     pg.evaluate("document.querySelector('[data-act=settings]').click()"); pg.wait_for_timeout(200)
     pg.click('[data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(100)
-    print('settings shows:', 'Connected' in pg.inner_text('.overlay') or pg.is_visible('#gemKey'))
+    print('settings shows:', 'connected' in pg.inner_text('.overlay').lower() or pg.is_visible('#gemKey'))
     if pg.is_visible('#gemKey'):
       pg.fill('#gemKey','AIzaTEST'); pg.click('[data-act=gemon]'); pg.wait_for_timeout(400)
-    print('after connect:', 'Connected' in pg.inner_text('.overlay'), '| key stored on phone:', 'AIzaTEST' in pg.evaluate('JSON.stringify(localStorage)'))
+    print('after connect:', 'connected' in pg.inner_text('.overlay').lower(), '| key stored on phone:', 'AIzaTEST' in pg.evaluate('JSON.stringify(localStorage)'))
     pg.click('.overlay [data-act=setsec][data-s=""]'); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(200)
     pg.click('[data-act=capture][data-m=speak]'); pg.wait_for_timeout(100)
     pg.keyboard.type('Give 500 to mom for her test reports from Apex diagnostics', delay=5); pg.wait_for_timeout(900)

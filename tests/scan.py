@@ -59,7 +59,7 @@ try:
     pg.click('.logtabs [data-m=scan]'); pg.wait_for_timeout(100)
     check('no sheet: connect Gemini card', 'Connect Gemini to scan bills' in pg.inner_text('.overlay'))
     pg.click('.overlay [data-act=setsec]'); pg.wait_for_timeout(100)
-    check('Show me how opens Sheet setup first', 'Make your copy' in pg.inner_text('.overlay') and pg.is_visible('#guideUrl'))
+    check('Show me how opens the Gemini guide (no sheet needed)', pg.is_visible('#gemKey') and 'no Google Sheet needed' in pg.inner_text('.overlay'))
 
     # connect sheet + Gemini
     pg.evaluate("u=>{const s=JSON.parse(localStorage.getItem('xt_settings'));s.sheetUrl=u;s.aiOn=true;localStorage.setItem('xt_settings',JSON.stringify(s))}", URL); pg.reload(); pg.wait_for_timeout(500)
