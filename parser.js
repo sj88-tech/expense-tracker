@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
 
-  const BUCKETS = [
+  const DEFAULT_BUCKETS = [
     { id: 'personal', label: 'Personal', color: '#E8B4A0', subs: ['Food', 'Shopping', 'Travel', 'Internet', 'Personal Maintenance', 'Health', 'Entertainment', 'Subscriptions', 'Misc'] },
     { id: 'famtravel', label: 'Fam Travel', color: '#8FB3D9', subs: ['Cab', 'Train', 'Flight', 'Accommodation', 'Food', 'Visa', 'Misc'] },
     { id: 'household', label: 'Household', color: '#D9C79A', subs: ['Grocery', 'Shopping', 'Entertainment', 'Electricity', 'Internet', 'Food', 'Travel', 'Misc'] },
@@ -13,6 +13,25 @@
     { id: 'business', label: 'Business', color: '#A7B0BA', subs: ['Software & Tools', 'Equipment', 'Internet', 'Co-working', 'Misc'] },
     { id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }
   ];
+  const clone = x => JSON.parse(JSON.stringify(x));
+  // The live bucket list. Starts as the defaults; the app swaps in the user's own list with setBuckets().
+  const BUCKETS = clone(DEFAULT_BUCKETS);
+  const DEFAULT_SUBS = new Set(DEFAULT_BUCKETS.reduce((a, b) => a.concat(b.subs.map(x => b.id + '|' + x)), []));
+  function setBuckets(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    BUCKETS.length = 0;
+    list.forEach(b => BUCKETS.push(clone(b)));
+    if (!BUCKETS.some(b => b.id === 'misc')) BUCKETS.push({ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] });
+  }
+  const STARTER_BUCKETS = function (family) {
+    const list = clone(DEFAULT_BUCKETS).filter(b => b.id !== 'mommed' && b.id !== 'dadmed');
+    const fam = list.find(b => b.id === 'family');
+    fam.subs = (family || []).map(n => n + ' Allowance').concat(['Health Insurance', 'Others']);
+    const ft = list.find(b => b.id === 'famtravel'); ft.label = 'Family Travel';
+    const gifts = list.find(b => b.id === 'gifts'); gifts.subs = ['Family', 'Friends', 'Others'];
+    const biz = list.find(b => b.id === 'business'); biz.label = 'Work';
+    return (family && family.length) ? list : list.filter(b => b.id !== 'family' && b.id !== 'famtravel');
+  };
   const INVEST_SUBS = ['SIPs/Stocks', 'Physical Gold'];
 
   const TYPES = {
@@ -187,7 +206,48 @@
     work: /\b(work|business|client|office)\b/
   };
 
+  const escRe = x => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Words the user's own buckets add: custom buckets/sub-buckets, and family members' allowance names.
+  function customMatch(t) {
+    for (const b of BUCKETS) {
+      if (b.id === 'family') {
+        for (const sub of b.subs) {
+          const m = sub.match(/^(.+?)\s+allowance$/i);
+          if (m && !/^(mom|dad|krishna)$/i.test(m[1]) && new RegExp('\\b' + escRe(m[1]) + '\\b').test(t)) return [b.id, sub];
+        }
+      }
+      for (const sub of b.subs) {
+        if (DEFAULT_SUBS.has(b.id + '|' + sub)) continue;
+        const w = sub.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+        if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, sub];
+      }
+      const isDefault = DEFAULT_BUCKETS.some(d => d.id === b.id);
+      if (!isDefault) { const w = b.label.toLowerCase().trim(); if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, b.subs[0] && b.subs.length === 1 ? b.subs[0] : null]; }
+    }
+    return null;
+  }
+  // Make sure a guess points at a bucket/sub-bucket that still exists in the user's list.
+  function settle(pair) {
+    let [bid, sub] = pair;
+    let b = bucketById(bid);
+    // a default bucket the user removed: fall back to the nearest one they still have
+    const FALLBACK = { mommed: [['family', 'Others'], ['personal', 'Health']], dadmed: [['family', 'Others'], ['personal', 'Health']], famtravel: [['personal', 'Travel']], gifts: [['personal', 'Shopping']], business: [['personal', 'Misc']] };
+    if (!b && FALLBACK[bid]) { for (const f of FALLBACK[bid]) if (bucketById(f[0])) { bid = f[0]; sub = f[1]; b = bucketById(bid); break; } }
+    if (!b) return ['misc', null, false];
+    if (sub && !b.subs.includes(sub) && b.aliases && b.aliases[sub] && b.subs.includes(b.aliases[sub])) sub = b.aliases[sub];
+    if (sub && !b.subs.includes(sub)) {
+      const first = sub.split(' ')[0].toLowerCase();
+      const near = b.subs.find(x => x.toLowerCase().split(' ')[0] === first) || b.subs.find(x => x.toLowerCase() === 'misc') || null;
+      sub = near;
+    }
+    return [bid, sub, true];
+  }
   function classifyExpense(t) {
+    const c = customMatch(t);
+    if (c) return settle(c);
+    return settle(rawClassify(t));
+  }
+  function rawClassify(t) {
     const has = k => R[k].test(t);
     const famTrip = has('fam') && (has('trip') || has('flight') || has('train') || has('stay') || has('visa'));
     // medical for parents
@@ -295,9 +355,9 @@
       d.sub = /\bgold\b/.test(tt) ? 'Physical Gold' : 'SIPs/Stocks';
     } else {
       const learned = learnedMatch(tt, learn);
-      const [b, s] = learned ? [learned.bucket, learned.sub] : classifyExpense(tt);
+      const [b, s, ok] = learned ? settle([learned.bucket, learned.sub]) : classifyExpense(tt);
       d.bucket = b; d.sub = s;
-      if (b === 'misc' && !learned) d.confident = false;
+      if (!ok || (b === 'misc' && !learned)) d.confident = false;
     }
     if (d.amount === null) d.confident = false;
     return d;
@@ -347,5 +407,5 @@
     return out;
   }
 
-  g.XT = { effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

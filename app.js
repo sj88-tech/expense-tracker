@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -9,6 +9,9 @@
   let entries = load(K.e, []);
   let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', quickLaunch: false, usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
   if (!settings.v11) { settings.quickLaunch = false; settings.v11 = true; }
+  // installs from before editable buckets keep the original (personal) bucket set and skip first-run setup
+  if (!settings.buckets && (localStorage.getItem(K.s) !== null || entries.length)) { settings.buckets = JSON.parse(JSON.stringify(window.XT.DEFAULT_BUCKETS)); settings.setupDone = true; }
+  if (settings.buckets) window.XT.setBuckets(settings.buckets);
   let learn = load(K.l, {});
   let queue = load(K.q, []);
   function persist() {
@@ -67,9 +70,10 @@
     misc: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
     income: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     investments: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
-    loans: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>'
+    loans: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+    tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>'
   };
-  const bicon = (id, color, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" aria-hidden="true">${BICON[id] || BICON.misc}</svg>`;
+  const bicon = (id, color, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" aria-hidden="true">${BICON[id] || (String(id).startsWith('c_') || id === 'tag' ? BICON.tag : BICON.misc)}</svg>`;
 
   // colours/labels for any entry
   const SPECIAL = {
@@ -207,7 +211,7 @@
     const pending = settings.sheetUrl && queue.length ? `<div class="small muted" style="text-align:center">${queue.length} change${queue.length > 1 ? 's' : ''} waiting to sync · <button class="link" data-act="sync">Sync now</button></div>` : '';
 
     return `<div class="col" style="gap:18px">
-      <div class="between"><div><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px">${greet}</h1></div>
+      <div class="between"><div><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div>
       <div class="card" style="padding:20px">
         <div class="small muted">Spent this month</div>
@@ -697,6 +701,13 @@
       <div class="list"><div class="field"><label style="color:var(--text)">Open straight to the mic</label><button data-act="qlaunch" role="switch" aria-checked="${settings.quickLaunch ? 'true' : 'false'}" style="width:52px;height:32px;border-radius:16px;border:0;background:${settings.quickLaunch ? 'var(--plat)' : '#3A3D42'};position:relative;flex-shrink:0"><span style="position:absolute;top:3px;${settings.quickLaunch ? 'right:3px' : 'left:3px'};width:26px;height:26px;border-radius:13px;background:${settings.quickLaunch ? '#0B0C0E' : '#9AA0A6'}"></span></button></div></div>
       <div class="small muted" style="margin-top:-8px">When on, Sterling opens on the mic screen instead of Home. Close it with ✕ to see the full app.</div>
 
+      <div class="cap">You</div>
+      <div class="list"><div class="field"><label>Name</label><input id="s_name" value="${esc(settings.name || '')}" placeholder="Your first name" autocapitalize="words"></div></div>
+
+      <div class="cap">Buckets</div>
+      <div class="list">${BUCKETS.map(x => `<button class="item" data-act="editbucket" data-b="${esc(x.id)}"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div><span class="muted">${ICON.chev}</span></button>`).join('')}</div>
+      <button class="btn ghost" data-act="editbucket" data-b="new">+ Add a bucket</button>
+
       <div class="cap">Monthly budgets</div>
       <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
       <div class="small muted" style="margin-top:-8px">Leave blank for no limit. You'll see a warning at 90% and when you go over.</div>
@@ -726,6 +737,135 @@
     </div>`;
   }
 
+  /* ================= buckets: edit ================= */
+  const PALETTE = ['#E8B4A0', '#8FB3D9', '#D9C79A', '#E6E8EB', '#8FD8B4', '#7CC9C9', '#C3A6E0', '#A7B0BA', '#F2A7B5', '#B5C99A', '#F2C46D', '#7D828A'];
+  let bEdit = null;
+  function saveBuckets() { settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); settings.ctxAt = 0; persist(); }
+  function openBucketEditor(id) {
+    if (id === 'new') {
+      bEdit = { id: 'c_' + uid(), label: '', color: PALETTE[(BUCKETS.length + 3) % PALETTE.length], subs: [], isNew: true };
+    } else if (!bEdit || bEdit.id !== id) {
+      const b = bucketById(id); if (!b) return;
+      bEdit = { id: b.id, label: b.label, color: b.color, subs: b.subs.map(s => ({ old: s, name: s })), isNew: false };
+    }
+    layer = { kind: 'bucket' }; deleteArmed = false;
+    const e = bEdit; const used = entries.filter(x => x.bucket === e.id).length;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+      <div class="between"><button class="iconbtn" data-act="settings" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${e.isNew ? 'New bucket' : 'Edit bucket'}</h1><span style="width:44px"></span></div>
+      <div class="row" style="justify-content:center;padding:6px 0"><div class="btile" style="width:120px;border:1.5px solid ${e.color};background:${alpha(e.color, .14)};color:${e.color}">${bicon(e.isNew || e.id.startsWith('c_') ? 'tag' : e.id, e.color)}<span style="color:var(--text)" id="bPrevName">${esc(e.label || 'Name')}</span></div></div>
+      <div class="cap">Name</div>
+      <input class="setin" id="b_name" value="${esc(e.label)}" placeholder="e.g. Pets, Wedding, Car" ${e.id === 'misc' ? 'disabled' : ''} autocapitalize="words">
+      <div class="cap">Colour</div>
+      <div class="chips">${PALETTE.map(c => `<button data-act="bcolor" data-c="${c}" aria-label="Colour ${c}" style="width:40px;height:40px;border-radius:20px;background:${c};border:${c === e.color ? '3px solid #FFFFFF' : '0'}"></button>`).join('')}</div>
+      <div class="cap">Sub-buckets</div>
+      <div class="list">${e.subs.length ? e.subs.map((s, i) => `<div class="field"><input data-subi="${i}" value="${esc(s.name)}" style="text-align:left" autocapitalize="words"><button data-act="rmsub" data-i="${i}" aria-label="Remove ${esc(s.name)}" class="iconbtn" style="border:0;background:none;width:40px">${ICON.x}</button></div>`).join('') : '<div class="field"><span class="small muted">No sub-buckets. Entries go straight into this bucket.</span></div>'}</div>
+      <div class="row"><input class="setin" id="newSub" placeholder="Add a sub-bucket" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsub">Add</button></div>
+      <div class="small muted">Renaming updates your past entries too. Removing a sub-bucket keeps old entries as they are.</div>
+      <div style="flex:1"></div>
+      <button class="btn" data-act="bsave">${e.isNew ? 'Create bucket' : 'Save changes'}</button>
+      ${!e.isNew && e.id !== 'misc' ? `<button class="btn danger" data-act="bdelete">Delete bucket${used ? ` · ${used} entr${used === 1 ? 'y' : 'ies'} move to Misc` : ''}</button>` : ''}
+    </div>`;
+  }
+  function readBucketForm() {
+    if (!bEdit) return;
+    const n = $('#b_name'); if (n && !n.disabled) bEdit.label = n.value.trim();
+    document.querySelectorAll('[data-subi]').forEach(inp => { const s = bEdit.subs[Number(inp.dataset.subi)]; if (s) s.name = inp.value.trim(); });
+  }
+  function saveBucketEdit() {
+    readBucketForm();
+    const e = bEdit;
+    if (!e.label) { toast('Give the bucket a name'); return; }
+    if (BUCKETS.some(b => b.id !== e.id && b.label.toLowerCase() === e.label.toLowerCase())) { toast('You already have a bucket with that name'); return; }
+    const names = e.subs.map(s => s.name).filter(Boolean);
+    if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { toast('Two sub-buckets have the same name'); return; }
+    const old = bucketById(e.id);
+    const labelChanged = old && old.label !== e.label;
+    let touched = 0;
+    for (const s of e.subs) if (s.old && s.name && s.name !== s.old) {
+      for (const x of entries) if (x.bucket === e.id && x.sub === s.old) { x.sub = s.name; enqueue({ op: 'upsert', id: x.id, entry: x }); touched++; }
+      for (const k in learn) if (learn[k].bucket === e.id && learn[k].sub === s.old) learn[k].sub = s.name;
+    }
+    if (labelChanged) for (const x of entries) if (x.bucket === e.id) enqueue({ op: 'upsert', id: x.id, entry: x });
+    // remember renames so the parser's built-in words (e.g. "coffee" -> Food) follow the new name
+    const aliases = Object.assign({}, old && old.aliases);
+    for (const s of e.subs) if (s.old && s.name && s.name !== s.old) { aliases[s.old] = s.name; for (const k in aliases) if (aliases[k] === s.old) aliases[k] = s.name; }
+    const nb = { id: e.id, label: e.label, color: e.color, subs: names, aliases };
+    if (old) Object.assign(old, nb);
+    else { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, nb); }
+    saveBuckets(); bEdit = null; openSettings(); render(); sync(false);
+    toast(old ? (touched ? `Saved · ${touched} past entr${touched === 1 ? 'y' : 'ies'} updated` : 'Saved') : 'Bucket created');
+  }
+  function deleteBucket() {
+    const e = bEdit; if (!e || e.id === 'misc') return;
+    let moved = 0;
+    for (const x of entries) if (x.bucket === e.id) { x.bucket = 'misc'; x.sub = null; enqueue({ op: 'upsert', id: x.id, entry: x }); moved++; }
+    for (const k in learn) if (learn[k].bucket === e.id) delete learn[k];
+    const i = BUCKETS.findIndex(b => b.id === e.id); if (i >= 0) BUCKETS.splice(i, 1);
+    if (settings.budgets) delete settings.budgets[e.id];
+    saveBuckets(); bEdit = null; openSettings(); render(); sync(false);
+    toast(moved ? `Deleted · ${moved} entr${moved === 1 ? 'y' : 'ies'} moved to Misc` : 'Bucket deleted');
+  }
+
+  /* ================= first-run setup ================= */
+  let setup = null;
+  function openSetup() {
+    if (!setup) setup = { step: 0, name: '', family: [], sources: ['Salary'], plan: 'starter' };
+    layer = { kind: 'setup' };
+    const s = setup; const dots = [0, 1, 2, 3].map(i => `<span style="width:${i === s.step ? 18 : 6}px;height:6px;border-radius:3px;background:${i === s.step ? 'var(--plat)' : '#3A3D42'}"></span>`).join('');
+    let body = '';
+    if (s.step === 0) body = `
+      <div style="text-align:center;padding:24px 0 8px"><div style="width:84px;height:84px;border-radius:42px;background:var(--plat);color:#0B0C0E;display:inline-flex;align-items:center;justify-content:center">${ICON.mic}</div></div>
+      <h1 style="text-align:center;font-size:28px">Sterling</h1>
+      <p class="muted" style="text-align:center;margin:0;line-height:1.5">Say what you spent. Sterling sorts it into buckets, keeps track of who owes you, and shows you where it all goes.</p>
+      <div class="cap" style="margin-top:12px">What should we call you?</div>
+      <input class="setin" id="su_name" value="${esc(s.name)}" placeholder="Your first name" autocapitalize="words">`;
+    if (s.step === 1) body = `
+      <h1>Who do you send money to?</h1>
+      <p class="muted" style="margin:0;line-height:1.5">Family or anyone you give a regular allowance. Each person gets their own sub-bucket, so “sent Mom 5,000” lands in the right place.</p>
+      <div class="chips">${s.family.map((n, i) => `<span class="chip row" style="border:1px solid var(--line);gap:4px;padding-right:2px">${esc(n)}<button data-act="su_rmfam" data-i="${i}" aria-label="Remove ${esc(n)}" style="background:none;border:0;color:var(--muted);min-width:36px;min-height:36px">${ICON.x}</button></span>`).join('') || '<span class="small muted">No one yet. That’s fine too.</span>'}</div>
+      <div class="row"><input class="setin" id="su_fam" placeholder="e.g. Mom, Dad, Riya" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="su_addfam">Add</button></div>`;
+    if (s.step === 2) body = `
+      <h1>Where does your money come from?</h1>
+      <p class="muted" style="margin:0;line-height:1.5">Your salary, clients or side income. Say “got paid by Acme 40,000” and Sterling knows it’s income.</p>
+      <div class="chips">${s.sources.map((n, i) => `<span class="chip row" style="border:1px solid #23402F;color:#BFEBD3;gap:4px;padding-right:2px">${esc(n)}<button data-act="su_rmsrc" data-i="${i}" aria-label="Remove ${esc(n)}" style="background:none;border:0;color:var(--muted);min-width:36px;min-height:36px">${ICON.x}</button></span>`).join('') || '<span class="small muted">None yet.</span>'}</div>
+      <div class="row"><input class="setin" id="su_src" placeholder="e.g. Salary, a client’s name" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="su_addsrc">Add</button></div>`;
+    if (s.step === 3) {
+      const starter = window.XT.STARTER_BUCKETS(s.family);
+      const card = (k, title, sub, extra) => `<button data-act="su_plan" data-p="${k}" class="card" style="text-align:left;width:100%;border:${s.plan === k ? '1.5px solid var(--plat)' : '1px solid var(--line)'}"><div class="between"><span style="font-weight:600;font-size:15px;color:var(--bright)">${title}</span>${s.plan === k ? `<span style="color:var(--plat)">${ICON.check}</span>` : ''}</div><div class="small muted" style="margin-top:6px;line-height:1.5">${sub}</div>${extra || ''}</button>`;
+      body = `
+      <h1>Pick your buckets</h1>
+      <p class="muted" style="margin:0;line-height:1.5">You can rename, add or delete buckets any time in Settings.</p>
+      ${card('starter', 'Starter set', 'Ready-made buckets with sub-buckets, so the voice sorting works well from day one.', `<div class="chips" style="margin-top:10px">${starter.map(b => `<span class="chip row" style="border:1px solid ${alpha(b.color, .4)};gap:6px;min-height:30px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>`).join('')}</div>`)}
+      ${card('blank', 'Start blank', 'Just a Misc bucket. Build your own in Settings. Sterling learns your words as you fix entries.')}`;
+    }
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+      <div class="between"><span style="width:44px">${s.step ? `<button class="iconbtn" data-act="su_back" aria-label="Back">${ICON.back}</button>` : ''}</span><div class="row" style="gap:6px">${dots}</div><span style="width:44px"></span></div>
+      ${body}
+      <div style="flex:1"></div>
+      <button class="btn" data-act="su_next">${s.step === 3 ? 'Start using Sterling' : s.step === 0 ? 'Get started' : 'Next'}</button>
+      ${s.step === 1 || s.step === 2 ? '<button class="btn ghost" data-act="su_next" data-skip="1">Skip</button>' : ''}
+    </div>`;
+  }
+  function readSetup() {
+    if (!setup) return;
+    const n = $('#su_name'); if (n) setup.name = n.value.trim();
+    const f = $('#su_fam'); if (f && f.value.trim()) { addNames(setup.family, f.value); f.value = ''; }
+    const r = $('#su_src'); if (r && r.value.trim()) { addNames(setup.sources, r.value); r.value = ''; }
+  }
+  function addNames(list, text) {
+    for (let n of text.split(/,| and /i)) { n = n.trim(); if (!n) continue; n = n.charAt(0).toUpperCase() + n.slice(1); if (!list.some(x => x.toLowerCase() === n.toLowerCase())) list.push(n); }
+  }
+  function finishSetup() {
+    const s = setup;
+    settings.name = s.name;
+    settings.incomeSources = s.sources.slice();
+    const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
+    window.XT.setBuckets(list);
+    settings.setupDone = true; saveBuckets();
+    setup = null; closeLayer(); render();
+    toast('You’re set. Tap the mic to log your first one.');
+  }
+
   /* ================= sync ================= */
   function enqueue(op) {
     queue = queue.filter(o => o.id !== op.id);
@@ -740,7 +880,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85 };
+    return { buckets: BUCKETS, learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85 };
   }
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
@@ -908,6 +1048,19 @@
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
         shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
       }
+      case 'editbucket': bEdit = null; openBucketEditor(el.dataset.b); break;
+      case 'bcolor': readBucketForm(); bEdit.color = el.dataset.c; openBucketEditor(bEdit.id); break;
+      case 'addsub': { readBucketForm(); const v = ($('#newSub').value || '').trim(); if (v && !bEdit.subs.some(x => x.name.toLowerCase() === v.toLowerCase())) bEdit.subs.push({ old: null, name: v.charAt(0).toUpperCase() + v.slice(1) }); openBucketEditor(bEdit.id); const ns = $('#newSub'); if (ns) ns.focus(); break; }
+      case 'rmsub': readBucketForm(); bEdit.subs.splice(Number(el.dataset.i), 1); openBucketEditor(bEdit.id); break;
+      case 'bsave': saveBucketEdit(); break;
+      case 'bdelete': if (!deleteArmed) { deleteArmed = true; el.textContent = 'Tap again to delete'; break; } deleteBucket(); break;
+      case 'su_next': readSetup(); if (setup.step === 3) finishSetup(); else { setup.step++; openSetup(); } break;
+      case 'su_back': readSetup(); setup.step = Math.max(0, setup.step - 1); openSetup(); break;
+      case 'su_addfam': readSetup(); openSetup(); { const f = $('#su_fam'); if (f) f.focus(); } break;
+      case 'su_addsrc': readSetup(); openSetup(); { const f = $('#su_src'); if (f) f.focus(); } break;
+      case 'su_rmfam': setup.family.splice(Number(el.dataset.i), 1); openSetup(); break;
+      case 'su_rmsrc': setup.sources.splice(Number(el.dataset.i), 1); openSetup(); break;
+      case 'su_plan': setup.plan = el.dataset.p; openSetup(); break;
       case 'resetlearn': learn = {}; persist(); openSettings(); toast('Parser memory cleared'); break;
     }
   });
@@ -921,6 +1074,8 @@
       if (isFinite(n) && n > 0) settings.budgets[t.dataset.budget] = n; else delete settings.budgets[t.dataset.budget];
       persist();
     }
+    if (t.id === 's_name') { settings.name = t.value.trim(); persist(); }
+    if (t.id === 'b_name') { const p = $('#bPrevName'); if (p) p.textContent = t.value.trim() || 'Name'; }
     if (t.id === 'usdRate') { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.usdRate = n; persist(); } }
   });
   document.addEventListener('change', async ev => {
@@ -943,6 +1098,7 @@
     if (t.id === 'f_sub' && draft) draft.sub = t.value;
   });
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && ['su_fam', 'su_src', 'newSub', 'su_name'].includes(ev.target.id)) { ev.preventDefault(); const map = { su_fam: 'su_addfam', su_src: 'su_addsrc', newSub: 'addsub', su_name: 'su_next' }; const b = document.querySelector(`[data-act="${map[ev.target.id]}"]`); if (b) b.click(); return; }
     if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); if (listening) finishListening(); else showQuickPreview(); }
   });
   window.addEventListener('online', () => sync(false));
@@ -959,7 +1115,8 @@
   /* ================= boot ================= */
   render();
   const params = new URLSearchParams(location.search);
-  if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
+  if (!settings.setupDone) openSetup();
+  else if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
   else if (params.get('add') || settings.quickLaunch) { openCapture('', { auto: true }); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   refreshRate(); sync(false);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

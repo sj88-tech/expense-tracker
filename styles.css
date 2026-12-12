@@ -49,6 +49,7 @@ nav.tabs .mic span{width:56px;height:56px;border-radius:28px;background:var(--pl
 
 /* overlays */
 .overlay{position:fixed;inset:0;background:var(--bg);z-index:20;overflow-y:auto;padding:calc(16px + var(--safe-t)) 18px calc(24px + var(--safe-b));display:flex;flex-direction:column;gap:14px}
+.overlay>*{flex-shrink:0}
 .sheet-back{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:30;display:flex;flex-direction:column;justify-content:flex-end}
 .sheet{background:#121316;border-top:1px solid var(--line);border-radius:24px 24px 0 0;padding:10px 16px calc(20px + var(--safe-b));max-height:88vh;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .grab{width:40px;height:4px;border-radius:2px;background:#3A3D42;align-self:center}
