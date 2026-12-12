@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.4.1';
+  const VERSION = '1.5.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -228,6 +228,7 @@
         <span style="width:48px;height:48px;border-radius:24px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICON.mic}</span>
         <span style="flex:1"><span style="display:block;font-weight:600;font-size:15px;color:var(--bright)">Log something</span><span class="small muted">Say “Swiggy 450” or “Lent Rahul 2,000”</span></span>
       </button>
+      ${backupCard()}
       <div class="between"><h2>Budgets</h2><button class="link" data-act="settings">${budgetCards ? 'Edit' : 'Set up'}</button></div>
       ${budgetCards ? `<div class="col" style="gap:10px">${budgetCards}</div>` : `<div class="card empty" style="padding:18px">Set a monthly limit for any bucket and you'll get warnings at 90% and when you go over.</div>`}
       <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
@@ -720,7 +721,8 @@
       <div class="card col" style="gap:10px">
         <input class="setin" id="sheetUrl" placeholder="Paste your web app link (script.google.com/…)" value="${esc(settings.sheetUrl)}" autocapitalize="off" autocorrect="off">
         <div class="row"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button><button class="btn ghost" data-act="resync">Send everything again</button></div>
-        <div class="small muted">${settings.sheetUrl ? (queue.length ? `${queue.length} change${queue.length > 1 ? 's' : ''} waiting` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected. The setup guide explains how to get this link.'}</div>
+        <div class="small muted">${settings.sheetUrl ? (queue.length ? `${queue.length} change${queue.length > 1 ? 's' : ''} waiting` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected.'}</div>
+        ${settings.sheetUrl ? '' : '<button class="link" data-act="sheetguide" style="text-align:left">Don’t have a sheet yet? Make my Sheet →</button>'}
       </div>
 
       <div class="cap">Dollar rate</div>
@@ -728,6 +730,7 @@
       <div class="small muted" style="margin-top:-8px">${settings.rateDate ? 'Updated automatically on ' + esc(settings.rateDate) + '. ' : ''}Used when you log dollar income.</div>
 
       <div class="cap">Backup</div>
+      <div class="small muted" style="margin-top:-8px">${settings.lastBackup ? 'Last backup file: ' + esc(new Date(settings.lastBackup).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : 'No backup file saved yet.'}${settings.sheetUrl ? ' Your Google Sheet also keeps a live copy.' : ''}</div>
       <div class="row"><button class="btn ghost" data-act="backup">Save backup file</button><button class="btn ghost" data-act="csv">Export CSV</button></div>
       <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Restore from backup<input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
 
@@ -809,9 +812,9 @@
   /* ================= first-run setup ================= */
   let setup = null;
   function openSetup() {
-    if (!setup) setup = { step: 0, name: '', family: [], sources: ['Salary'], plan: 'starter' };
+    if (!setup) setup = { step: 0, name: '', family: [], sources: ['Salary'], plan: 'starter', safety: 'sheet' };
     layer = { kind: 'setup' };
-    const s = setup; const dots = [0, 1, 2, 3].map(i => `<span style="width:${i === s.step ? 18 : 6}px;height:6px;border-radius:3px;background:${i === s.step ? 'var(--plat)' : '#3A3D42'}"></span>`).join('');
+    const s = setup; const dots = [0, 1, 2, 3, 4].map(i => `<span style="width:${i === s.step ? 18 : 6}px;height:6px;border-radius:3px;background:${i === s.step ? 'var(--plat)' : '#3A3D42'}"></span>`).join('');
     let body = '';
     if (s.step === 0) body = `
       <div style="text-align:center;padding:24px 0 8px"><div style="width:84px;height:84px;border-radius:42px;background:var(--plat);color:#0B0C0E;display:inline-flex;align-items:center;justify-content:center">${ICON.mic}</div></div>
@@ -838,11 +841,20 @@
       ${card('starter', 'Starter set', 'Ready-made buckets with sub-buckets, so the voice sorting works well from day one.', `<div class="chips" style="margin-top:10px">${starter.map(b => `<span class="chip row" style="border:1px solid ${alpha(b.color, .4)};gap:6px;min-height:30px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>`).join('')}</div>`)}
       ${card('blank', 'Start blank', 'Just a Misc bucket. Build your own in Settings. Sterling learns your words as you fix entries.')}`;
     }
+    if (s.step === 4) {
+      const card = (k, title, sub, tag) => `<button data-act="su_safety" data-p="${k}" class="card" style="text-align:left;width:100%;border:${s.safety === k ? '1.5px solid var(--plat)' : '1px solid var(--line)'}"><div class="between"><span style="font-weight:600;font-size:15px;color:var(--bright)">${title}${tag ? ` <span class="pill" style="font-size:11px;padding:2px 8px;margin-left:6px;color:var(--good);border-color:#23402F">${tag}</span>` : ''}</span>${s.safety === k ? `<span style="color:var(--plat)">${ICON.check}</span>` : ''}</div><div class="small muted" style="margin-top:6px;line-height:1.5">${sub}</div></button>`;
+      body = `
+      <h1>Keep your data safe</h1>
+      <p class="muted" style="margin:0;line-height:1.5">Sterling keeps your entries on this phone. Pick how you’d like them backed up. You can change this later in Settings.</p>
+      ${card('sheet', 'Make my Sheet', 'Your own private Google Sheet: a live backup plus a dashboard on any device. About 3 minutes, easiest on a laptop.', 'Recommended')}
+      ${card('remind', 'Just remind me to back up', 'No Google account needed. Once a month Sterling reminds you to save a backup file, ideally to iCloud Drive.')}
+      ${card('skip', 'Skip for now', 'You can set up either one later in Settings.')}`;
+    }
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
       <div class="between"><span style="width:44px">${s.step ? `<button class="iconbtn" data-act="su_back" aria-label="Back">${ICON.back}</button>` : ''}</span><div class="row" style="gap:6px">${dots}</div><span style="width:44px"></span></div>
       ${body}
       <div style="flex:1"></div>
-      <button class="btn" data-act="su_next">${s.step === 3 ? 'Start using Sterling' : s.step === 0 ? 'Get started' : 'Next'}</button>
+      <button class="btn" data-act="su_next">${s.step === 4 ? (s.safety === 'sheet' ? 'Continue to Sheet setup' : 'Start using Sterling') : s.step === 0 ? 'Get started' : 'Next'}</button>
       ${s.step === 1 || s.step === 2 ? '<button class="btn ghost" data-act="su_next" data-skip="1">Skip</button>' : ''}
     </div>`;
   }
@@ -861,9 +873,58 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.setupDone = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; saveBuckets();
     setup = null; closeLayer(); render();
+    if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
+  }
+
+  /* ================= sheet guide + backup reminders ================= */
+  const TEMPLATE_COPY_URL = 'TEMPLATE_PLACEHOLDER';
+  function openSheetGuide(from) {
+    layer = { kind: 'sheetguide', from: from || 'settings' };
+    const step = (n, title, body) => `<div class="card row" style="align-items:flex-start;gap:14px"><span style="width:30px;height:30px;border-radius:15px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0">${n}</span><div style="flex:1"><div style="font-weight:600;color:var(--bright)">${title}</div><div class="small muted" style="margin-top:4px;line-height:1.55">${body}</div></div></div>`;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="${layer.from === 'setup' ? 'guide_done' : 'settings'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Make your Sheet</h1><span style="width:44px"></span></div>
+      <p class="muted" style="margin:0;line-height:1.5">Your own private Google Sheet keeps a live backup of everything and gives you a dashboard on any device. It takes about 3 minutes and is <b>easiest on a laptop</b>.</p>
+      <div class="row"><a class="btn" href="${TEMPLATE_COPY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;flex:2">Make my copy</a><button class="btn ghost" data-act="copytpl" style="flex:1">Copy link</button></div>
+      ${step(1, 'Make a copy', 'Google opens and asks to <b>Make a copy</b>. Tap it. Your own empty Sterling sheet opens. Nobody else can see it.')}
+      ${step(2, 'Sterling → Connect to the app', 'In the new sheet, open the <b>Sterling</b> menu at the top (it can take a few seconds to appear) and choose <b>Connect to the app</b>.')}
+      ${step(3, 'Allow access', 'Google asks for permission. Pick your account → <b>Advanced</b> → <b>Go to … (unsafe)</b> → <b>Allow</b>. The warning is normal: the script is your own copy.')}
+      ${step(4, 'Deploy and copy the link', 'A box shows the last steps: <b>Extensions → Apps Script → Deploy → New deployment → Web app → Anyone → Deploy</b>. Copy the <b>Web app URL</b>.')}
+      ${step(5, 'Paste it here', '<input class="setin" id="guideUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off" style="margin-top:8px">')}
+      <button class="btn" data-act="guide_connect">Connect</button>
+      <button class="btn ghost" data-act="${layer.from === 'setup' ? 'guide_done' : 'settings'}">${layer.from === 'setup' ? 'I’ll do this later' : 'Back to Settings'}</button>
+    </div>`;
+  }
+  async function connectSheet(url) {
+    url = (url || '').trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { toast('That doesn’t look like the Web app link. It starts with script.google.com'); return false; }
+    toast('Testing…');
+    const ok = await testUrl(url);
+    if (!ok) { toast('Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
+    settings.sheetUrl = url; settings.ctxAt = 0;
+    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e });
+    persist(); await sync(false); toast('Connected to your sheet ✓');
+    return true;
+  }
+  const DAY = 864e5;
+  function backupDue() {
+    if (settings.sheetUrl || !entries.length) return null;
+    const now = Date.now();
+    if (settings.backupSnooze && now < settings.backupSnooze) return null;
+    if (settings.lastBackup) { const d = Math.floor((now - settings.lastBackup) / DAY); return d >= 30 ? d : null; }
+    const first = Math.min(...entries.map(e => e.createdAt || now));
+    return now - first >= 7 * DAY ? -1 : null;
+  }
+  function backupCard() {
+    const d = backupDue(); if (d === null) return '';
+    return `<div class="card" style="border-color:#4A3E26;background:#1C1912">
+      <div style="font-weight:600;color:var(--bright)">Back up your entries</div>
+      <div class="small muted" style="margin-top:4px;line-height:1.5">${d < 0 ? 'You haven’t saved a backup yet.' : `Your last backup was ${d} days ago.`} Sterling keeps everything on this phone, so a backup protects you if the app gets deleted or you switch phones.</div>
+      <div class="row" style="margin-top:12px"><button class="btn" data-act="backup" style="min-height:44px;font-size:14px;flex:2">Save backup</button><button class="btn ghost" data-act="snooze" style="flex:1">Later</button></div>
+      <button class="link" data-act="sheetguide" style="margin-top:4px">Or set up a Google Sheet for automatic backups</button>
+    </div>`;
   }
 
   /* ================= sync ================= */
@@ -943,9 +1004,10 @@
     const blob = new Blob([text], { type });
     try {
       const file = new File([blob], name, { type });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
+    } catch (e) { if (e && e.name === 'AbortError') return false; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    return true;
   }
   const csvCell = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
@@ -1042,7 +1104,13 @@
         openSettings(); break;
       }
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
-      case 'backup': shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json'); break;
+      case 'backup': if (await shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backup saved'); } break;
+      case 'snooze': settings.backupSnooze = Date.now() + 7 * DAY; persist(); render(); break;
+      case 'sheetguide': openSheetGuide('settings'); break;
+      case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
+      case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
+      case 'copytpl': try { await navigator.clipboard.writeText(TEMPLATE_COPY_URL); toast('Link copied. Open it on your laptop.'); } catch (_) { toast(TEMPLATE_COPY_URL); } break;
+      case 'su_safety': setup.safety = el.dataset.p; openSetup(); break;
       case 'csv': {
         const head = window.XT.SHEET_HEAD;
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
@@ -1054,7 +1122,7 @@
       case 'rmsub': readBucketForm(); bEdit.subs.splice(Number(el.dataset.i), 1); openBucketEditor(bEdit.id); break;
       case 'bsave': saveBucketEdit(); break;
       case 'bdelete': if (!deleteArmed) { deleteArmed = true; el.textContent = 'Tap again to delete'; break; } deleteBucket(); break;
-      case 'su_next': readSetup(); if (setup.step === 3) finishSetup(); else { setup.step++; openSetup(); } break;
+      case 'su_next': readSetup(); if (setup.step === 4) finishSetup(); else { setup.step++; openSetup(); } break;
       case 'su_back': readSetup(); setup.step = Math.max(0, setup.step - 1); openSetup(); break;
       case 'su_addfam': readSetup(); openSetup(); { const f = $('#su_fam'); if (f) f.focus(); } break;
       case 'su_addsrc': readSetup(); openSetup(); { const f = $('#su_src'); if (f) f.focus(); } break;

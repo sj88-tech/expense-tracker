@@ -488,6 +488,28 @@ function setup() {
   ss.setActiveSheet(d);
 }
 
+// Adds a "Sterling" menu to the sheet, so a fresh copy can be connected in two taps.
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Sterling').addItem('Connect to the app', 'connectSterling').addToUi();
+}
+function connectSterling() {
+  setup();
+  var html = HtmlService.createHtmlOutput(
+    '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#202124">' +
+    '<p style="font-size:16px;margin:0 0 8px"><b>✓ Your Sterling sheet is ready.</b></p>' +
+    '<p style="margin:0 0 8px">One last step to get the link for the app:</p>' +
+    '<ol style="padding-left:18px;margin:0">' +
+    '<li>Open <b>Extensions → Apps Script</b>.</li>' +
+    '<li>Click the blue <b>Deploy</b> button → <b>New deployment</b>.</li>' +
+    '<li>Click the ⚙ next to “Select type” → <b>Web app</b>.</li>' +
+    '<li>Set <b>Who has access</b> to <b>Anyone</b>, then click <b>Deploy</b>.</li>' +
+    '<li>If asked, click <b>Authorize access</b> and allow it.</li>' +
+    '<li>Copy the <b>Web app URL</b> and paste it into Sterling.</li>' +
+    '</ol><p style="color:#5f6368;margin:10px 0 0">Keep that link private. It lets the app write to this sheet.</p></div>'
+  ).setWidth(420).setHeight(330);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Connect Sterling');
+}
+
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function logSheet() { var ss = SpreadsheetApp.getActive(); var l = ss.getSheetByName('Log'); if (!l) { setup(); l = ss.getSheetByName('Log'); } return l; }
 
