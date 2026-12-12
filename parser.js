@@ -102,7 +102,10 @@
 
   function parseAmount(t) {
     const usd = /\$|\bdollars?\b|\busd\b|\bbucks\b/.test(t);
-    const clean = t.replace(/(\d),(?=\d)/g, '$1');
+    let clean = t.replace(/(\d),(?=\d)/g, '$1');
+    // dictation sometimes splits a number: "four ₹50" / "four rupees 50" for 450, "two ₹99" for 299
+    const DIG = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+    clean = clean.replace(/\b(one|two|three|four|five|six|seven|eight|nine)\s*(₹|rs\.?|rupees?)\s*(\d{2})\b/g, (m, w, cur, n) => '₹' + DIG[w] + n);
     const re = /(₹|\brs\.?|\binr|\$)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|crores?|hundred)?\b/g;
     let m, best = null, marked = null;
     while ((m = re.exec(clean))) {
