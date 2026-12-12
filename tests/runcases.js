@@ -30,3 +30,11 @@ XT.learnFrom('Uber to airport 700', 'business', 'Misc', L);
 check('uber not learned', !L.uber && T('Uber 230').bucket === 'personal');
 check('learned word airport only', !!L.airport);
 console.log(fail ? `${fail} failures` : 'all learning checks passed');
+
+// ---- her reinstall-starter buckets (Gifts has a "Family" sub, no medical buckets) ----
+XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Dad', 'Krishna']));
+const S2 = [['paid for cab 450 rupees for a family trip to Ladakh', 'famtravel', 'Cab'], ['gift for mom 2000', 'gifts', 'Family'], ['birthday gift for a friend 1500', 'gifts', 'Friends'],
+  ['gift for Maau 900', 'gifts', 'Others'], ['Mom medicines 1200', 'family', 'Others'], ['dinner on family trip 2600', 'famtravel', 'Food'], ['sent Krishna 2000', 'family', 'Krishna Allowance'], ['Swiggy 450', 'personal', 'Food']];
+for (const [t, b, s] of S2) { const d = XT.parseText(t, ctx); if (d.bucket !== b || d.sub !== s) { fail++; console.log('FAIL starter:', t, '| got', d.bucket, d.sub); } }
+XT.setBuckets(XT.DEFAULT_BUCKETS);
+console.log(fail ? `${fail} total failures` : 'starter-bucket checks passed');

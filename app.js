@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -708,7 +708,7 @@
 
       <div class="cap">Buckets</div>
       <div class="list">${BUCKETS.map(x => `<button class="item" data-act="editbucket" data-b="${esc(x.id)}"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div><span class="muted">${ICON.chev}</span></button>`).join('')}</div>
-      <button class="btn ghost" data-act="editbucket" data-b="new">+ Add a bucket</button>
+      <div class="row"><button class="btn ghost" data-act="editbucket" data-b="new" style="flex:1">+ Add a bucket</button><button class="btn ghost" data-act="addbackdefaults" style="flex:1">Add back defaults</button></div>
 
       <div class="cap">Monthly budgets</div>
       <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
@@ -1144,6 +1144,18 @@
         const head = window.XT.SHEET_HEAD;
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
         shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
+      }
+      case 'addbackdefaults': {
+        // brings back Sterling's original buckets and sub-buckets you're missing; keeps your names, colours and extras
+        let added = 0;
+        window.XT.DEFAULT_BUCKETS.forEach((d, i) => {
+          const have = bucketById(d.id);
+          if (!have) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(d))); added++; return; }
+          for (const s of d.subs) if (!have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
+        });
+        saveBuckets(); openSettings(); render();
+        toast(added ? `Added back ${added} bucket${added === 1 ? '' : 's'} / sub-bucket${added === 1 ? '' : 's'}` : 'You already have all the defaults');
+        break;
       }
       case 'editbucket': bEdit = null; openBucketEditor(el.dataset.b); break;
       case 'bcolor': readBucketForm(); bEdit.color = el.dataset.c; openBucketEditor(bEdit.id); break;

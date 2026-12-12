@@ -230,12 +230,29 @@
       for (const sub of b.subs) {
         if (DEFAULT_SUBS.has(b.id + '|' + sub)) continue;
         const w = sub.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+        if (!labelIsDistinctive(w)) continue; // "Family", "Food", "Others"... too common to steer sorting
         if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, sub];
       }
       const isDefault = DEFAULT_BUCKETS.some(d => d.id === b.id);
-      if (!isDefault) { const w = b.label.toLowerCase().trim(); if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, b.subs[0] && b.subs.length === 1 ? b.subs[0] : null]; }
+      if (!isDefault) { const w = b.label.toLowerCase().trim(); if (!labelIsDistinctive(w)) continue; if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, b.subs[0] && b.subs.length === 1 ? b.subs[0] : null]; }
     }
     return null;
+  }
+  function labelIsDistinctive(w) {
+    const words = w.split(/\s+/).filter(Boolean);
+    return words.some(x => x.length > 2 && !GENERIC.has(x) && !FAMILY_WORDS.test(x) && !['others', 'other', 'friends', 'friend', 'misc', 'general'].includes(x) && !Object.keys(R).some(k => R[k].test(x)));
+  }
+  // Inside the chosen bucket, a sub-bucket you named that's said outright wins (e.g. Gifts → "Family" for "gift for mom").
+  function refineSub(bid, sub, t) {
+    const b = bucketById(bid); if (!b) return sub;
+    const fam = FAMILY_WORDS.test(t);
+    for (const x of b.subs) {
+      const w = x.toLowerCase();
+      if (new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return x;
+      if (bid === 'gifts' && w === 'family' && fam) return x;
+      if (bid === 'gifts' && (w === 'friends' || w === 'friend') && /\bfriends?\b/.test(t)) return x;
+    }
+    return sub;
   }
   // Make sure a guess points at a bucket/sub-bucket that still exists in the user's list.
   function settle(pair) {
@@ -248,15 +265,16 @@
     if (sub && !b.subs.includes(sub) && b.aliases && b.aliases[sub] && b.subs.includes(b.aliases[sub])) sub = b.aliases[sub];
     if (sub && !b.subs.includes(sub)) {
       const first = sub.split(' ')[0].toLowerCase();
-      const near = b.subs.find(x => x.toLowerCase().split(' ')[0] === first) || b.subs.find(x => x.toLowerCase() === 'misc') || null;
+      const near = b.subs.find(x => x.toLowerCase().split(' ')[0] === first) || b.subs.find(x => x.toLowerCase() === 'misc') || b.subs.find(x => x.toLowerCase() === 'others') || null;
       sub = near;
     }
     return [bid, sub, true];
   }
   function classifyExpense(t) {
     const c = customMatch(t);
-    if (c) return settle(c);
-    return settle(rawClassify(t));
+    const r = c ? settle(c) : settle(rawClassify(t));
+    if (r[2] && r[0] !== 'misc') r[1] = refineSub(r[0], r[1], t);
+    return r;
   }
   function rawClassify(t) {
     const has = k => R[k].test(t);
