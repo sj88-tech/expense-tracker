@@ -1,0 +1,28 @@
+import subprocess,time,json
+from playwright.sync_api import sync_playwright
+exec(open('mic2.py').read().split("try:")[0])
+try:
+  with sync_playwright() as p:
+    b=p.chromium.launch();c=b.new_context(viewport={'width':390,'height':844},has_touch=True,device_scale_factor=2)
+    c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://localhost') else r.abort())
+    c.add_init_script(MOCK);pg=c.new_page();errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto('http://localhost:8765/');pg.wait_for_timeout(300)
+    pg.click('text=Log something'); pg.wait_for_timeout(50)
+    pg.evaluate("__sr.say('I took a cab from Leh airport to the hotel for our family trip in Ladakh 800')"); pg.click('#doneBtn'); pg.wait_for_timeout(150)
+    print('preview:', pg.inner_text('#quickPreview').replace('\n',' / '))
+    pg.screenshot(path='t1_preview.png')
+    pg.click('[data-act=quickedit] >> nth=1'); pg.wait_for_timeout(150)
+    print('review title:', pg.input_value('#f_title'), '| note:', pg.input_value('#f_note'))
+    pg.screenshot(path='t2_review.png',full_page=True)
+    pg.click('[data-act=save]'); pg.wait_for_timeout(150)
+    pg.click('#micBtn'); pg.wait_for_timeout(50); pg.evaluate("__sr.say('500 mummy ko diye')"); pg.click('#doneBtn'); pg.wait_for_timeout(150)
+    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(150); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(150)
+    es=pg.evaluate("__ledger.entries")
+    for e in es: print('stored:', e.get('title'), '|', e.get('note'), '| raw' in e and e.get('raw'))
+    pg.screenshot(path='t3_home.png')
+    pg.click('.item >> nth=0'); pg.wait_for_timeout(150)
+    print('edit has You said:', 'You said' in pg.inner_text('.overlay'), '| title', pg.input_value('#f_title'))
+    pg.fill('#f_title','Cab from airport'); pg.click('[data-act=save]'); pg.wait_for_timeout(150)
+    print('row:', pg.evaluate("XT.toRow(__ledger.entries.find(e=>e.title==='Cab from airport')).slice(9,12)"))
+    print('errors',errs)
+finally: srv.kill()

@@ -175,7 +175,7 @@
     if (/\budhaar\b/.test(t)) return 'lent';
     if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|repaid|sent)\s+(me\s+)?back\b/.test(t) || /\breturned (me|my)\b/.test(t) || /\brepaid me\b/.test(t) || /\bpaid me back\b/.test(t))
       return 'repaid_to_me';
-    if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook .* from\b/.test(t) && !/\btook .* from (atm|bank|account)\b/.test(t))
+    if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook (?:₹|rs\.?\s*)?(?:\d[\d,]*k?|money|cash|some money|a few)\b.* from\b/.test(t) && !/\bfrom (?:the )?(atm|bank|account)\b/.test(t))
       return 'borrowed';
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
     if (/\bsip\b|\bmutual funds?\b|\bstocks?\b|\bshares\b|\binvest(ed|ment|ing)?\b|\b(gold (coin|coins|bar|biscuit))\b|\bphysical gold\b|\bdigital gold\b|\bbought gold\b/.test(t)) return 'investment';
@@ -435,6 +435,7 @@
       if (!ok) d.confident = false;
     }
     if (d.amount === null) d.confident = false;
+    const ds = describe(d.raw, d); d.title = ds.title; d.note = ds.note;
     return d;
   }
 
@@ -446,6 +447,76 @@
   }
 
 
+  /* ---------- clean title + note ---------- */
+  const TR = { sip: 'SIP', sips: 'SIPs', emi: 'EMI', upi: 'UPI', mummy: 'Mom', mumma: 'Mom', mummyji: 'Mom', mom: 'Mom', mommy: 'Mom', maa: 'Mom', ma: 'Mom', mother: 'Mom', papa: 'Dad', dad: 'Dad', daddy: 'Dad', pappa: 'Dad', father: 'Dad', bhai: 'Krishna', bhaiya: 'Krishna', brother: 'Krishna', dawai: 'medicines', dawaai: 'medicines', dawa: 'medicines', khana: 'food', sabzi: 'vegetables', sabji: 'vegetables', doodh: 'milk', kiraya: 'rent', bijli: 'electricity', kapde: 'clothes', chai: 'chai' };
+  const AMT_RE = /(?:₹|rs\.?|inr|\$|usd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
+  const DATE_RE = /\b(?:today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)?(?: of)?(?: \w+)?|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
+  const FILLER = new Set(('um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
+  const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
+  const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
+  const cap = s => s && !/^[a-z][A-Z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s || '';
+  const DNUMW = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?)';
+  const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
+  function strip(raw) {
+    return String(raw || '').replace(/[“”"]/g, '').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+  }
+  const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
+  function words(raw) {
+    const s = strip(raw).replace(/[.!?;:]+/g, ' ').replace(/,/g, ' , ').replace(/\s+/g, ' ').trim();
+    return s ? s.split(' ').map(w => { const l = w.toLowerCase().replace(/['’]s$/, ''); return TR[w.toLowerCase()] || (TR[l] && /^[A-Z]/.test(TR[l]) ? TR[l] : w); }) : [];
+  }
+  function describe(raw, d) {
+    d = d || {};
+    const ws = words(raw);
+    const low = ws.map(w => w.toLowerCase());
+    const person = d.person || null;
+    let title = '';
+    const forI = low.indexOf('for');
+    const why = forI >= 0 && ws[forI + 1] && !FILLER.has(low[forI + 1]) ? ws.slice(forI + 1, forI + 3).filter((w, k) => !FILLER.has(low[forI + 1 + k]) && !CONNECT.has(low[forI + 1 + k]) && w !== ',').join(' ') : '';
+    if (d.type === 'lent') title = (person ? 'Lent to ' + person : 'Lent') + (why ? ' · ' + why : '');
+    else if (d.type === 'borrowed') title = person ? 'Borrowed from ' + person : 'Borrowed';
+    else if (d.type === 'repaid_to_me') title = person ? person + ' paid back' : 'Paid back to me';
+    else if (d.type === 'repaid_by_me') title = person ? 'Paid back ' + person : 'Paid back';
+    else if (d.type === 'income') title = d.sub && d.sub !== 'Other' ? d.sub + ' payment' : 'Income';
+    else if (d.bucket === 'family' && /Allowance$/.test(d.sub || '')) title = 'Given to ' + d.sub.replace(/ Allowance$/, '') + (why && !/^(Mom|Dad|Krishna)$/.test(why) ? ' · ' + why : '');
+    else {
+      const head = []; let i = 0;
+      const FAM = ['Mom', 'Dad', 'Krishna'];
+      while (i < ws.length && (FILLER.has(low[i]) || VERBS.has(low[i]) || CONNECT.has(low[i]) || ws[i] === ',' || (FAM.includes(ws[i]) && ws.slice(i + 1).some((w, k) => !FILLER.has(low[i + 1 + k]) && !CONNECT.has(low[i + 1 + k]) && !FAM.includes(w) && w !== ',')))) i++;
+      for (; i < ws.length && head.length < 4; i++) {
+        if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i])) break;
+        head.push(ws[i]);
+      }
+      const hl = head.map(h => h.toLowerCase());
+      let ctx = '';
+      const ti = low.findIndex(w => /^(trip|vacation|holiday|holidays)$/.test(w));
+      if (ti >= 0 && !hl.includes(low[ti])) {
+        const nx = low[ti + 1], pv = low[ti - 1];
+        const place = (nx === 'to' || nx === 'in') && ws[ti + 2] && !FILLER.has(low[ti + 2]) ? ws[ti + 2] : (pv && !FILLER.has(pv) && !CONNECT.has(pv) && !['family', 'fam', 'our', 'work', 'office', 'a'].includes(pv) ? ws[ti - 1] : '');
+        ctx = place ? cap(place) + ' trip' : (low.includes('family') || low.includes('fam') ? 'family trip' : 'trip');
+      } else {
+        const fam = [];
+        low.forEach((w, k) => { if ((w === 'for' || w === 'with') && ws[k + 1] && ws[k + 1] !== ',' && (['Mom', 'Dad', 'Krishna', 'parents', 'family', 'friends'].includes(ws[k + 1]) || /^[A-Z]/.test(ws[k + 1])) && !hl.includes(low[k + 1])) fam.push([w, ws[k + 1]]); });
+        ['Mom', 'Dad', 'Krishna'].forEach(n => { if (ws.includes(n) && !head.includes(n) && !fam.some(f => f[1] === n)) fam.push(['for', n]); });
+        if (fam.length) ctx = fam[0][0] + ' ' + fam.map(f => f[1]).join(' & ');
+      }
+      title = cap(head.join(' '));
+      if (title && ctx) title += ' · ' + ctx;
+      if (!title) title = d.sub || (bucketById(d.bucket) || {}).label || '';
+    }
+    let note = '';
+    const meaningful = low.filter(w => w !== ',' && !FILLER.has(w) && !VERBS.has(w) && !CONNECT.has(w));
+    const tWords = title.toLowerCase().split(/[\s·&]+/).filter(Boolean);
+    const extra = meaningful.filter(w => !tWords.includes(w));
+    if (extra.length >= 3) {
+      let n = strip(raw).replace(/\b(?:um+|uh+|basically|like|okay|ok|so|just|please)\b/gi, ' ').replace(/\b[a-z]+\b/gi, w => TR[w.toLowerCase()] && /^[A-Z]/.test(TR[w.toLowerCase()]) ? TR[w.toLowerCase()] : w);
+      n = tidy(n).replace(/^(?:i|we)\s+/i, '');
+      note = cap(n);
+      if (note && !/[.!?]$/.test(note)) note += '.';
+    }
+    return { title: title.slice(0, 48), note };
+  }
+
   /* ---------- sheet rows (shared by the app and the Google Sheet script) ---------- */
   const SPECIAL_LABELS = { income: 'Income', investments: 'Investments', loans: 'Loans' };
   function effectOf(e) {
@@ -456,11 +527,11 @@
       owed: e.type === 'lent' ? e.amount : e.type === 'repaid_to_me' ? -e.amount : e.type === 'borrowed' ? -e.amount : e.type === 'repaid_by_me' ? e.amount : 0
     };
   }
-  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
+  const SHEET_HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Title', 'Note', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at', 'Data'];
   function toRow(e) {
     const f = effectOf(e); const b = bucketById(e.bucket);
     const label = b ? b.label : SPECIAL_LABELS[e.bucket] || 'Misc';
-    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.note || '', e.raw || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString(), JSON.stringify(e)];
+    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.title || '', e.note || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString(), JSON.stringify(e)];
   }
   // A parsed draft -> one or two finished entries (two when a split creates a loan)
   function draftToEntries(d, rate, idFn) {
@@ -468,17 +539,17 @@
     const inr = Math.round(d.amount * r * 100) / 100;
     const now = Date.now();
     const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? r : null,
-      bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, note: d.note || '', raw: d.raw || '', createdAt: now, group: null, splitTotal: null };
+      bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, title: d.title || '', note: d.note || '', createdAt: now, group: null, splitTotal: null };
     const out = [e];
     if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
       const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
       e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
-      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, note: 'Split: ' + (d.raw || ''), raw: d.raw || '', createdAt: now + 1, group: group, splitTotal: null });
+      out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, title: 'Split: ' + (d.title || ''), note: '', createdAt: now + 1, group: group, splitTotal: null });
     }
     return out;
   }
 
-  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
@@ -615,6 +686,8 @@ function doPost(e) {
 function applyOps(ops) {
   if (!ops.length) return;
   var log = logSheet();
+  var h1 = log.getRange(1, 1, 1, HEAD.length).getValues()[0] || [];
+  if (String(h1[10]) !== HEAD[10] || String(h1[11]) !== HEAD[11]) log.getRange(1, 1, 1, HEAD.length).setValues([HEAD]);
   var last = log.getLastRow();
   var ids = last > 1 ? log.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
   var index = {};

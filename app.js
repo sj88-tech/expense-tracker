@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.7.0';
+  const VERSION = '1.8.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -160,7 +160,7 @@
     if (e.type === 'repaid_to_me') { sign = '+'; col = 'var(--good)'; }
     if (e.type === 'lent' || e.type === 'borrowed') col = 'var(--warn)';
     if (e.type === 'repaid_by_me') sign = '−';
-    const title = e.note || cleanTitle(e.raw) || (LOAN_TYPES.includes(e.type) ? e.person : e.sub) || b.label;
+    const title = e.title || e.note || cleanTitle(e.raw) || (LOAN_TYPES.includes(e.type) ? e.person : e.sub) || b.label;
     let sub;
     if (LOAN_TYPES.includes(e.type)) sub = `${TYPES[e.type].label}${e.person ? ' · ' + e.person : ''} · not spending`;
     else if (e.type === 'refund') sub = `Refund · ${b.label}${e.sub ? ' · ' + e.sub : ''}`;
@@ -510,7 +510,8 @@
     qp.innerHTML = `<div class="card" style="padding:16px">
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="pill" style="color:${st[1]};border-color:${st[2]}">${st[0]}</span></div>
-        <div class="row" style="gap:8px;margin-top:10px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
+        ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
+        <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
         ${splitLine}
         ${d.warnBucket ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
@@ -549,7 +550,8 @@
   };
   function openReview() {
     layer = { kind: 'review' }; deleteArmed = false;
-    const d = draft; const st = STATUS[d.type];
+    const d = draft;
+    if (d.raw && !d.titleEdited) d.title = window.XT.describe(d.raw, d).title; const st = STATUS[d.type];
     const typeChips = Object.keys(TYPES).map(k => `<button class="${d.type === k ? 'on' : ''}" data-act="dtype" data-t="${k}">${TYPES[k].label}</button>`).join('');
     const pl = people();
     let fields = '';
@@ -564,7 +566,8 @@
       fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
     }
     fields += `<div class="field"><label>Date</label><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}"></div>`;
-    fields += `<div class="field"><label>Note</label><input id="f_note" placeholder="${esc(cleanTitle(d.raw) || 'Optional')}" value="${esc(d.note || '')}"></div>`;
+    fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
+    fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
     let split = '';
     if (d.type === 'expense' && !editingId) {
       split = d.split
@@ -576,7 +579,7 @@
     const usd = d.currency === 'USD';
     $('#layer').innerHTML = `<div class="overlay">
       <div class="between"><button class="iconbtn" data-act="${editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.manual ? 'Add entry' : 'Review'}</h1><span style="width:44px"></span></div>
-      ${d.raw ? `<div class="small muted" style="text-align:center;font-style:italic">“${esc(d.raw)}”</div>` : ''}
+      ${d.raw && !editingId ? `<div class="small muted" style="text-align:center;font-style:italic">You said: “${esc(d.raw)}”</div>` : ''}
       <div style="text-align:center">
         <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${usd ? '$' : '₹'}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
         ${usd ? `<div class="small muted" style="margin-top:4px">≈ <span id="inrEq" class="num"></span> at ₹<input id="f_rate" inputmode="decimal" value="${esc(d.rate)}" style="width:62px;background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--text);text-align:center;padding:4px"> / $</div>` : ''}
@@ -599,6 +602,7 @@
     const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
     const dt = v('f_date'); if (dt) draft.date = dt;
     const n = v('f_note'); if (n !== null) draft.note = n.trim();
+    const ti = v('f_title'); if (ti !== null && ti.trim() !== (draft.title || '')) { draft.title = ti.trim(); draft.titleEdited = true; }
     const s = v('f_sub'); if (s !== null) draft.sub = s;
     if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
   }
@@ -643,7 +647,7 @@
     const old = editingId ? entries.find(e => e.id === editingId) : null;
     const e = {
       id: editingId || uid(), date: d.date || todayYmd(), type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? rate : null,
-      bucket: d.bucket, sub: d.sub || null, person: LOAN_TYPES.includes(d.type) ? d.person : null, note: d.note || '', raw: d.raw || '', createdAt: old ? old.createdAt : Date.now(), group: old ? old.group || null : null, splitTotal: null
+      bucket: d.bucket, sub: d.sub || null, person: LOAN_TYPES.includes(d.type) ? d.person : null, title: d.title || window.XT.describe('', d).title, note: d.note || '', createdAt: old ? old.createdAt : Date.now(), group: old ? old.group || null : null, splitTotal: null
     };
     if (old && old.splitTotal && old.type === 'expense' && e.type === 'expense' && Math.abs(old.amount - inr) < 0.01) e.splitTotal = old.splitTotal;
     const out = [e];
@@ -651,10 +655,10 @@
       const shareInr = round2(d.split.share * rate);
       const group = uid();
       e.amount = round2(inr - shareInr); e.splitTotal = inr; e.group = group;
-      out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: d.currency === 'USD' ? rate : null, bucket: 'loans', sub: null, person: d.split.person, note: `Split: ${e.note || cleanTitle(e.raw) || bucketInfo(e.bucket).label}`, raw: e.raw, createdAt: Date.now() + 1, group, splitTotal: null });
+      out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: d.currency === 'USD' ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null });
     }
     // learn from corrections
-    if ((e.type === 'expense' || e.type === 'refund') && parsedCat && e.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(e.raw, e.bucket, e.sub, learn); settings.ctxAt = 0;
+    if ((e.type === 'expense' || e.type === 'refund') && parsedCat && d.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(d.raw, e.bucket, e.sub, learn); settings.ctxAt = 0;
     for (const x of out) upsert(x);
     const wasQuick = d.fromQuick && !editingId;
     const summary = `${money(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${out.length > 1 ? ` · ${out[1].person} owes you ${money(out[1].amount)}` : ''}`;
@@ -674,7 +678,7 @@
   }
   function editEntry(id) {
     const e = entries.find(x => x.id === id); if (!e) return;
-    draft = { type: e.type, amount: e.currency === 'USD' && e.origAmount ? e.origAmount : e.amount, currency: e.currency || 'INR', rate: e.rate || settings.usdRate || 85, date: e.date, bucket: e.bucket, sub: e.sub, person: e.person, note: e.note, raw: e.raw, split: null };
+    draft = { type: e.type, amount: e.currency === 'USD' && e.origAmount ? e.origAmount : e.amount, currency: e.currency || 'INR', rate: e.rate || settings.usdRate || 85, date: e.date, bucket: e.bucket, sub: e.sub, person: e.person, title: e.title || e.note || cleanTitle(e.raw), note: e.title ? e.note : '', raw: '', titleEdited: true, split: null };
     parsedCat = { bucket: e.bucket, sub: e.sub, type: e.type };
     editingId = id; openReview();
   }
