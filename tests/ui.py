@@ -13,7 +13,7 @@ try:
     b=p.chromium.launch()
     ctx=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,has_touch=True)
     ctx.route('**/*', lambda r: r.abort() if not r.request.url.startswith('http://localhost') else r.continue_())
-    ctx.add_init_script("if(localStorage.getItem('xt_settings')===null)localStorage.setItem('xt_settings','{}');");
+    ctx.add_init_script("if(localStorage.getItem('xt_settings')===null)localStorage.setItem('xt_settings',JSON.stringify({setupDone:true,setupChecked:true}));");
     ctx.add_init_script("delete window.webkitSpeechRecognition; delete window.SpeechRecognition;")
     pg=ctx.new_page()
     pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and 'net::' not in m.text else None)

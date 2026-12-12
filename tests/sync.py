@@ -16,7 +16,7 @@ def handle(r):
 try:
   with sync_playwright() as p:
     b=p.chromium.launch();c=b.new_context(viewport={'width':390,'height':844});c.route('**/*',handle)
-    c.add_init_script("if(localStorage.getItem('xt_settings')===null)localStorage.setItem('xt_settings','{}');");
+    c.add_init_script("if(localStorage.getItem('xt_settings')===null)localStorage.setItem('xt_settings',JSON.stringify({setupDone:true,setupChecked:true}));");
     c.add_init_script("delete window.webkitSpeechRecognition")
     pg=c.new_page();errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.goto('http://localhost:8765/?say=Lent%20Rahul%202000');pg.wait_for_timeout(300)

@@ -1,18 +1,23 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.14.0';
+  const VERSION = '1.14.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } };
   let entries = load(K.e, []);
-  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', quickLaunch: false, usdRate: null, rateDate: null, lastSync: null, home: 'INR', homeCountry: 'in', homePack: 'in', rates: {}, trips: [], trip: null }, load(K.s, {}));
+  let settings = Object.assign({ budgets: {}, incomeSources: ['Salary'], sheetUrl: '', quickLaunch: false, usdRate: null, rateDate: null, lastSync: null, home: 'INR', homeCountry: 'in', homePack: 'in', rates: {}, trips: [], trip: null }, load(K.s, {}));
   if (!settings.rates) settings.rates = {};
   if (settings.usdRate && !settings.rates.USD && (settings.home || 'INR') === 'INR') settings.rates.USD = settings.usdRate;
   if (!settings.v11) { settings.quickLaunch = false; settings.v11 = true; }
   // installs from before editable buckets keep the original (personal) bucket set and skip first-run setup
-  if (!settings.buckets && (localStorage.getItem(K.s) !== null || entries.length)) { settings.buckets = JSON.parse(JSON.stringify(window.XT.DEFAULT_BUCKETS)); settings.setupDone = true; }
+  // Only a real old install (it has entries or a sheet) skips setup. Settings saved on a first open
+  // (time zone, rates) and the reload when the offline helper installs must not count as "old".
+  if (!settings.buckets && (entries.length || settings.sheetUrl)) { settings.buckets = JSON.parse(JSON.stringify(window.XT.DEFAULT_BUCKETS)); settings.setupDone = true; }
+  // 1.14.1: repair phones that 1.12–1.14 wrongly sent past setup. If nothing was ever logged or connected, show setup now.
+  if (settings.setupDone && !settings.setupChecked && !entries.length && !settings.sheetUrl && !settings.name) { settings.setupDone = false; delete settings.buckets; delete settings.incomeSources; settings.incomeSources = ['Salary']; }
+  settings.setupChecked = true;
   if (settings.buckets) window.XT.setBuckets(settings.buckets);
   window.XT.setRedirects(settings.redirects || {});
   let learn = load(K.l, {});
