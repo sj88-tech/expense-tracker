@@ -1,6 +1,6 @@
 {
-  "name": "Ledger",
-  "short_name": "Ledger",
+  "name": "Sterling",
+  "short_name": "Sterling",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

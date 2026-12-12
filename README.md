@@ -1,4 +1,4 @@
-# Ledger: setup
+# Sterling: setup
 
 ## 1. Put it on your iPhone
 1. Open the app link in **Safari**.
@@ -8,7 +8,7 @@
 Your entries are saved on your phone. The Google Sheet is your live copy and backup.
 
 ## 2. Connect your Google Sheet (about 3 minutes, one time only)
-1. Make a new blank Google Sheet, for example "Ledger".
+1. Make a new blank Google Sheet, for example "Sterling".
 2. In the sheet, open **Extensions → Apps Script**.
 3. Delete what's there, paste in everything from `google-sheet/Code.gs`, and press **Save**.
 4. In the function menu at the top, pick **setup** and press **Run**. Google will ask for permission: choose your account → *Advanced* → *Go to project* → **Allow**. This builds the Log, Dashboard and People tabs and the charts.
@@ -16,7 +16,7 @@ Your entries are saved on your phone. The Google Sheet is your live copy and bac
    - Execute as: **Me**
    - Who has access: **Anyone**
    - Click **Deploy**, then copy the **Web app URL**.
-6. In Ledger, go to **⚙ Settings → Google Sheet**, paste the link and tap **Save & test**.
+6. In Sterling, go to **⚙ Settings → Google Sheet**, paste the link and tap **Save & test**.
 
 Every entry now syncs on its own. If you're offline, entries wait and sync later.
 

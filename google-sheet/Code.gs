@@ -1,9 +1,9 @@
 /**
- * Ledger → Google Sheet sync.
+ * Sterling → Google Sheet sync.
  * 1. Paste this whole file into Extensions › Apps Script (replace what's there).
  * 2. Run `setup` once (pick it in the function menu, press Run, allow access).
  * 3. Deploy › New deployment › Web app · Execute as: Me · Who has access: Anyone.
- * 4. Copy the web app link into Ledger › Settings › Google Sheet.
+ * 4. Copy the web app link into Sterling › Settings › Google Sheet.
  */
 
 var HEAD = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (₹)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at'];
@@ -31,7 +31,7 @@ function setup() {
   d.setColumnWidths(1, 8, 130);
   d.setHiddenGridlines(true);
 
-  d.getRange('A1').setValue('LEDGER').setFontColor(MUTED).setFontSize(9);
+  d.getRange('A1').setValue('STERLING').setFontColor(MUTED).setFontSize(9);
   d.getRange('A2').setValue('Month (type yyyy-mm to change)').setFontColor(MUTED).setFontSize(9);
   d.getRange('B2').setFormula('=TEXT(TODAY(),"yyyy-mm")').setFontWeight('bold').setFontSize(14);
 
@@ -84,7 +84,7 @@ function setup() {
 }
 
 function doGet() {
-  return json({ ok: true, app: 'ledger' });
+  return json({ ok: true, app: 'sterling' });
 }
 
 function doPost(e) {

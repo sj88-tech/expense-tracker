@@ -1,13 +1,13 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } };
   let entries = load(K.e, []);
-  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
+  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', quickLaunch: true, usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
   let learn = load(K.l, {});
   let queue = load(K.q, []);
   function persist() {
@@ -376,39 +376,120 @@
     </div>`;
   }
 
-  /* ================= capture ================= */
+  /* ================= capture (quick log) ================= */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null; let listening = false;
-  function openCapture(prefill) {
-    layer = { kind: 'capture' };
-    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${SR ? 'Tap the mic and speak' : 'Type or dictate'}</span><span style="width:44px"></span></div>
+  let rec = null; let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false;
+  function openCapture(prefill, opts) {
+    opts = opts || {};
+    layer = { kind: 'capture' }; quickDraft = null;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><span style="font-weight:600;letter-spacing:2px;font-size:13px;color:var(--muted)">STERLING</span><span class="cap" id="capState">${opts.saved ? 'Saved' : SR ? 'Tap the mic to speak' : 'Type or dictate'}</span><button class="link" data-act="close" style="font-weight:600">Open Sterling ${ICON.chev}</button></div>
+      ${opts.saved ? `<div class="card row" style="gap:12px;border-color:#23402F;background:#122019"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div></div>` : ''}
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
-      <div class="small muted" style="line-height:1.5">${SR ? 'Say amounts, people and what it was for. You can also type, or use the mic on your keyboard.' : 'Tap the box, then the <b>mic on your keyboard</b> to dictate.'}</div>
+      <div id="quickPreview"></div>
       <div style="flex:1"></div>
+      <div class="small muted" id="capHint" style="text-align:center;line-height:1.5">${SR ? 'Take your time. Pauses are fine. Tap <b>Done</b> when you finish.' : 'Tap the box, then the <b>mic on your keyboard</b>.'}</div>
       ${SR ? `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>` : ''}
-      <button class="btn" data-act="toreview">Review</button>
+      <button class="btn" id="doneBtn" data-act="done">${SR ? 'Done' : 'Preview'}</button>
     </div>`;
-    if (SR && !prefill) startListening(); else if (!SR) setTimeout(() => { const s = $('#say'); s && s.focus(); }, 50);
+    setCapUI();
+    if (prefill) showQuickPreview();
+    if (opts.auto && SR && !prefill) { autoTry = true; startListening(); }
+    else if (!SR && !prefill && !opts.saved) setTimeout(() => { const s = $('#say'); s && s.focus(); }, 50);
   }
+  function setCapUI() {
+    const m = $('#micBtn'); const s = $('#capState'); const h = $('#capHint'); const d = $('#doneBtn');
+    if (m) { m.classList.toggle('listening', listening); m.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening'); }
+    if (s) s.textContent = listening ? 'Listening…' : (quickDraft ? 'Check and save' : 'Tap the mic to speak');
+    if (h) h.innerHTML = listening ? 'Take your time. Pauses are fine. Tap <b>Done</b> when you finish.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
+    if (d) { d.style.display = listening || !quickDraft ? '' : 'none'; d.textContent = listening ? 'Done' : 'Preview'; }
+  }
+  function killRec() { if (rec) { const r = rec; rec = null; r.onend = null; r.onresult = null; r.onerror = null; try { r.abort(); } catch (_) {} } }
   function startListening() {
-    if (!SR || listening) return;
-    try {
-      rec = new SR(); rec.lang = 'en-IN'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-      const box = $('#say'); const before = box ? box.value.trim() : '';
-      rec.onresult = ev => {
-        let txt = ''; for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
-        const b = $('#say'); if (b) b.value = (before ? before + ' ' : '') + txt;
-      };
-      rec.onerror = ev => { stopUI(); const s = $('#capState'); if (s) s.textContent = ev.error === 'not-allowed' ? 'Mic blocked — use keyboard mic' : 'Didn’t catch that — try again or type'; };
-      rec.onend = () => { stopUI(); const b = $('#say'); if (b && b.value.trim() && layer && layer.kind === 'capture') toReview(); };
-      rec.start(); listening = true;
-      const m = $('#micBtn'); if (m) { m.classList.add('listening'); m.setAttribute('aria-label', 'Stop listening'); }
-      const s = $('#capState'); if (s) s.textContent = 'Listening…';
-    } catch (e) { stopUI(); }
+    if (!SR) return;
+    killRec();
+    const box = $('#say'); if (!box) return;
+    baseText = box.value.trim(); wantListen = true; lastHeard = Date.now();
+    quickDraft = null; const qp = $('#quickPreview'); if (qp) qp.innerHTML = '';
+    spawnRec();
   }
-  function stopUI() { listening = false; const m = $('#micBtn'); if (m) { m.classList.remove('listening'); m.setAttribute('aria-label', 'Start listening'); } const s = $('#capState'); if (s && s.textContent === 'Listening…') s.textContent = 'Tap the mic and speak'; }
-  function stopListening() { if (rec) { try { rec.abort(); } catch (_) {} } rec = null; stopUI(); }
+  function spawnRec() {
+    const r = new SR();
+    r.lang = 'en-IN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = ev => {
+      if (rec !== r) return;
+      let fin = '', interim = '';
+      for (let i = 0; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
+      const heard = (fin + ' ' + interim).replace(/\s+/g, ' ').trim();
+      if (heard) { lastHeard = Date.now(); autoTry = false; }
+      const b = $('#say'); if (b) b.value = [baseText, heard].filter(Boolean).join(' ');
+    };
+    r.onerror = ev => {
+      if (rec !== r) return;
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
+        wantListen = false;
+        if (autoTry) { autoTry = false; return; } // iPhone may need a tap before the mic can start: just wait for it
+        const s = $('#capState'); if (s) s.textContent = 'Mic not available';
+        const h = $('#capHint'); if (h) h.innerHTML = 'Allow the microphone for Sterling, or tap the box and use the <b>mic on your keyboard</b>.';
+      }
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      const b = $('#say'); baseText = b ? b.value.trim() : baseText;
+      // iPhone ends recognition on its own after a pause: quietly start again unless you tapped Done
+      // or it's been silent for 25 seconds.
+      if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < 25000) {
+        try { spawnRec(); return; } catch (_) {}
+      }
+      rec = null; listening = false; wantListen = false;
+      if (b && b.value.trim()) showQuickPreview(); else setCapUI();
+    };
+    try { r.start(); rec = r; listening = true; setCapUI(); }
+    catch (e) { rec = null; listening = false; wantListen = false; setCapUI(); }
+  }
+  function finishListening() {
+    // stop() (not abort) lets the last words arrive before onend fires
+    wantListen = false;
+    if (rec) { try { rec.stop(); } catch (_) { killRec(); listening = false; showQuickPreview(); } }
+    else showQuickPreview();
+  }
+  function stopListening() { wantListen = false; killRec(); listening = false; }
+  function buildDraft(text) {
+    const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
+    parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
+    return Object.assign(d, { rate: settings.usdRate || 85, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null, fromQuick: true });
+  }
+  function showQuickPreview() {
+    const b = $('#say'); const text = b ? b.value.trim() : '';
+    const qp = $('#quickPreview'); if (!qp) return;
+    if (!text) { quickDraft = null; qp.innerHTML = ''; setCapUI(); return; }
+    const d = quickDraft = buildDraft(text);
+    const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
+    const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : (d.currency === 'USD' ? `$${Number(d.amount).toLocaleString('en-IN')} <span class="muted small">≈ ${money(d.amount * d.rate)}</span>` : money(d.amount));
+    let what;
+    if (LOAN_TYPES.includes(d.type)) what = `${TYPES[d.type].label} · ${d.person ? esc(d.person) : '<span style="color:var(--warn)">who?</span>'}`;
+    else if (d.type === 'income') what = `Income · ${esc(d.sub || 'Other')}`;
+    else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
+    const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
+    const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person);
+    qp.innerHTML = `<div class="card" style="padding:16px">
+      <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
+        <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="pill" style="color:${st[1]};border-color:${st[2]}">${st[0]}</span></div>
+        <div class="row" style="gap:8px;margin-top:10px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
+        ${splitLine}
+        ${d.warnBucket ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
+      </button>
+      <div class="row" style="margin-top:14px;gap:8px">
+        <button class="btn ghost" data-act="quickedit" style="flex:1">Edit</button>
+        <button class="btn" data-act="quicksave" style="flex:2;min-height:46px;font-size:15px">${needsEdit ? 'Fix & save' : 'Save'}</button>
+      </div></div>`;
+    setCapUI();
+  }
+  function quickSave() {
+    const d = quickDraft; if (!d) return;
+    if (d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.split && (!d.split.share || d.split.share >= d.amount))) { draft = d; editingId = null; openReview(); return; }
+    draft = d; editingId = null; saveDraft();
+  }
   function toReview() {
     const b = $('#say'); const text = b ? b.value.trim() : '';
     stopListening();
@@ -416,9 +497,7 @@
     startReview(text);
   }
   function startReview(text) {
-    const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
-    parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
-    draft = Object.assign(d, { rate: settings.usdRate || 85, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null });
+    draft = buildDraft(text);
     editingId = null; openReview();
   }
 
@@ -542,7 +621,10 @@
     // learn from corrections
     if ((e.type === 'expense' || e.type === 'refund') && parsedCat && e.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(e.raw, e.bucket, e.sub, learn);
     for (const x of out) upsert(x);
+    const wasQuick = d.fromQuick && !editingId;
+    const summary = `${money(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${out.length > 1 ? ` · ${out[1].person} owes you ${money(out[1].amount)}` : ''}`;
     persist(); closeLayer(); render(); sync(false);
+    if (wasQuick) { draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary }); return; }
     toast(editingId ? 'Updated' : out.length > 1 ? `Saved · ${out[1].person} owes you ${money(out[1].amount)}` : 'Saved');
     draft = null; editingId = null; parsedCat = null;
   }
@@ -601,6 +683,10 @@
     const learnCount = Object.keys(learn).length;
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Settings</h1><span style="width:44px"></span></div>
+      <div class="cap">Opening the app</div>
+      <div class="list"><div class="field"><label style="color:var(--text)">Open straight to the mic</label><button data-act="qlaunch" role="switch" aria-checked="${settings.quickLaunch ? 'true' : 'false'}" style="width:52px;height:32px;border-radius:16px;border:0;background:${settings.quickLaunch ? 'var(--plat)' : '#3A3D42'};position:relative;flex-shrink:0"><span style="position:absolute;top:3px;${settings.quickLaunch ? 'right:3px' : 'left:3px'};width:26px;height:26px;border-radius:13px;background:${settings.quickLaunch ? '#0B0C0E' : '#9AA0A6'}"></span></button></div></div>
+      <div class="small muted" style="margin-top:-8px">When on, tapping Sterling's icon opens the quick-log screen. “Open Sterling” takes you to the full app.</div>
+
       <div class="cap">Monthly budgets</div>
       <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
       <div class="small muted" style="margin-top:-8px">Leave blank for no limit. You'll see a warning at 90% and when you go over.</div>
@@ -626,7 +712,7 @@
 
       <div class="cap">Parser</div>
       <div class="between small"><span class="muted">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Reset</button>' : ''}</div>
-      <div class="small muted" style="text-align:center;padding:10px 0">Ledger ${VERSION} · ${entries.length} entries stored on this phone</div>
+      <div class="small muted" style="text-align:center;padding:10px 0">Sterling ${VERSION} · ${entries.length} entries stored on this phone</div>
     </div>`;
   }
 
@@ -716,8 +802,12 @@
     switch (a) {
       case 'tab': closeLayer(); ui.view = el.dataset.v; ui.actDay = null; render(); window.scrollTo(0, 0); break;
       case 'capture': closeLayer(); openCapture(); break;
-      case 'mic': listening ? stopListening() : startListening(); break;
+      case 'mic': autoTry = false; listening ? finishListening() : startListening(); break;
+      case 'done': listening ? finishListening() : showQuickPreview(); break;
+      case 'quicksave': quickSave(); break;
+      case 'quickedit': if (listening) stopListening(); if (!quickDraft) { const b = $('#say'); if (!b || !b.value.trim()) break; quickDraft = buildDraft(b.value.trim()); } draft = quickDraft; editingId = null; openReview(); break;
       case 'toreview': toReview(); break;
+      case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
       case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
       case 'again': closeLayer(); openCapture(''); break;
       case 'close': closeLayer(); render(); break;
@@ -786,18 +876,20 @@
         openSettings(); break;
       }
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
-      case 'backup': shareOrDownload(`ledger-backup-${todayYmd()}.json`, JSON.stringify({ app: 'ledger', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json'); break;
+      case 'backup': shareOrDownload(`sterling-backup-${todayYmd()}.json`, JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json'); break;
       case 'csv': {
         const head = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (INR)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at'];
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
-        shareOrDownload(`ledger-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
+        shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
       }
       case 'resetlearn': learn = {}; persist(); openSettings(); toast('Parser memory cleared'); break;
     }
   });
+  let previewTimer = null;
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (layer && layer.kind === 'review' && /^f_/.test(t.id)) updateDerived();
+    if (t.id === 'say' && !listening && quickDraft) { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, 500); }
     if (t.dataset && t.dataset.budget) {
       const n = parseFloat(t.value.replace(/[^\d.]/g, ''));
       if (isFinite(n) && n > 0) settings.budgets[t.dataset.budget] = n; else delete settings.budgets[t.dataset.budget];
@@ -820,21 +912,29 @@
           if (!settings.sheetUrl && j.settings.sheetUrl) settings.sheetUrl = j.settings.sheetUrl;
         }
         persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false);
-      } catch (_) { toast('That file isn’t a Ledger backup'); }
+      } catch (_) { toast('That file isn’t a Sterling backup'); }
     }
     if (t.id === 'f_sub' && draft) draft.sub = t.value;
   });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); toReview(); }
+    if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); if (listening) finishListening(); else showQuickPreview(); }
   });
   window.addEventListener('online', () => sync(false));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshRate(); sync(false); if (!layer) render(); } });
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); if (listening) stopListening(); return; }
+    refreshRate(); sync(false);
+    const away = hiddenAt && Date.now() - hiddenAt > 60000;
+    const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings');
+    if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture('', { auto: true }); }
+    else if (!layer) render();
+  });
 
   /* ================= boot ================= */
   render();
   const params = new URLSearchParams(location.search);
   if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
-  else if (params.get('add')) { openCapture(); history.replaceState(null, '', location.pathname); }
+  else if (params.get('add') || settings.quickLaunch) { openCapture('', { auto: true }); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   refreshRate(); sync(false);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
