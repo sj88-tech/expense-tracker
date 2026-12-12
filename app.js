@@ -1,0 +1,842 @@
+(function () {
+  'use strict';
+  const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
+  const VERSION = '1.0.0';
+
+  /* ================= storage ================= */
+  const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } };
+  let entries = load(K.e, []);
+  let settings = Object.assign({ budgets: {}, incomeSources: ['Taco', 'Qualtivate'], sheetUrl: '', usdRate: null, rateDate: null, lastSync: null }, load(K.s, {}));
+  let learn = load(K.l, {});
+  let queue = load(K.q, []);
+  function persist() {
+    try {
+      localStorage.setItem(K.e, JSON.stringify(entries));
+      localStorage.setItem(K.s, JSON.stringify(settings));
+      localStorage.setItem(K.l, JSON.stringify(learn));
+      localStorage.setItem(K.q, JSON.stringify(queue));
+    } catch (e) { toast('Phone storage is full. Export a backup from Settings.'); }
+  }
+
+  /* ================= helpers ================= */
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const round2 = n => Math.round(n * 100) / 100;
+  const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + '₹' + v.toLocaleString('en-IN'); };
+  const kfmt = n => { const a = Math.abs(n); const s = a >= 1e5 ? (a / 1e5).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + 'L' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
+  const todayYmd = () => ymd(new Date());
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const monthLabel = m => { const [y, mo] = m.split('-').map(Number); return MONTHS[mo - 1] + ' ' + y; };
+  const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return ymd(d).slice(0, 7); };
+  const dayLabel = s => {
+    const t = todayYmd(); if (s === t) return 'Today';
+    const y = new Date(); y.setDate(y.getDate() - 1); if (s === ymd(y)) return 'Yesterday';
+    const d = fromYmd(s); return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  const sinceLabel = s => { const l = dayLabel(s); return l === 'Today' || l === 'Yesterday' ? l.toLowerCase() : l; };
+  const daysBetween = (a, b) => Math.round((fromYmd(b) - fromYmd(a)) / 864e5);
+  const alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
+  const LOAN_TYPES = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
+
+  const ICON = {
+    gear: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
+    mic: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+    home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+    list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+    pie: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/></svg>',
+    people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M17 4a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-3.5-5.8"/></svg>',
+    x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    left: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    right: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>'
+  };
+  const BICON = {
+    personal: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    famtravel: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>',
+    household: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    family: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20a5.5 5.5 0 0 1 11 0M14 20a4 4 0 0 1 7.5-2"/>',
+    mommed: '<rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="M9.5 9.5l5 5"/>',
+    dadmed: '<path d="M12 8v8M8 12h8"/><rect x="3" y="3" width="18" height="18" rx="5"/>',
+    gifts: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1s6 1 6 1 6 2 6-1-4-3-6 1"/>',
+    business: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 13h18"/>',
+    misc: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
+    income: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    investments: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    loans: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>'
+  };
+  const bicon = (id, color, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" aria-hidden="true">${BICON[id] || BICON.misc}</svg>`;
+
+  // colours/labels for any entry
+  const SPECIAL = {
+    income: { label: 'Income', color: '#8FD8B4' },
+    investments: { label: 'Investments', color: '#B9C2CC' },
+    loans: { label: 'Loans', color: '#F2C46D' }
+  };
+  const bucketInfo = id => bucketById(id) || SPECIAL[id] || { label: 'Misc', color: '#7D828A' };
+
+  /* ================= maths ================= */
+  function effect(e) {
+    return {
+      spend: e.type === 'expense' ? e.amount : e.type === 'refund' ? -e.amount : 0,
+      income: e.type === 'income' ? e.amount : 0,
+      invest: e.type === 'investment' ? e.amount : 0,
+      owed: e.type === 'lent' ? e.amount : e.type === 'repaid_to_me' ? -e.amount : e.type === 'borrowed' ? -e.amount : e.type === 'repaid_by_me' ? e.amount : 0
+    };
+  }
+  function totals(filter) {
+    const t = { spend: 0, income: 0, invest: 0 };
+    for (const e of entries) if (filter(e)) { const f = effect(e); t.spend += f.spend; t.income += f.income; t.invest += f.invest; }
+    return t;
+  }
+  function spendByBucket(filter) {
+    const map = {};
+    for (const e of entries) {
+      if (!filter(e)) continue;
+      const s = effect(e).spend; if (!s) continue;
+      const b = e.bucket || 'misc';
+      map[b] = map[b] || { total: 0, subs: {} };
+      map[b].total += s;
+      const sub = e.sub || 'General';
+      map[b].subs[sub] = (map[b].subs[sub] || 0) + s;
+    }
+    return map;
+  }
+  const personKey = p => String(p || '').trim().toLowerCase();
+  function loanBook() {
+    const book = {};
+    const sorted = entries.filter(e => LOAN_TYPES.includes(e.type) && e.person).sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
+    for (const e of sorted) {
+      const k = personKey(e.person);
+      const p = book[k] = book[k] || { name: e.person, owed: 0, owe: 0, openSince: null, items: [], last: e.date };
+      p.name = e.person; p.last = e.date; p.items.push(e);
+      if (e.type === 'lent') { if (p.owed <= 0.5) p.openSince = e.date; p.owed += e.amount; }
+      if (e.type === 'repaid_to_me') { p.owed -= e.amount; if (p.owed <= 0.5) p.openSince = null; }
+      if (e.type === 'borrowed') p.owe += e.amount;
+      if (e.type === 'repaid_by_me') p.owe -= e.amount;
+    }
+    // net each person into one direction
+    for (const k in book) {
+      const p = book[k]; const net = round2(p.owed - p.owe);
+      p.net = net; // + they owe me, - I owe them
+    }
+    return book;
+  }
+  const people = () => { const s = {}; for (const e of entries) if (e.person) s[personKey(e.person)] = e.person; return Object.values(s); };
+
+  /* ================= ui state ================= */
+  const ui = { view: 'home', month: todayYmd().slice(0, 7), actMode: 'list', actDay: null, actFilter: 'all', statsPeriod: 'month', statsYear: new Date().getFullYear(), statsBucket: null };
+  let layer = null; // {kind:'capture'|'review'|'picker'|'person'|'settings'}
+  let draft = null; let editingId = null; let parsedCat = null; let deleteArmed = false;
+
+  /* ================= rendering: shell ================= */
+  function render() {
+    const app = $('#app');
+    if (ui.view === 'home') app.innerHTML = viewHome();
+    else if (ui.view === 'activity') app.innerHTML = viewActivity();
+    else if (ui.view === 'stats') app.innerHTML = viewStats();
+    else if (ui.view === 'people') app.innerHTML = viewPeople();
+    $('#tabs').innerHTML = [
+      ['home', 'Home', ICON.home], ['activity', 'Activity', ICON.list], ['mic', '', ''], ['stats', 'Stats', ICON.pie], ['people', 'People', ICON.people]
+    ].map(([id, l, ic]) => id === 'mic'
+      ? `<button class="mic" data-act="capture" aria-label="Log by voice"><span>${ICON.mic}</span></button>`
+      : `<button data-act="tab" data-v="${id}" class="${ui.view === id ? 'on' : ''}">${ic}${l}</button>`).join('');
+  }
+
+  function entryRow(e) {
+    const b = bucketInfo(e.bucket);
+    let sign = '', col = 'var(--text)';
+    if (e.type === 'expense') sign = '−';
+    if (e.type === 'income' || e.type === 'refund') { sign = '+'; col = 'var(--good)'; }
+    if (e.type === 'repaid_to_me') { sign = '+'; col = 'var(--good)'; }
+    if (e.type === 'lent' || e.type === 'borrowed') col = 'var(--warn)';
+    if (e.type === 'repaid_by_me') sign = '−';
+    const title = e.note || cleanTitle(e.raw) || (LOAN_TYPES.includes(e.type) ? e.person : e.sub) || b.label;
+    let sub;
+    if (LOAN_TYPES.includes(e.type)) sub = `${TYPES[e.type].label}${e.person ? ' · ' + e.person : ''} · not spending`;
+    else if (e.type === 'refund') sub = `Refund · ${b.label}${e.sub ? ' · ' + e.sub : ''}`;
+    else sub = `${b.label}${e.sub ? ' · ' + e.sub : ''}`;
+    if (e.currency === 'USD' && e.origAmount) sub += ` · $${Number(e.origAmount).toLocaleString('en-IN')}`;
+    if (e.splitTotal) sub += ` · your share of ${money(e.splitTotal)}`;
+    return `<button class="item" data-act="edit" data-id="${esc(e.id)}">
+      <div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket in BICON ? e.bucket : 'misc', b.color, 18)}</div>
+      <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>
+      <div class="num" style="color:${col};font-size:15px;white-space:nowrap">${sign}${money(e.amount)}</div></button>`;
+  }
+  function cleanTitle(raw) {
+    if (!raw) return '';
+    let s = raw.replace(/(₹|rs\.?|inr|\$)\s*[\d,.]+\s*(k|lakhs?|thousand)?/gi, '').replace(/\b\d[\d,.]*\s*(k|lakhs?|thousand|rupees|rs|dollars|bucks)?\b/gi, '').replace(/\s{2,}/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '');
+    if (s.length > 48) s = s.slice(0, 46) + '…';
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+  }
+  const sortDesc = arr => arr.sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+
+  /* ================= home ================= */
+  function viewHome() {
+    const m = todayYmd().slice(0, 7);
+    const t = totals(e => e.date.slice(0, 7) === m);
+    const book = loanBook();
+    const owedToMe = Object.values(book).reduce((s, p) => s + Math.max(0, p.net), 0);
+    const budgets = settings.budgets || {};
+    const totalBudget = Object.values(budgets).reduce((s, v) => s + (Number(v) || 0), 0);
+    const now = new Date(); const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const daysLeft = daysInMonth - now.getDate();
+    const pctAll = totalBudget ? Math.round(t.spend / totalBudget * 100) : 0;
+    const byB = spendByBucket(e => e.date.slice(0, 7) === m);
+    const hr = now.getHours();
+    const greet = hr < 5 ? 'Up late' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+
+    const budgetCards = BUCKETS.filter(b => Number(budgets[b.id]) > 0).map(b => {
+      const spent = byB[b.id] ? byB[b.id].total : 0; const lim = Number(budgets[b.id]);
+      const pct = spent / lim * 100;
+      const state = pct >= 100 ? 'over' : pct >= 90 ? 'near' : 'ok';
+      const border = state === 'over' ? '#4A2A2A' : state === 'near' ? '#4A3E26' : 'var(--line)';
+      const msg = state === 'over' ? `<div class="small" style="color:var(--bad);margin-top:8px">Over by ${money(spent - lim)}</div>`
+        : state === 'near' ? `<div class="small" style="color:var(--warn);margin-top:8px">${Math.round(pct)}% used · ${money(lim - spent)} left</div>` : '';
+      return { pct, html: `<div class="card" style="border-color:${border};padding:14px 16px">
+        <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>
+        <span class="num" style="color:${state === 'over' ? 'var(--bad)' : state === 'near' ? 'var(--warn)' : '#C9CDD2'}">${money(spent)} / ${money(lim)}</span></div>
+        <div class="bar" style="margin-top:10px;height:5px"><i style="width:${Math.min(100, pct)}%;background:${b.color}"></i></div>${msg}</div>` };
+    }).sort((a, b) => b.pct - a.pct).map(x => x.html).join('');
+
+    const recent = sortDesc(entries.slice()).slice(0, 5);
+    const pending = settings.sheetUrl && queue.length ? `<div class="small muted" style="text-align:center">${queue.length} change${queue.length > 1 ? 's' : ''} waiting to sync · <button class="link" data-act="sync">Sync now</button></div>` : '';
+
+    return `<div class="col" style="gap:18px">
+      <div class="between"><div><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px">${greet}</h1></div>
+        <button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div>
+      <div class="card" style="padding:20px">
+        <div class="small muted">Spent this month</div>
+        <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:4px;color:var(--bright)">${money(t.spend)}</div>
+        ${totalBudget ? `<div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pctAll)}%;background:${pctAll >= 100 ? 'var(--bad)' : pctAll >= 90 ? 'var(--warn)' : '#D4D8DD'}"></i></div>
+        <div class="between small muted" style="margin-top:8px"><span>${pctAll}% of ${money(totalBudget)} budget</span><span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>` : ''}
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px;border-top:1px solid var(--line2);padding-top:14px">
+          <div><div class="small muted">Income</div><div class="num" style="font-size:16px;color:var(--good);margin-top:2px">${money(t.income)}</div></div>
+          <div><div class="small muted">Invested</div><div class="num" style="font-size:16px;margin-top:2px">${money(t.invest)}</div></div>
+          <button data-act="tab" data-v="people" style="background:none;border:0;padding:0;text-align:left"><div class="small muted">Owed to you</div><div class="num" style="font-size:16px;color:var(--warn);margin-top:2px">${money(owedToMe)}</div></button>
+        </div>
+      </div>
+      <div class="between"><h2>Budgets</h2><button class="link" data-act="settings">${budgetCards ? 'Edit' : 'Set up'}</button></div>
+      ${budgetCards ? `<div class="col" style="gap:10px">${budgetCards}</div>` : `<div class="card empty" style="padding:18px">Set a monthly limit for any bucket and you'll get warnings at 90% and when you go over.</div>`}
+      <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
+      ${recent.length ? `<div class="list">${recent.map(entryRow).join('')}</div>` : `<div class="card empty">Tap the mic and say something like<br>“Swiggy 450” or “Lent Rahul 2,000”.</div>`}
+      ${pending}
+    </div>`;
+  }
+
+  /* ================= activity ================= */
+  const FILTERS = { all: () => true, spend: e => e.type === 'expense' || e.type === 'refund', income: e => e.type === 'income', loans: e => LOAN_TYPES.includes(e.type), invest: e => e.type === 'investment' };
+  function viewActivity() {
+    const m = ui.month;
+    const inMonth = entries.filter(e => e.date.slice(0, 7) === m && FILTERS[ui.actFilter](e));
+    const list = sortDesc(inMonth.filter(e => !ui.actDay || e.date === ui.actDay));
+    const groups = {};
+    for (const e of list) (groups[e.date] = groups[e.date] || []).push(e);
+    const isCurrent = m === todayYmd().slice(0, 7);
+
+    let cal = '';
+    if (ui.actMode === 'calendar') {
+      const [y, mo] = m.split('-').map(Number);
+      const first = new Date(y, mo - 1, 1); const lead = (first.getDay() + 6) % 7; const dim = new Date(y, mo, 0).getDate();
+      const daySpend = {};
+      for (const e of entries) if (e.date.slice(0, 7) === m) daySpend[e.date] = (daySpend[e.date] || 0) + effect(e).spend;
+      const t = todayYmd();
+      let cells = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="h">${d}</div>`).join('');
+      for (let i = 0; i < lead; i++) cells += '<div></div>';
+      for (let d = 1; d <= dim; d++) {
+        const ds = `${m}-${String(d).padStart(2, '0')}`; const v = daySpend[ds];
+        cells += `<button data-act="day" data-d="${ds}" class="${ds === t ? 'today' : ''} ${ds === ui.actDay ? 'sel' : ''} ${ds > t ? 'future' : ''}"><span class="d">${d}</span><span class="v num">${v ? kfmt(v) : '&nbsp;'}</span></button>`;
+      }
+      cal = `<div class="card" style="padding:12px"><div class="cal">${cells}</div></div>`;
+    }
+
+    const chips = [['all', 'All'], ['spend', 'Spend'], ['income', 'Income'], ['loans', 'Loans'], ['invest', 'Invest']].map(([k, l]) => `<button class="${ui.actFilter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${l}</button>`).join('');
+    const body = Object.keys(groups).map(d => {
+      const sp = groups[d].reduce((s, e) => s + effect(e).spend, 0);
+      return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${sp ? '−' + money(sp) : ''}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
+    }).join('');
+
+    return `<div class="col">
+      <div class="between"><h1>Activity</h1><div class="seg" style="width:180px"><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div></div>
+      <div class="between"><button class="iconbtn" data-act="month" data-n="-1" aria-label="Previous month">${ICON.left}</button><div style="font-weight:600">${esc(monthLabel(m))}</div><button class="iconbtn" data-act="month" data-n="1" aria-label="Next month" ${isCurrent ? 'disabled style="opacity:.3"' : ''}>${ICON.right}</button></div>
+      ${cal}
+      <div class="types">${chips}</div>
+      ${ui.actDay ? `<div class="between small"><span class="muted">Showing ${esc(dayLabel(ui.actDay))}</span><button class="link" data-act="day" data-d="">Show whole month</button></div>` : ''}
+      ${body || '<div class="card empty">Nothing here yet.</div>'}
+    </div>`;
+  }
+
+  /* ================= stats ================= */
+  function viewStats() {
+    const yearMode = ui.statsPeriod === 'year';
+    const m = ui.month; const y = String(ui.statsYear);
+    const inPeriod = yearMode ? (e => e.date.slice(0, 4) === y) : (e => e.date.slice(0, 7) === m);
+    const t = totals(inPeriod);
+    const byB = spendByBucket(inPeriod);
+    const rows = Object.entries(byB).filter(([, v]) => v.total > 0).sort((a, b) => b[1].total - a[1].total);
+    const sum = rows.reduce((s, [, v]) => s + v.total, 0);
+    let acc = 0; const stops = [];
+    rows.forEach(([id, v], i) => {
+      const c = bucketInfo(id).color; const a = acc / sum * 100; acc += v.total; const b = acc / sum * 100;
+      const gap = rows.length > 1 ? Math.min(0.6, (b - a) / 3) : 0;
+      stops.push(`${c} ${a}% ${b - gap}%`); if (gap) stops.push(`#15171A ${b - gap}% ${b}%`);
+    });
+    const donutBg = rows.length ? `conic-gradient(${stops.join(',')})` : '#24272B';
+    const legend = rows.map(([id, v]) => `<button data-act="sbucket" data-b="${esc(id)}" style="${ui.statsBucket === id ? 'color:var(--bright);font-weight:600' : ''}"><span class="dot" style="background:${bucketInfo(id).color}"></span><span class="grow">${esc(bucketInfo(id).label)}</span><span class="muted">${Math.round(v.total / sum * 100)}%</span></button>`).join('');
+
+    let drill = '';
+    if (ui.statsBucket && byB[ui.statsBucket]) {
+      const bi = bucketInfo(ui.statsBucket); const subs = Object.entries(byB[ui.statsBucket].subs).sort((a, b) => b[1] - a[1]);
+      const max = Math.max(...subs.map(s => s[1]), 1);
+      drill = `<div class="card"><div class="between" style="margin-bottom:12px"><span class="row" style="gap:8px;font-weight:600">${bicon(ui.statsBucket, bi.color, 18)}${esc(bi.label)}</span><span class="num">${money(byB[ui.statsBucket].total)}</span></div>
+        <div class="col" style="gap:10px">${subs.map(([s, v]) => `<div><div class="between small"><span>${esc(s)}</span><span class="num">${money(v)}</span></div><div class="bar" style="margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:${bi.color}"></i></div></div>`).join('')}</div></div>`;
+    }
+
+    // trend bars
+    let periods = [];
+    if (yearMode) for (let i = 1; i <= 12; i++) periods.push(`${y}-${String(i).padStart(2, '0')}`);
+    else for (let i = 5; i >= 0; i--) periods.push(shiftMonth(m, -i));
+    const trend = periods.map(p => ({ p, ...totals(e => e.date.slice(0, 7) === p) }));
+    const max = Math.max(1, ...trend.map(x => Math.max(x.spend, x.income)));
+    const bars = trend.map(x => `<div class="g"><i style="height:${Math.max(0, x.spend) / max * 100}%;background:${x.p === m && !yearMode ? '#E6E8EB' : '#8C9198'}"></i><i style="height:${x.income / max * 100}%;background:var(--good)"></i></div>`).join('');
+    const labels = trend.map(x => `<span style="flex:1;text-align:center;${x.p === m ? 'color:var(--text)' : ''}">${MONTHS[Number(x.p.slice(5)) - 1].slice(0, yearMode ? 1 : 3)}</span>`).join('');
+
+    const incomeBy = {};
+    for (const e of entries) if (inPeriod(e) && e.type === 'income') incomeBy[e.sub || 'Other'] = (incomeBy[e.sub || 'Other'] || 0) + e.amount;
+    const incomeRows = Object.entries(incomeBy).sort((a, b) => b[1] - a[1]);
+    const net = t.income - t.spend;
+    const label = yearMode ? y : monthLabel(m);
+    const canNext = yearMode ? ui.statsYear < new Date().getFullYear() : m < todayYmd().slice(0, 7);
+
+    return `<div class="col" style="gap:14px">
+      <div class="between"><h1>Stats</h1><div class="seg" style="width:160px"><button class="${!yearMode ? 'on' : ''}" data-act="speriod" data-p="month">Month</button><button class="${yearMode ? 'on' : ''}" data-act="speriod" data-p="year">Year</button></div></div>
+      <div class="between"><button class="iconbtn" data-act="${yearMode ? 'year' : 'month'}" data-n="-1" aria-label="Previous">${ICON.left}</button><div style="font-weight:600">${esc(label)}</div><button class="iconbtn" data-act="${yearMode ? 'year' : 'month'}" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled style="opacity:.3"'}>${ICON.right}</button></div>
+      <div class="card" style="display:flex;gap:16px;align-items:center">
+        <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:10px">Spent</div><div class="num" style="font-size:17px;font-weight:500">₹${kfmt(t.spend)}</div></div></div>
+        <div class="legend">${legend || '<div class="small muted">No spending yet</div>'}</div>
+      </div>
+      ${rows.length ? '<div class="small muted" style="text-align:center;margin-top:-6px">Tap a bucket to see its sub-buckets</div>' : ''}
+      ${drill}
+      <div class="card">
+        <div class="between small"><span style="font-weight:600;font-size:13px">Spent vs earned</span><span class="muted">${yearMode ? 'By month' : 'Last 6 months'}</span></div>
+        <div class="bars" style="margin-top:14px">${bars}</div>
+        <div style="display:flex;font-size:11px;color:var(--muted);margin-top:6px">${labels}</div>
+        <div class="row small muted" style="gap:14px;margin-top:10px"><span class="row" style="gap:6px"><span class="dot" style="background:#8C9198;border-radius:2px"></span>Spent</span><span class="row" style="gap:6px"><span class="dot" style="background:var(--good);border-radius:2px"></span>Earned</span></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+        <div class="card" style="padding:14px"><div class="small muted">Earned − spent</div><div class="num" style="font-size:20px;margin-top:4px;color:${net >= 0 ? 'var(--good)' : 'var(--bad)'}">${money(net)}</div></div>
+        <div class="card" style="padding:14px"><div class="small muted">Invested</div><div class="num" style="font-size:20px;margin-top:4px">${money(t.invest)}</div></div>
+      </div>
+      ${incomeRows.length ? `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Income by source</div><div class="col" style="gap:8px">${incomeRows.map(([s, v]) => `<div class="between small"><span>${esc(s)}</span><span class="num">${money(v)} <span class="muted">· ${Math.round(v / t.income * 100)}%</span></span></div>`).join('')}</div></div>` : ''}
+    </div>`;
+  }
+
+  /* ================= people ================= */
+  function viewPeople() {
+    const book = Object.values(loanBook());
+    const t = todayYmd();
+    const open = book.filter(p => Math.abs(p.net) > 0.5).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+    const settled = book.filter(p => Math.abs(p.net) <= 0.5);
+    const owed = open.reduce((s, p) => s + Math.max(0, p.net), 0);
+    const owe = open.reduce((s, p) => s + Math.max(0, -p.net), 0);
+    const row = p => {
+      const theyOwe = p.net > 0;
+      const age = theyOwe && p.openSince ? daysBetween(p.openSince, t) : 0;
+      const sub = theyOwe ? (age > 30 ? `<span style="color:var(--bad)">Open ${age} days</span>` : `Since ${esc(sinceLabel(p.openSince || p.last))}`) : 'You owe them';
+      return `<button class="item" data-act="person" data-k="${esc(personKey(p.name))}">
+        <div class="badge" style="border-radius:20px;background:#24272B;font-size:14px">${esc(p.name.charAt(0).toUpperCase())}</div>
+        <div class="grow"><div class="t" style="font-size:15px">${esc(p.name)}</div><div class="s">${sub}</div></div>
+        <div class="num" style="font-size:16px;color:${theyOwe ? 'var(--warn)' : 'var(--text)'}">${money(Math.abs(p.net))}</div></button>`;
+    };
+    return `<div class="col" style="gap:14px">
+      <h1>People</h1>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${open.filter(p => p.net > 0).length} people</div></div>
+        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? open.filter(p => p.net < 0).length + ' people' : 'All clear'}</div></div>
+      </div>
+      <div class="cap">Open</div>
+      ${open.length ? `<div class="list">${open.map(row).join('')}</div>` : '<div class="card empty">No open loans. Say “Lent Rahul 2,000” to add one.</div>'}
+      ${settled.length ? `<div class="cap">Settled · net zero</div><div class="list">${settled.map(p => `<button class="item" data-act="person" data-k="${esc(personKey(p.name))}"><div class="badge" style="border-radius:20px;background:#1A2620;color:var(--good)">${ICON.check}</div><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">All paid back</div></div></button>`).join('')}</div>` : ''}
+    </div>`;
+  }
+
+  function openPerson(k) {
+    const p = loanBook()[k]; if (!p) return;
+    layer = { kind: 'person', k };
+    const theyOwe = p.net > 0;
+    const items = sortDesc(p.items.slice());
+    $('#layer').innerHTML = `<div class="overlay">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${esc(p.name)}</h1><span style="width:44px"></span></div>
+      <div style="text-align:center;padding:10px 0"><div class="small muted">${Math.abs(p.net) <= 0.5 ? 'Settled' : theyOwe ? 'Owes you' : 'You owe'}</div><div class="num" style="font-size:44px;color:${theyOwe ? 'var(--warn)' : 'var(--bright)'}">${money(Math.abs(p.net))}</div></div>
+      ${Math.abs(p.net) > 0.5 ? `<button class="btn" data-act="repay" data-k="${esc(k)}">${theyOwe ? 'Record money you got back' : 'Record money you paid back'}</button>` : ''}
+      <div class="cap">History</div><div class="list">${items.map(entryRow).join('')}</div>
+    </div>`;
+  }
+
+  /* ================= capture ================= */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null; let listening = false;
+  function openCapture(prefill) {
+    layer = { kind: 'capture' };
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${SR ? 'Tap the mic and speak' : 'Type or dictate'}</span><span style="width:44px"></span></div>
+      <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
+      <div class="small muted" style="line-height:1.5">${SR ? 'Say amounts, people and what it was for. You can also type, or use the mic on your keyboard.' : 'Tap the box, then the <b>mic on your keyboard</b> to dictate.'}</div>
+      <div style="flex:1"></div>
+      ${SR ? `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>` : ''}
+      <button class="btn" data-act="toreview">Review</button>
+    </div>`;
+    if (SR && !prefill) startListening(); else if (!SR) setTimeout(() => { const s = $('#say'); s && s.focus(); }, 50);
+  }
+  function startListening() {
+    if (!SR || listening) return;
+    try {
+      rec = new SR(); rec.lang = 'en-IN'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      const box = $('#say'); const before = box ? box.value.trim() : '';
+      rec.onresult = ev => {
+        let txt = ''; for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+        const b = $('#say'); if (b) b.value = (before ? before + ' ' : '') + txt;
+      };
+      rec.onerror = ev => { stopUI(); const s = $('#capState'); if (s) s.textContent = ev.error === 'not-allowed' ? 'Mic blocked — use keyboard mic' : 'Didn’t catch that — try again or type'; };
+      rec.onend = () => { stopUI(); const b = $('#say'); if (b && b.value.trim() && layer && layer.kind === 'capture') toReview(); };
+      rec.start(); listening = true;
+      const m = $('#micBtn'); if (m) { m.classList.add('listening'); m.setAttribute('aria-label', 'Stop listening'); }
+      const s = $('#capState'); if (s) s.textContent = 'Listening…';
+    } catch (e) { stopUI(); }
+  }
+  function stopUI() { listening = false; const m = $('#micBtn'); if (m) { m.classList.remove('listening'); m.setAttribute('aria-label', 'Start listening'); } const s = $('#capState'); if (s && s.textContent === 'Listening…') s.textContent = 'Tap the mic and speak'; }
+  function stopListening() { if (rec) { try { rec.abort(); } catch (_) {} } rec = null; stopUI(); }
+  function toReview() {
+    const b = $('#say'); const text = b ? b.value.trim() : '';
+    stopListening();
+    if (!text) { toast('Say or type something first'); return; }
+    startReview(text);
+  }
+  function startReview(text) {
+    const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
+    parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
+    draft = Object.assign(d, { rate: settings.usdRate || 85, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null });
+    editingId = null; openReview();
+  }
+
+  /* ================= review ================= */
+  const STATUS = {
+    expense: ['Counts as spending', 'var(--text)', 'var(--line)'],
+    refund: ['Reduces spending', 'var(--good)', '#23402F'],
+    income: ['Income', 'var(--good)', '#23402F'],
+    investment: ['Investment · not spending', '#C9CDD2', 'var(--line)'],
+    lent: ['Loan · not spending', 'var(--warn)', '#4A3E26'],
+    borrowed: ['Loan · not income', 'var(--warn)', '#4A3E26'],
+    repaid_to_me: ['Repayment · net zero', 'var(--good)', '#23402F'],
+    repaid_by_me: ['Repayment · net zero', 'var(--good)', '#23402F']
+  };
+  function openReview() {
+    layer = { kind: 'review' }; deleteArmed = false;
+    const d = draft; const st = STATUS[d.type];
+    const typeChips = Object.keys(TYPES).map(k => `<button class="${d.type === k ? 'on' : ''}" data-act="dtype" data-t="${k}">${TYPES[k].label}</button>`).join('');
+    const pl = people();
+    let fields = '';
+    if (d.type === 'expense' || d.type === 'refund') {
+      const b = bucketInfo(d.bucket);
+      fields += `<div class="field ${d.warnBucket ? 'warn' : ''}"><label>Bucket</label><button class="val" data-act="picker"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}${d.sub ? ' · ' + esc(d.sub) : ''}<span class="muted">${ICON.chev}</span></button></div>`;
+    } else if (d.type === 'income') {
+      fields += `<div class="field ${d.warnBucket ? 'warn' : ''}"><label>Source</label><button class="val" data-act="picker">${esc(d.sub || 'Choose')}<span class="muted">${ICON.chev}</span></button></div>`;
+    } else if (d.type === 'investment') {
+      fields += `<div class="field"><label>Kind</label><select id="f_sub">${INVEST_SUBS.map(s => `<option ${d.sub === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+    } else {
+      fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
+    }
+    fields += `<div class="field"><label>Date</label><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}"></div>`;
+    fields += `<div class="field"><label>Note</label><input id="f_note" placeholder="${esc(cleanTitle(d.raw) || 'Optional')}" value="${esc(d.note || '')}"></div>`;
+    let split = '';
+    if (d.type === 'expense' && !editingId) {
+      split = d.split
+        ? `<div class="list"><div class="field"><label>Split with</label><input id="f_sp" list="plist2" value="${esc(d.split.person || '')}" placeholder="Name" autocapitalize="words"><datalist id="plist2">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
+           <div class="field"><label>Their share</label><input id="f_sa" inputmode="decimal" value="${d.split.share == null ? '' : esc(d.split.share)}"></div>
+           <div class="field"><span class="small muted" id="splitInfo"></span><button class="link" data-act="nosplit">Remove split</button></div></div>`
+        : `<button class="btn ghost" data-act="addsplit">Split with someone</button>`;
+    }
+    const usd = d.currency === 'USD';
+    $('#layer').innerHTML = `<div class="overlay">
+      <div class="between"><button class="iconbtn" data-act="${editingId ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : 'Review'}</h1><span style="width:44px"></span></div>
+      ${d.raw ? `<div class="small muted" style="text-align:center;font-style:italic">“${esc(d.raw)}”</div>` : ''}
+      <div style="text-align:center">
+        <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${usd ? '$' : '₹'}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
+        ${usd ? `<div class="small muted" style="margin-top:4px">≈ <span id="inrEq" class="num"></span> at ₹<input id="f_rate" inputmode="decimal" value="${esc(d.rate)}" style="width:62px;background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--text);text-align:center;padding:4px"> / $</div>` : ''}
+        <div class="pill" style="margin-top:10px;color:${st[1]};border-color:${st[2]}">${st[0]}</div>
+      </div>
+      <div class="types">${typeChips}</div>
+      <div class="list">${fields}</div>
+      ${split}
+      ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Fixes teach the parser.</div>'}
+      <div style="flex:1"></div>
+      <button class="btn" data-act="save">${editingId ? 'Save changes' : 'Save entry'}</button>
+      ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : '<button class="btn ghost" data-act="again">Record again</button>'}
+    </div>`;
+    updateDerived();
+  }
+  function readFields() {
+    const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
+    const amt = v('f_amt'); if (amt !== null) { const n = parseFloat(String(amt).replace(/[^\d.]/g, '')); draft.amount = isFinite(n) ? n : null; }
+    const r = v('f_rate'); if (r !== null) { const n = parseFloat(r); if (isFinite(n) && n > 0) draft.rate = n; }
+    const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
+    const dt = v('f_date'); if (dt) draft.date = dt;
+    const n = v('f_note'); if (n !== null) draft.note = n.trim();
+    const s = v('f_sub'); if (s !== null) draft.sub = s;
+    if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
+  }
+  function updateDerived() {
+    if (!draft) return;
+    readFields();
+    const ai = $('#f_amt'); if (ai) ai.style.width = Math.max(2, (ai.value || '0').length + 0.5) + 'ch';
+    const eq = $('#inrEq'); if (eq) eq.textContent = draft.amount ? money(draft.amount * draft.rate) : '₹0';
+    const si = $('#splitInfo');
+    if (si && draft.split) {
+      const tot = draft.amount || 0, sh = draft.split.share || 0;
+      si.textContent = sh > 0 && sh < tot ? `You pay ${draft.currency === 'USD' ? '$' : '₹'}${round2(tot - sh).toLocaleString('en-IN')}, ${draft.split.person || 'they'} owe${draft.split.person ? 's' : ''} the rest` : 'Share must be less than the total';
+    }
+  }
+  function changeType(t) {
+    readFields();
+    const prev = draft.type; draft.type = t;
+    if (LOAN_TYPES.includes(t)) { draft.bucket = 'loans'; draft.sub = null; draft.warnPerson = !draft.person; }
+    else if (t === 'income') { draft.bucket = 'income'; if (!settings.incomeSources.includes(draft.sub)) draft.sub = settings.incomeSources[0] || 'Other'; }
+    else if (t === 'investment') { draft.bucket = 'investments'; if (!INVEST_SUBS.includes(draft.sub)) draft.sub = INVEST_SUBS[0]; }
+    else if (!bucketById(draft.bucket)) {
+      // back to expense/refund: re-classify from words
+      const re = parseText(draft.raw || '', { today: new Date(), people: people(), incomeSources: [], learn });
+      const c = re.type === 'expense' || re.type === 'refund' ? [re.bucket, re.sub] : window.XT.classifyExpense((draft.raw || '').toLowerCase());
+      draft.bucket = c[0]; draft.sub = c[1]; draft.warnBucket = draft.bucket === 'misc';
+    }
+    if (t !== 'expense') draft.split = null;
+    if (prev !== t) openReview();
+  }
+  function saveDraft() {
+    readFields();
+    const d = draft;
+    if (!d.amount || d.amount <= 0) { toast('Add an amount'); return; }
+    if (LOAN_TYPES.includes(d.type) && !d.person) { toast('Add who it was with'); const p = $('#f_person'); p && p.focus(); return; }
+    if ((d.type === 'expense' || d.type === 'refund') && !bucketById(d.bucket)) { toast('Pick a bucket'); return; }
+    const rate = d.currency === 'USD' ? d.rate : 1;
+    const inr = round2(d.amount * rate);
+    if (d.split) {
+      if (!d.split.person) { toast('Add who you split with'); return; }
+      if (!d.split.share || d.split.share <= 0 || d.split.share >= d.amount) { toast('Their share must be less than the total'); return; }
+    }
+    const old = editingId ? entries.find(e => e.id === editingId) : null;
+    const e = {
+      id: editingId || uid(), date: d.date || todayYmd(), type: d.type, amount: inr, currency: d.currency, origAmount: d.currency === 'USD' ? d.amount : null, rate: d.currency === 'USD' ? rate : null,
+      bucket: d.bucket, sub: d.sub || null, person: LOAN_TYPES.includes(d.type) ? d.person : null, note: d.note || '', raw: d.raw || '', createdAt: old ? old.createdAt : Date.now(), group: old ? old.group || null : null, splitTotal: null
+    };
+    if (old && old.splitTotal && old.type === 'expense' && e.type === 'expense' && Math.abs(old.amount - inr) < 0.01) e.splitTotal = old.splitTotal;
+    const out = [e];
+    if (d.split && d.type === 'expense') {
+      const shareInr = round2(d.split.share * rate);
+      const group = uid();
+      e.amount = round2(inr - shareInr); e.splitTotal = inr; e.group = group;
+      out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: d.currency === 'USD' ? d.split.share : null, rate: d.currency === 'USD' ? rate : null, bucket: 'loans', sub: null, person: d.split.person, note: `Split: ${e.note || cleanTitle(e.raw) || bucketInfo(e.bucket).label}`, raw: e.raw, createdAt: Date.now() + 1, group, splitTotal: null });
+    }
+    // learn from corrections
+    if ((e.type === 'expense' || e.type === 'refund') && parsedCat && e.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(e.raw, e.bucket, e.sub, learn);
+    for (const x of out) upsert(x);
+    persist(); closeLayer(); render(); sync(false);
+    toast(editingId ? 'Updated' : out.length > 1 ? `Saved · ${out[1].person} owes you ${money(out[1].amount)}` : 'Saved');
+    draft = null; editingId = null; parsedCat = null;
+  }
+  function upsert(e) {
+    const i = entries.findIndex(x => x.id === e.id);
+    if (i >= 0) entries[i] = e; else entries.push(e);
+    enqueue({ op: 'upsert', id: e.id, entry: e });
+  }
+  function removeEntry(id) {
+    entries = entries.filter(e => e.id !== id);
+    enqueue({ op: 'delete', id });
+  }
+  function editEntry(id) {
+    const e = entries.find(x => x.id === id); if (!e) return;
+    draft = { type: e.type, amount: e.currency === 'USD' && e.origAmount ? e.origAmount : e.amount, currency: e.currency || 'INR', rate: e.rate || settings.usdRate || 85, date: e.date, bucket: e.bucket, sub: e.sub, person: e.person, note: e.note, raw: e.raw, split: null };
+    parsedCat = { bucket: e.bucket, sub: e.sub, type: e.type };
+    editingId = id; openReview();
+  }
+
+  /* ================= picker ================= */
+  let pickOpen = null;
+  function openPicker() {
+    readFields();
+    const d = draft;
+    let body;
+    if (d.type === 'income') {
+      body = `<div class="bgrid">${settings.incomeSources.concat(['Other']).map(s => `<button class="btile" data-act="pickincome" data-s="${esc(s)}" style="${d.sub === s ? 'border:1.5px solid #8FD8B4;background:' + alpha('#8FD8B4', .12) : ''};color:#BFEBD3">${bicon('income', '#8FD8B4')}${esc(s)}</button>`).join('')}</div>
+        <div class="row"><input class="setin" id="newSrc" placeholder="Add a new source" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsrc">Add</button></div>`;
+    } else {
+      const open = pickOpen || d.bucket;
+      const tiles = [];
+      BUCKETS.forEach((b, i) => {
+        const sel = d.bucket === b.id; const isOpen = open === b.id && b.subs.length;
+        tiles.push(`<button class="btile" data-act="pickb" data-b="${b.id}" style="border:${sel || isOpen ? '1.5px solid ' + b.color : '1px ' + (b.id === 'misc' ? 'dashed #3A3D42' : 'solid ' + alpha(b.color, .3))};background:${alpha(b.color, sel || isOpen ? .16 : .07)};color:${b.color}">${bicon(b.id, b.color)}<span style="color:var(--text)">${esc(b.label)}</span></button>`);
+        // after each row of 3, insert open bucket's subs if it lives in that row
+        if ((i + 1) % 3 === 0 || i === BUCKETS.length - 1) {
+          const rowStart = i - (i % 3);
+          const ob = BUCKETS.slice(rowStart, i + 1).find(x => x.id === open && x.subs.length);
+          if (ob) tiles.push(`<div class="subs" style="grid-column:1/-1;margin:4px 0"><div class="rail" style="background:${ob.color}"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px"><div class="small" style="color:${ob.color}">${esc(ob.label)} ›</div><div class="chips">${ob.subs.map(s => { const on = d.bucket === ob.id && d.sub === s; return `<button class="chip" data-act="picks" data-b="${ob.id}" data-s="${esc(s)}" style="${on ? `background:${ob.color};color:#111;border:0;font-weight:600` : `border:1px solid ${alpha(ob.color, .35)};color:var(--text)`}">${esc(s)}</button>`; }).join('')}</div></div></div>`);
+        }
+      });
+      body = `<div class="cap">Buckets</div><div class="bgrid">${tiles.join('')}</div>`;
+    }
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet-back'; sheet.id = 'pickerSheet';
+    sheet.innerHTML = `<div class="sheet"><div class="grab"></div><div class="between"><h1 style="font-size:17px">${d.type === 'income' ? 'Choose source' : 'Choose bucket'}</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>${body}</div>`;
+    const oldS = $('#pickerSheet'); if (oldS) oldS.remove();
+    document.body.appendChild(sheet);
+  }
+  function closePicker() { const s = $('#pickerSheet'); if (s) s.remove(); pickOpen = null; }
+
+  /* ================= settings ================= */
+  function openSettings() {
+    layer = { kind: 'settings' };
+    const b = settings.budgets || {};
+    const learnCount = Object.keys(learn).length;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Settings</h1><span style="width:44px"></span></div>
+      <div class="cap">Monthly budgets</div>
+      <div class="list">${BUCKETS.map(x => `<div class="field"><label class="row" style="gap:8px;color:var(--text)"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</label><input data-budget="${x.id}" inputmode="numeric" placeholder="No limit" value="${b[x.id] ? esc(b[x.id]) : ''}"></div>`).join('')}</div>
+      <div class="small muted" style="margin-top:-8px">Leave blank for no limit. You'll see a warning at 90% and when you go over.</div>
+
+      <div class="cap">Income sources</div>
+      <div class="chips">${settings.incomeSources.map(s => `<span class="chip row" style="border:1px solid #23402F;color:#BFEBD3;gap:6px;padding-right:4px">${esc(s)}<button data-act="rmsrc" data-s="${esc(s)}" aria-label="Remove ${esc(s)}" style="background:none;border:0;color:var(--muted);min-width:32px;min-height:32px">${ICON.x}</button></span>`).join('')}</div>
+      <div class="row"><input class="setin" id="newSrc2" placeholder="Add a source, e.g. a new client" autocapitalize="words"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsrc2">Add</button></div>
+
+      <div class="cap">Google Sheet</div>
+      <div class="card col" style="gap:10px">
+        <input class="setin" id="sheetUrl" placeholder="Paste your web app link (script.google.com/…)" value="${esc(settings.sheetUrl)}" autocapitalize="off" autocorrect="off">
+        <div class="row"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button><button class="btn ghost" data-act="resync">Send everything again</button></div>
+        <div class="small muted">${settings.sheetUrl ? (queue.length ? `${queue.length} change${queue.length > 1 ? 's' : ''} waiting` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected. The setup guide explains how to get this link.'}</div>
+      </div>
+
+      <div class="cap">Dollar rate</div>
+      <div class="list"><div class="field"><label>₹ per $1</label><input id="usdRate" inputmode="decimal" value="${esc(settings.usdRate || '')}" placeholder="85"></div></div>
+      <div class="small muted" style="margin-top:-8px">${settings.rateDate ? 'Updated automatically on ' + esc(settings.rateDate) + '. ' : ''}Used when you log dollar income.</div>
+
+      <div class="cap">Backup</div>
+      <div class="row"><button class="btn ghost" data-act="backup">Save backup file</button><button class="btn ghost" data-act="csv">Export CSV</button></div>
+      <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Restore from backup<input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
+
+      <div class="cap">Parser</div>
+      <div class="between small"><span class="muted">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Reset</button>' : ''}</div>
+      <div class="small muted" style="text-align:center;padding:10px 0">Ledger ${VERSION} · ${entries.length} entries stored on this phone</div>
+    </div>`;
+  }
+
+  /* ================= sync ================= */
+  function enqueue(op) {
+    queue = queue.filter(o => o.id !== op.id);
+    queue.push(op);
+  }
+  function toRow(e) {
+    const f = effect(e); const b = bucketInfo(e.bucket);
+    return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, b.label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.note || '', e.raw || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString()];
+  }
+  let syncing = false;
+  async function sync(manual) {
+    if (!settings.sheetUrl) { if (manual) toast('Add your Google Sheet link in Settings first'); return; }
+    if (syncing) return;
+    if (!queue.length) { if (manual) toast('Everything is synced'); return; }
+    if (!navigator.onLine) { if (manual) toast('You’re offline. It will sync later.'); return; }
+    syncing = true;
+    const batch = queue.slice(0, 150);
+    try {
+      const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || 'Sheet said no');
+      const sent = new Set(batch.map(o => o.id + '|' + JSON.stringify(o.entry || null)));
+      // only drop ops that weren't replaced while we were sending
+      queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
+      settings.lastSync = Date.now(); persist();
+      syncing = false;
+      if (queue.length) return sync(manual);
+      if (manual) toast('Synced to Google Sheet');
+    } catch (e) {
+      if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
+    } finally {
+      syncing = false;
+      if (layer && layer.kind === 'settings') openSettings();
+      else if (!layer && ui.view === 'home') render();
+    }
+  }
+  async function testUrl(url) {
+    try {
+      const r = await fetch(url, { method: 'GET' }); const j = await r.json();
+      return j && j.ok;
+    } catch (_) { return false; }
+  }
+
+  /* ================= rates ================= */
+  async function refreshRate() {
+    const t = todayYmd();
+    if (settings.rateDate === t || !navigator.onLine) return;
+    const tries = [
+      ['https://api.frankfurter.app/latest?from=USD&to=INR', j => j.rates && j.rates.INR],
+      ['https://open.er-api.com/v6/latest/USD', j => j.rates && j.rates.INR]
+    ];
+    for (const [u, pick] of tries) {
+      try { const r = await fetch(u); const j = await r.json(); const v = pick(j); if (v > 0) { settings.usdRate = round2(v); settings.rateDate = t; persist(); return; } } catch (_) {}
+    }
+  }
+
+  /* ================= backup ================= */
+  async function shareOrDownload(name, text, type) {
+    const blob = new Blob([text], { type });
+    try {
+      const file = new File([blob], name, { type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  const csvCell = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+
+  /* ================= misc ui ================= */
+  let toastTimer = null;
+  function toast(msg) {
+    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2600);
+  }
+  function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; }
+
+  /* ================= events ================= */
+  document.addEventListener('click', async ev => {
+    const el = ev.target.closest('[data-act]'); if (!el) {
+      if (ev.target.id === 'pickerSheet') closePicker();
+      return;
+    }
+    const a = el.dataset.act;
+    switch (a) {
+      case 'tab': closeLayer(); ui.view = el.dataset.v; ui.actDay = null; render(); window.scrollTo(0, 0); break;
+      case 'capture': closeLayer(); openCapture(); break;
+      case 'mic': listening ? stopListening() : startListening(); break;
+      case 'toreview': toReview(); break;
+      case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
+      case 'again': closeLayer(); openCapture(''); break;
+      case 'close': closeLayer(); render(); break;
+      case 'settings': openSettings(); break;
+      case 'month': {
+        const n = Number(el.dataset.n); const next = shiftMonth(ui.month, n);
+        if (next > todayYmd().slice(0, 7)) break;
+        ui.month = next; ui.actDay = null; render(); break;
+      }
+      case 'year': { const n = ui.statsYear + Number(el.dataset.n); if (n > new Date().getFullYear()) break; ui.statsYear = n; render(); break; }
+      case 'actmode': ui.actMode = el.dataset.m; render(); break;
+      case 'filter': ui.actFilter = el.dataset.f; render(); break;
+      case 'day': ui.actDay = el.dataset.d && el.dataset.d !== ui.actDay ? el.dataset.d : null; render(); break;
+      case 'speriod': ui.statsPeriod = el.dataset.p; if (el.dataset.p === 'year') ui.statsYear = Number(ui.month.slice(0, 4)); render(); break;
+      case 'sbucket': ui.statsBucket = ui.statsBucket === el.dataset.b ? null : el.dataset.b; render(); break;
+      case 'person': openPerson(el.dataset.k); break;
+      case 'repay': {
+        const p = loanBook()[el.dataset.k]; if (!p) break;
+        const theyOwe = p.net > 0;
+        draft = { type: theyOwe ? 'repaid_to_me' : 'repaid_by_me', amount: Math.abs(p.net), currency: 'INR', rate: settings.usdRate || 85, date: todayYmd(), bucket: 'loans', sub: null, person: p.name, note: '', raw: '', split: null };
+        parsedCat = null; editingId = null; openReview(); break;
+      }
+      case 'edit': editEntry(el.dataset.id); break;
+      case 'dtype': changeType(el.dataset.t); break;
+      case 'cur': readFields(); draft.currency = draft.currency === 'USD' ? 'INR' : 'USD'; openReview(); break;
+      case 'addsplit': readFields(); draft.split = { person: '', share: draft.amount ? round2(draft.amount / 2) : null }; openReview(); break;
+      case 'nosplit': readFields(); draft.split = null; openReview(); break;
+      case 'picker': pickOpen = null; openPicker(); break;
+      case 'closepicker': closePicker(); break;
+      case 'pickb': {
+        const b = bucketById(el.dataset.b);
+        if (!b.subs.length) { draft.bucket = b.id; draft.sub = null; draft.warnBucket = false; closePicker(); openReview(); }
+        else { pickOpen = b.id; openPicker(); }
+        break;
+      }
+      case 'picks': draft.bucket = el.dataset.b; draft.sub = el.dataset.s; draft.warnBucket = false; closePicker(); openReview(); break;
+      case 'pickincome': draft.sub = el.dataset.s; draft.warnBucket = false; closePicker(); openReview(); break;
+      case 'addsrc': case 'addsrc2': {
+        const inp = $(a === 'addsrc' ? '#newSrc' : '#newSrc2'); const v = inp && inp.value.trim();
+        if (!v) break;
+        if (!settings.incomeSources.some(s => s.toLowerCase() === v.toLowerCase())) settings.incomeSources.push(v);
+        persist();
+        if (a === 'addsrc') { draft.sub = v; draft.warnBucket = false; closePicker(); openReview(); } else openSettings();
+        break;
+      }
+      case 'rmsrc': settings.incomeSources = settings.incomeSources.filter(s => s !== el.dataset.s); persist(); openSettings(); break;
+      case 'save': saveDraft(); break;
+      case 'delete': {
+        if (!deleteArmed) { deleteArmed = true; el.textContent = 'Tap again to delete'; break; }
+        const old = entries.find(e => e.id === editingId);
+        removeEntry(editingId);
+        persist(); closeLayer(); render(); sync(false);
+        toast(old && old.group ? 'Deleted. The linked split loan is still there.' : 'Deleted');
+        draft = null; editingId = null; break;
+      }
+      case 'sync': sync(true); break;
+      case 'saveurl': {
+        const v = ($('#sheetUrl').value || '').trim();
+        if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { toast('That doesn’t look like an Apps Script web app link'); break; }
+        settings.sheetUrl = v; persist();
+        if (!v) { openSettings(); break; }
+        toast('Testing…');
+        const ok = await testUrl(v);
+        toast(ok ? 'Connected to your sheet' : 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.');
+        if (ok) await sync(false);
+        openSettings(); break;
+      }
+      case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(true); break;
+      case 'backup': shareOrDownload(`ledger-backup-${todayYmd()}.json`, JSON.stringify({ app: 'ledger', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json'); break;
+      case 'csv': {
+        const head = ['ID', 'Date', 'Month', 'Type', 'Bucket', 'Sub-bucket', 'Amount (INR)', 'Currency', 'Original amount', 'Person', 'Note', 'What you said', 'Spend', 'Income', 'Invested', 'Owed to you change', 'Logged at'];
+        const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
+        shareOrDownload(`ledger-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
+      }
+      case 'resetlearn': learn = {}; persist(); openSettings(); toast('Parser memory cleared'); break;
+    }
+  });
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (layer && layer.kind === 'review' && /^f_/.test(t.id)) updateDerived();
+    if (t.dataset && t.dataset.budget) {
+      const n = parseFloat(t.value.replace(/[^\d.]/g, ''));
+      if (isFinite(n) && n > 0) settings.budgets[t.dataset.budget] = n; else delete settings.budgets[t.dataset.budget];
+      persist();
+    }
+    if (t.id === 'usdRate') { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.usdRate = n; persist(); } }
+  });
+  document.addEventListener('change', async ev => {
+    const t = ev.target;
+    if (t.id === 'restore' && t.files && t.files[0]) {
+      try {
+        const j = JSON.parse(await t.files[0].text());
+        if (!j || !Array.isArray(j.entries)) throw new Error('bad');
+        const ids = new Set(entries.map(e => e.id)); let added = 0;
+        for (const e of j.entries) if (e && e.id && e.date && e.type && TYPES[e.type] && typeof e.amount === 'number' && !ids.has(e.id)) { entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }); added++; }
+        if (j.learn && typeof j.learn === 'object') learn = Object.assign({}, j.learn, learn);
+        if (j.settings) {
+          settings.budgets = Object.assign({}, j.settings.budgets || {}, settings.budgets);
+          for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
+          if (!settings.sheetUrl && j.settings.sheetUrl) settings.sheetUrl = j.settings.sheetUrl;
+        }
+        persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false);
+      } catch (_) { toast('That file isn’t a Ledger backup'); }
+    }
+    if (t.id === 'f_sub' && draft) draft.sub = t.value;
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); toReview(); }
+  });
+  window.addEventListener('online', () => sync(false));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshRate(); sync(false); if (!layer) render(); } });
+
+  /* ================= boot ================= */
+  render();
+  const params = new URLSearchParams(location.search);
+  if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
+  else if (params.get('add')) { openCapture(); history.replaceState(null, '', location.pathname); }
+  refreshRate(); sync(false);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__ledger = { get entries() { return entries; }, get queue() { return queue; }, settings };
+})();
