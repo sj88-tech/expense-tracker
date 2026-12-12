@@ -1,6 +1,6 @@
 require('../parser.js');
 const fs = require('fs');
-const lines = fs.readFileSync('/home/claude/test/cases.txt', 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('#'));
+const lines = fs.readFileSync('./cases.txt', 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('#'));
 const ctx = { today: new Date(2026, 11, 12), people: ['Rahul', 'Priya'], incomeSources: ['Taco', 'Qualtivate'], learn: {} };
 let fail = 0;
 for (const l of lines) {
