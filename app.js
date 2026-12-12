@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.5.1';
+  const VERSION = '1.6.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -13,6 +13,7 @@
   if (!settings.buckets && (localStorage.getItem(K.s) !== null || entries.length)) { settings.buckets = JSON.parse(JSON.stringify(window.XT.DEFAULT_BUCKETS)); settings.setupDone = true; }
   if (settings.buckets) window.XT.setBuckets(settings.buckets);
   let learn = load(K.l, {});
+  { const cleaned = window.XT.cleanLearn(learn); if (Object.keys(cleaned).length !== Object.keys(learn).length) { learn = cleaned; settings.ctxAt = 0; try { localStorage.setItem(K.l, JSON.stringify(learn)); } catch (_) {} } }
   let queue = load(K.q, []);
   function persist() {
     try {
@@ -208,7 +209,7 @@
     }).sort((a, b) => b.pct - a.pct).map(x => x.html).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
-    const pending = settings.sheetUrl && queue.length ? `<div class="small muted" style="text-align:center">${queue.length} change${queue.length > 1 ? 's' : ''} waiting to sync · <button class="link" data-act="sync">Sync now</button></div>` : '';
+    const pending = settings.sheetUrl && queue.length ? `<div class="small" style="text-align:center;color:var(--warn)">${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet. Keep Sterling on your home screen until it syncs. <button class="link" data-act="sync">Sync now</button></div>` : '';
 
     return `<div class="col" style="gap:18px">
       <div class="between"><div><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
@@ -721,7 +722,7 @@
       <div class="card col" style="gap:10px">
         <input class="setin" id="sheetUrl" placeholder="Paste your web app link (script.google.com/…)" value="${esc(settings.sheetUrl)}" autocapitalize="off" autocorrect="off">
         <div class="row"><button class="btn" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button><button class="btn ghost" data-act="resync">Send everything again</button></div>
-        <div class="small muted">${settings.sheetUrl ? (queue.length ? `${queue.length} change${queue.length > 1 ? 's' : ''} waiting` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected.'}</div>
+        <div class="small muted">${settings.sheetUrl ? (queue.length ? `⚠ ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet` : 'All synced') + (settings.lastSync ? ` · last sync ${new Date(settings.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '') : 'Not connected.'}</div>
         ${settings.sheetUrl ? '' : '<button class="link" data-act="sheetguide" style="text-align:left">Don’t have a sheet yet? Make my Sheet →</button>'}
       </div>
 
@@ -821,7 +822,8 @@
       <h1 style="text-align:center;font-size:28px">Sterling</h1>
       <p class="muted" style="text-align:center;margin:0;line-height:1.5">Say what you spent. Sterling sorts it into buckets, keeps track of who owes you, and shows you where it all goes.</p>
       <div class="cap" style="margin-top:12px">What should we call you?</div>
-      <input class="setin" id="su_name" value="${esc(s.name)}" placeholder="Your first name" autocapitalize="words">`;
+      <input class="setin" id="su_name" value="${esc(s.name)}" placeholder="Your first name" autocapitalize="words">
+      <button class="link" data-act="su_restore" style="align-self:center;margin-top:4px">Already use Sterling? Restore from your Sheet</button>`;
     if (s.step === 1) body = `
       <h1>Who do you send money to?</h1>
       <p class="muted" style="margin:0;line-height:1.5">Family or anyone you give a regular allowance. Each person gets their own sub-bucket, so “sent Mom 5,000” lands in the right place.</p>
@@ -941,11 +943,23 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { buckets: BUCKETS, learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85 };
+    return { buckets: BUCKETS, budgets: settings.budgets || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85 };
+  }
+  // On a fresh install connected to an existing sheet, bring back your buckets, budgets, sources and learned words too.
+  function adoptRemote(j) {
+    const c = j.ctx || {};
+    if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
+    if (Array.isArray(c.incomeSources) && c.incomeSources.length) settings.incomeSources = c.incomeSources.slice();
+    if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
+    if (c.name) settings.name = c.name;
+    if (c.usdRate) settings.usdRate = c.usdRate;
+    if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
+    settings.restoredFromSheet = true; settings.setupDone = true; persist();
   }
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     const have = new Set(entries.map(e => e.id)); const deleting = new Set(queue.filter(o => o.op === 'delete').map(o => o.id));
     let n = 0;
     for (const e of j.entries) if (e && e.id && !have.has(e.id) && !deleting.has(e.id) && TYPES[e.type] && typeof e.amount === 'number' && e.date) { entries.push(e); n++; }
@@ -960,17 +974,17 @@
     try {
       while (queue.length) {
         const batch = queue.slice(0, 150);
-        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: shareCtx() });
+        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
         const sent = new Set(batch.map(o => o.id + '|' + JSON.stringify(o.entry || null)));
         // only drop ops that weren't replaced while we were sending
         queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
         persist();
       }
+      pulled = await pull(); // read first, so a fresh install picks up your settings before sending its own
       if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx() }); settings.ctxAt = Date.now(); }
-      pulled = await pull();
       settings.lastSync = Date.now(); persist();
-      if (manual) toast(pulled ? `Synced · ${pulled} new from Siri` : 'Synced to Google Sheet');
-      else if (pulled) toast(`${pulled} entr${pulled === 1 ? 'y' : 'ies'} added from Siri`);
+      if (manual) toast(pulled ? `Synced · ${pulled} entr${pulled === 1 ? 'y' : 'ies'} brought in from your sheet` : 'Synced to Google Sheet');
+      else if (pulled) toast(`${pulled} entr${pulled === 1 ? 'y' : 'ies'} brought in from your sheet`);
     } catch (e) {
       if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
     } finally {
@@ -1110,6 +1124,21 @@
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'copytpl': try { await navigator.clipboard.writeText(TEMPLATE_COPY_URL); toast('Link copied. Open it on your laptop.'); } catch (_) { toast(TEMPLATE_COPY_URL); } break;
+      case 'su_restore': {
+        layer = { kind: 'restore' };
+        $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
+          <div class="between"><button class="iconbtn" data-act="su_back0" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Restore from your Sheet</h1><span style="width:44px"></span></div>
+          <p class="muted" style="margin:0;line-height:1.5">Paste the Web app link of your Sterling sheet (it starts with script.google.com). Sterling brings back your entries, buckets, budgets and income sources.</p>
+          <input class="setin" id="restoreUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
+          <button class="btn" data-act="do_restore">Restore</button></div>`;
+        break;
+      }
+      case 'su_back0': openSetup(); break;
+      case 'do_restore': {
+        const ok = await connectSheet(($('#restoreUrl') || {}).value);
+        if (ok) { setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`); }
+        break;
+      }
       case 'su_safety': setup.safety = el.dataset.p; openSetup(); break;
       case 'csv': {
         const head = window.XT.SHEET_HEAD;
@@ -1179,6 +1208,19 @@
     if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture('', { auto: true }); }
     else if (!layer) render();
   });
+
+  // keep retrying until the sheet confirms every change
+  setInterval(() => { if (queue.length && settings.sheetUrl && !syncing && navigator.onLine) sync(false); }, 30000);
+  // when you switch away or close the app, fire off whatever is still waiting (the sheet ignores repeats)
+  function flushOnLeave() {
+    if (!settings.sheetUrl || !queue.length) return;
+    try {
+      fetch(settings.sheetUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ops: queue.slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
+    } catch (_) {}
+  }
+  window.addEventListener('pagehide', flushOnLeave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); });
 
   /* ================= boot ================= */
   render();

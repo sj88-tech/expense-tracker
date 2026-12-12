@@ -145,7 +145,7 @@
     }
     const pats = [
       /\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?([a-z]+)/g,
-      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid)\b/g
+      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne)\b/g
     ];
     for (const re of pats) {
       let m;
@@ -169,6 +169,10 @@
     if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\bpaid back\s+(?!me\b)[a-z]+/.test(t) && /^(i\b|paid back)/.test(t) || /\b(returned|repaid)\b.*\bto\b/.test(t) || /^repaid\b/.test(t))
       return 'repaid_by_me';
     if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b)/.test(t)) return 'repaid_to_me';
+    if (/\b[a-z]+ ne\b.*\b(wapas|vapas|vaapas|lautaye|lauta|return)\b/.test(t)) return 'repaid_to_me';
+    if (/\b(wapas|vapas)\b.*\b(kiye|kiya|diye|diya|de diye)\b/.test(t) && /\bko\b/.test(t)) return 'repaid_by_me';
+    if (/\budhaar\b/.test(t) && /\bliye|liya\b/.test(t)) return 'borrowed';
+    if (/\budhaar\b/.test(t)) return 'lent';
     if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|repaid|sent)\s+(me\s+)?back\b/.test(t) || /\breturned (me|my)\b/.test(t) || /\brepaid me\b/.test(t) || /\bpaid me back\b/.test(t))
       return 'repaid_to_me';
     if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook .* from\b/.test(t) && !/\btook .* from (atm|bank|account)\b/.test(t))
@@ -176,6 +180,7 @@
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
     if (/\bsip\b|\bmutual funds?\b|\bstocks?\b|\bshares\b|\binvest(ed|ment|ing)?\b|\b(gold (coin|coins|bar|biscuit))\b|\bphysical gold\b|\bdigital gold\b|\bbought gold\b/.test(t)) return 'investment';
     if (srcRe && srcRe.test(t) && !/\bfor\s+(taco|qualtivate)\b/.test(t)) return 'income';
+    if (/\b(maid|cook|driver|staff|help|helper|nanny|guard)\b/.test(t)) return 'expense';
     if (/\b(salary|invoice|got paid|credited|earned|income|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
     return 'expense';
   }
@@ -184,11 +189,11 @@
   const R = {
     mom: /\b(mom|mum|mother|maa|mummy|ma)\b/,
     dad: /\b(dad|papa|father|daddy)\b/,
-    krishna: /\b(krishna|bro|brother)\b/,
+    krishna: /\b(krishna|bro|brother|bhai|bhaiya)\b/,
     fam: FAMILY_WORDS,
     home: /\b(home|house|ghar|household|flat)\b/,
-    med: /\b(medicine|medicines|meds|medical|doctor|dr|hospital|pharmacy|chemist|tests?|lab|scan|mri|x-?ray|checkup|check-up|clinic|physio|surgery|consultation|tablets?)\b/,
-    insurance: /\b(insurance|premium)\b/,
+    med: /\b(medicine|medicines|meds|medical|doctor|dr|hospital|pharmacy|chemist|tests?|lab|scan|mri|x-?ray|checkup|check-up|clinic|physio|physiotherapy|surgery|consultation|tablets?|dawai|dawa|dava|injection|blood test|1mg|pharmeasy|netmeds|apollo|medplus|practo)\b/,
+    insurance: /\b(insurance|mediclaim)\b/,
     allowance: /\b(allowance|pocket money|monthly money|sent|transfer(red)?|gave|give|kharcha)\b/,
     gift: /\b(gift|gifts|present|presents)\b/,
     maau: /\b(maau|mau|maau maau)\b/,
@@ -196,10 +201,10 @@
     cab: /\b(cab|uber|ola|rapido|auto|taxi|rickshaw|metro|bus|petrol|fuel|toll|parking)\b/,
     train: /\b(train|irctc|railway)\b/,
     flight: /\b(flight|flights|indigo|air india|vistara|akasa|airfare|plane)\b/,
-    stay: /\b(hotel|airbnb|stay|hostel|resort|accommodation|homestay)\b/,
+    stay: /\b(hotel|hotels|airbnb|stay|hostel|resort|accommodation|homestay|guesthouse|guest house|lodge|villa|oyo|booking\.com|makemytrip)\b/,
     visa: /\b(visa|passport)\b/,
     wifi: /\b(wifi|wi-fi|broadband|fiber|fibre|act fibernet|home internet)\b/,
-    mobile: /\b(recharge|mobile data|phone bill|data pack|postpaid|prepaid|jio|airtel|vi)\b/,
+    mobile: /\b(recharge|recharged|recharging|mobile data|phone bill|data pack|postpaid|prepaid|jio|airtel|vi)\b/,
     internet: /\binternet\b/,
     electricity: /\b(electricity|electric|power bill|light bill|bescom|msedcl|tata power|adani)\b/,
     grocery: /\b(grocer(y|ies)|blinkit|zepto|instamart|bigbasket|big basket|dmart|d-mart|vegetables|veggies|sabzi|milk|fruits|kirana|ration)\b/,
@@ -207,10 +212,13 @@
     maint: /\b(salon|haircut|hair|parlou?r|spa|manicure|pedicure|nails|skincare|skin care|makeup|nykaa|waxing|facial|grooming|threading)\b/,
     shopping: /\b(amazon|flipkart|myntra|ajio|meesho|shopping|clothes|shoes|dress|kurta|jeans|top|bag|bought|purchase|zara|h&m)\b/,
     subs: /\b(netflix|spotify|prime|hotstar|youtube premium|icloud|apple music|apple one|subscription|membership)\b/,
-    ent: /\b(movie|movies|cinema|pvr|inox|concert|bookmyshow|game|games|party|drinks|bar|club|pub|outing|event)\b/,
-    health: /\b(gym|fitness|yoga|vitamins|supplements|therapy|dentist|eye)\b/,
+    ent: /\b(movie|movies|cinema|pvr|inox|concert|bookmyshow|game|games|gaming|party|drinks|bar|club|pub|outing|event|bowling|arcade|museum|theatre|theater|standup|stand-up|comedy show|play|zoo|amusement)\b/,
+    health: /\b(gym|fitness|yoga|vitamins|supplements?|protein|whey|therapy|dentist|eye|spectacles|glasses|lenses)\b/,
     bizSoftware: /\b(software|figma|canva|notion|ahrefs|semrush|chatgpt|claude|domain|hosting|wordpress|grammarly|adobe|zoom|slack|tool|tools|saas|api)\b/,
-    bizEquip: /\b(laptop|monitor|keyboard|mouse|headphones|headset|webcam|mic|microphone|equipment|desk|chair|charger|ssd|ipad|macbook)\b/,
+    bizEquip: /\b(printer|ink|scanner|router|laptop|monitor|keyboard|mouse|headphones|headset|webcam|mic|microphone|equipment|desk|chair|charger|ssd|ipad|macbook)\b/,
+    foodApp: /\b(uber eats|swiggy|zomato|eatsure|dominos|domino's|mcdonalds|kfc)\b/,
+    homeShop: /\b(curtains?|furniture|sofa|mattress|bedsheets?|pillows?|cushions?|utensils|cookware|decor|appliance|mixer|fridge|washing machine|bulbs?|home decor)\b/,
+    homeMisc: /\b(gas cylinder|cylinder|lpg|maid|cook|plumber|electrician|carpenter|rent|society maintenance|water bill|repair|repairs|pest control|cleaning|laundry|ironing|dhobi|house help)\b/,
     cowork: /\b(cowork|co-work|coworking|co-working|wework|office space)\b/,
     work: /\b(work|business|client|office)\b/
   };
@@ -260,8 +268,9 @@
     const has = k => R[k].test(t);
     const famTrip = has('fam') && (has('trip') || has('flight') || has('train') || has('stay') || has('visa'));
     // medical for parents
-    if (has('med') && has('mom') && !has('dad')) return ['mommed', null];
-    if (has('med') && has('dad') && !has('mom')) return ['dadmed', null];
+    const goingSomewhere = has('cab') || has('train') || has('flight');
+    if (has('med') && has('mom') && !has('dad') && !goingSomewhere) return ['mommed', null];
+    if (has('med') && has('dad') && !has('mom') && !goingSomewhere) return ['dadmed', null];
     if (has('insurance')) return ['family', 'Health Insurance'];
     // gifts
     if (has('gift')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
@@ -276,6 +285,8 @@
       const sub = travelSub || (has('food') ? 'Food' : 'Misc');
       return ['famtravel', sub];
     }
+    if (has('grocery')) return ['household', 'Grocery'];
+    if (has('foodApp')) return [has('home') ? 'household' : 'personal', 'Food'];
     if (travelSub || has('trip')) {
       if (has('home')) return ['household', 'Travel'];
       return ['personal', 'Travel'];
@@ -286,6 +297,9 @@
     if (has('mobile')) return ['personal', 'Internet'];
     if (has('internet')) return ['household', 'Internet'];
     if (has('grocery')) return ['household', 'Grocery'];
+    if (has('homeShop')) return ['household', 'Shopping'];
+    if (has('homeMisc')) return ['household', 'Misc'];
+    if (has('health') && !has('med')) return ['personal', 'Health'];
     if (has('subs')) return ['personal', 'Subscriptions'];
     if (has('maint')) return ['personal', 'Personal Maintenance'];
     if (has('med') || has('health')) return ['personal', 'Health'];
@@ -304,9 +318,20 @@
   }
 
   /* ---------- learning ---------- */
+  // Words too common to learn from: the rules already understand them, or they say nothing about where money goes.
+  const GENERIC = new Set(('spent spend bought buy paid pay order ordered payment bill bills ticket tickets new trip family fam home house ' +
+    'for the and with from to at on in of my our a an rupees rupee rs inr today yesterday last week month this that some stuff thing things ' +
+    'ko ne ki ka ke se diye diya kiye kiya liye liya wala wali hai tha thi aur bhi ' +
+    'small big quick extra another other misc got gave sent').split(' '));
+  function isLearnable(w) {
+    if (w.length < 3 || GENERIC.has(w) || LEARN_STOP.has(w) || (w in NUMW) || (w in BIG) || /^\d/.test(w)) return false;
+    for (const k in R) if (R[k].test(w)) return false; // the rules already know this word
+    if (FAMILY_WORDS.test(w)) return false;
+    return true;
+  }
   const LEARN_STOP = new Set([...STOP, 'spent', 'spend', 'bought', 'for', 'the', 'and', 'paid', 'rs', 'rupees', 'today', 'yesterday', 'bill']);
   function learnTokens(t) {
-    return [...new Set(t.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !LEARN_STOP.has(w) && !(w in NUMW) && !(w in BIG)))];
+    return [...new Set(t.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(isLearnable))];
   }
   function learnedMatch(t, learn) {
     let hit = null;
@@ -315,6 +340,12 @@
       if (v && (!hit || v.at > hit.at)) hit = v;
     }
     return hit;
+  }
+  // Drop remembered words that are now considered too generic (cleans up older memories).
+  function cleanLearn(learn) {
+    const out = {};
+    for (const k in learn) if (isLearnable(k)) out[k] = learn[k];
+    return out;
   }
 
   /* ---------- main ---------- */
@@ -364,9 +395,26 @@
       d.sub = /\bgold\b/.test(tt) ? 'Physical Gold' : 'SIPs/Stocks';
     } else {
       const learned = learnedMatch(tt, learn);
-      const [b, s, ok] = learned ? settle([learned.bucket, learned.sub]) : classifyExpense(tt);
-      d.bucket = b; d.sub = s;
-      if (!ok || (b === 'misc' && !learned)) d.confident = false;
+      const rule = classifyExpense(tt); // [bucket, sub, ok]
+      let b = rule[0], sb = rule[1], ok = rule[2] && rule[0] !== 'misc';
+      if (learned) {
+        const lb = settle([learned.bucket, learned.sub]);
+        if (lb[2]) {
+          if (lb[0] === b) { if (!sb) sb = lb[1]; }               // same bucket: the rules pick the more specific sub-bucket
+          else {
+            const bk = bucketById(lb[0]);
+            b = lb[0];                                               // you've moved this word before: your choice wins
+            // work out the sub-bucket as if the sentence had said the context word for that bucket
+            const BIAS = { famtravel: ' family trip', household: ' home', business: ' work' };
+            const again = BIAS[b] ? settle(rawClassify(tt + BIAS[b])) : null;
+            if (again && again[0] === b && again[1]) sb = again[1];
+            else sb = bk && rule[1] && bk.subs.includes(rule[1]) ? rule[1] : lb[1];
+          }
+          ok = true;
+        }
+      }
+      d.bucket = b; d.sub = sb;
+      if (!ok) d.confident = false;
     }
     if (d.amount === null) d.confident = false;
     return d;
@@ -375,11 +423,7 @@
   function learnFrom(raw, bucket, sub, learn) {
     const t = String(raw || '').toLowerCase();
     const now = Date.now();
-    for (const w of learnTokens(t)) {
-      // don't learn generic family/home words: they steer rules already
-      if (FAMILY_WORDS.test(w) || R.home.test(w)) continue;
-      learn[w] = { bucket, sub, at: now };
-    }
+    for (const w of learnTokens(t)) learn[w] = { bucket, sub, at: now };
     return learn;
   }
 
@@ -416,7 +460,7 @@
     return out;
   }
 
-  g.XT = { DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, setBuckets, effectOf, toRow, SHEET_HEAD, draftToEntries, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
@@ -517,9 +561,12 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.pull) {
     var log = logSheet(); var last = log.getLastRow(); var out = [];
     if (last > 1) log.getRange(2, 1, last - 1, HEAD.length).getValues().forEach(function (r) {
-      if (String(r[0]).indexOf('s_') === 0 && r[17]) { try { out.push(JSON.parse(r[17])); } catch (_) {} }
+      if (r[17]) { try { out.push(JSON.parse(r[17])); } catch (_) {} }  // every entry, so a fresh install can restore everything
     });
-    return json({ ok: true, entries: out });
+    var props = PropertiesService.getScriptProperties(), bl = null, cx = null;
+    try { bl = JSON.parse(props.getProperty('buckets') || 'null'); } catch (_) {}
+    try { cx = JSON.parse(props.getProperty('ctx') || 'null'); } catch (_) {}
+    return json({ ok: true, entries: out, buckets: bl, ctx: cx });
   }
   return json({ ok: true, app: 'sterling' });
 }

@@ -1,0 +1,189 @@
+# text | type | bucket | sub | person   (blank = don't care / none)
+# --- Personal ---
+Swiggy 450 | expense | personal | Food
+Zomato order 620 | expense | personal | Food
+coffee 180 at Starbucks | expense | personal | Food
+lunch with friends 900 | expense | personal | Food
+dinner at a restaurant 2400 | expense | personal | Food
+bought a dress from Myntra 1800 | expense | personal | Shopping
+Amazon order 1299 | expense | personal | Shopping
+new shoes 3500 | expense | personal | Shopping
+Flipkart 799 earphones | expense | personal | Shopping
+Nykaa 1450 | expense | personal | Personal Maintenance
+Nykaa order lipstick 899 | expense | personal | Personal Maintenance
+haircut 600 | expense | personal | Personal Maintenance
+salon 2200 | expense | personal | Personal Maintenance
+manicure 900 | expense | personal | Personal Maintenance
+skincare 1200 | expense | personal | Personal Maintenance
+waxing 700 | expense | personal | Personal Maintenance
+Uber 230 | expense | personal | Travel
+Rapido 90 | expense | personal | Travel
+auto 120 | expense | personal | Travel
+metro card recharge 500 | expense | personal | Travel
+flight to Bangalore 6500 | expense | personal | Travel
+train ticket 850 | expense | personal | Travel
+petrol 2000 | expense | personal | Travel
+phone recharge 299 | expense | personal | Internet
+Jio recharge 719 | expense | personal | Internet
+mobile data pack 199 | expense | personal | Internet
+gym membership 2500 | expense | personal | Health
+doctor 800 | expense | personal | Health
+medicines 450 | expense | personal | Health
+dentist 1500 | expense | personal | Health
+protein powder 2800 | expense | personal | Health
+movie tickets 700 | expense | personal | Entertainment
+concert 3000 | expense | personal | Entertainment
+PVR 560 | expense | personal | Entertainment
+drinks at the bar 1800 | expense | personal | Entertainment
+bowling 900 | expense | personal | Entertainment
+Netflix 649 | expense | personal | Subscriptions
+Spotify 119 | expense | personal | Subscriptions
+YouTube premium 129 | expense | personal | Subscriptions
+iCloud 75 | expense | personal | Subscriptions
+Amazon Prime 1499 | expense | personal | Subscriptions
+random stuff 200 | expense | misc |
+# --- Household ---
+Blinkit groceries 860 | expense | household | Grocery
+Zepto 540 | expense | household | Grocery
+vegetables 300 | expense | household | Grocery
+milk 70 | expense | household | Grocery
+BigBasket order 2300 | expense | household | Grocery
+DMart 1900 | expense | household | Grocery
+electricity bill 2100 | expense | household | Electricity
+light bill 1800 | expense | household | Electricity
+wifi bill 999 | expense | household | Internet
+Airtel broadband 1178 | expense | household | Internet
+home internet 899 | expense | household | Internet
+curtains for the house 2400 | expense | household | Shopping
+home dinner order 900 | expense | household | Food
+pizza for home 750 | expense | household | Food
+movie night at home snacks 400 | expense | household | Food
+gas cylinder 950 | expense | household | Misc
+maid salary 4000 | expense | household | Misc
+plumber 500 | expense | household | Misc
+house rent 18000 | expense | household | Misc
+# --- Family ---
+sent mom 5000 | expense | family | Mom Allowance
+gave mummy 3000 | expense | family | Mom Allowance
+mom allowance 10000 | expense | family | Mom Allowance
+transferred dad 8000 | expense | family | Dad Allowance
+papa 2000 | expense | family | Dad Allowance
+Krishna allowance 3k | expense | family | Krishna Allowance
+gave bro 1500 | expense | family | Krishna Allowance
+sent Krishna 2000 for college | expense | family | Krishna Allowance
+health insurance premium 24000 | expense | family | Health Insurance
+paid health insurance for dad 18000 | expense | family | Health Insurance
+mediclaim renewal 21000 | expense | family | Health Insurance
+mummy ko 5000 diye | expense | family | Mom Allowance
+bhai ko 2000 diye | expense | family | Krishna Allowance
+# --- Medical ---
+mom medicines 1200 | expense | mommed |
+mom's doctor appointment 900 | expense | mommed |
+blood test for mom 1500 | expense | mommed |
+dad doctor visit 800 | expense | dadmed |
+papa ki dawai 650 | expense | dadmed |
+dad's physiotherapy 2000 | expense | dadmed |
+# --- Fam Travel ---
+paid for cab 450 rupees for a family trip to Ladakh | expense | famtravel | Cab
+flight tickets for family trip to Goa 18000 | expense | famtravel | Flight
+hotel for our family vacation 12000 | expense | famtravel | Accommodation
+train tickets for mom and dad 3200 | expense | famtravel | Train
+Uber with mom 300 | expense | famtravel | Cab
+visa fees for family trip 9000 | expense | famtravel | Visa
+dinner on family trip 2600 | expense | famtravel | Food
+Airbnb for family trip to Manali 15000 | expense | famtravel | Accommodation
+souvenirs on our family trip 800 | expense | famtravel | Misc
+# --- Gifts ---
+gift for Maau 2500 | expense | gifts | Maau Maau
+birthday present for Maau 4000 | expense | gifts | Maau Maau
+birthday gift 1500 | expense | gifts | Others
+wedding gift for a friend 5000 | expense | gifts | Others
+# --- Business ---
+Figma subscription 1000 | expense | business | Software & Tools
+Ahrefs 8300 | expense | business | Software & Tools
+ChatGPT plus 1950 | expense | business | Software & Tools
+Claude subscription 1700 | expense | business | Software & Tools
+domain renewal 900 | expense | business | Software & Tools
+new monitor 15k | expense | business | Equipment
+laptop for work 104000 | expense | business | Equipment
+keyboard 4500 | expense | business | Equipment
+coworking pass 4000 | expense | business | Co-working
+WeWork day pass 800 | expense | business | Co-working
+work internet 1200 | expense | business | Internet
+# --- Income ---
+Taco paid 1200 dollars | income | income | Taco
+Taco payment 85000 | income | income | Taco
+received 50000 from Qualtivate | income | income | Qualtivate
+Qualtivate invoice paid 40000 | income | income | Qualtivate
+one lakh twenty thousand from taco | income | income | Taco
+salary credited 90000 | income | income | Other
+# --- Loans ---
+Lent Rahul 2000 | lent | loans | | Rahul
+Gave Rahul two thousand, he will return it next week | lent | loans | | Rahul
+loaned Priya 5000 | lent | loans | | Priya
+Got 1500 back from Rahul | repaid_to_me | loans | | Rahul
+Rahul returned 500 | repaid_to_me | loans | | Rahul
+Priya paid me back 2000 | repaid_to_me | loans | | Priya
+Rahul ne 500 wapas kiye | repaid_to_me | loans | | Rahul
+Borrowed 1000 from Amit | borrowed | loans | | Amit
+Amit lent me 3000 | borrowed | loans | | Amit
+Paid back Neha 300 | repaid_by_me | loans | | Neha
+I returned 1000 to Amit | repaid_by_me | loans | | Amit
+# --- Splits ---
+Dinner 3000 split with Priya | expense | personal | Food
+Lunch 1200, Priya owes me 400 | expense | personal | Food
+# --- Investments / refunds ---
+SIP 10000 | investment | investments | SIPs/Stocks
+invested 5000 in mutual funds | investment | investments | SIPs/Stocks
+bought stocks 20000 | investment | investments | SIPs/Stocks
+bought gold coin 25000 | investment | investments | Physical Gold
+Amazon refund 799 | refund | personal | Shopping
+Swiggy refund 250 | refund | personal | Food
+# --- Dictation quirks / amounts ---
+Swiggy four ₹50 | expense | personal | Food
+Uber two ₹30 | expense | personal | Travel
+coffee 180 yesterday | expense | personal | Food
+cab 400 on the 5th | expense | personal | Travel
+Rs. 1,250 Blinkit | expense | household | Grocery
+₹3,499 Myntra | expense | personal | Shopping
+# --- round 2: different phrasings ---
+paid 450 for Swiggy | expense | personal | Food
+450 Swiggy | expense | personal | Food
+ordered biryani 350 | expense | personal | Food
+spent 2k on groceries at Blinkit yesterday | expense | household | Grocery
+booked a cab to the airport 800 | expense | personal | Travel
+recharged my phone 299 | expense | personal | Internet
+bought lipstick from Nykaa 899 | expense | personal | Personal Maintenance
+family dinner at home 1200 | expense | household | Food
+Netflix subscription renewal 649 | expense | personal | Subscriptions
+renewed health insurance for parents 30000 | expense | family | Health Insurance
+Ola outstation with family 4500 | expense | famtravel | Cab
+IRCTC tickets for parents 2400 | expense | famtravel | Train
+hotel booking for trip with mom 6000 | expense | famtravel | Accommodation
+gift for mom's birthday 3000 | expense | gifts | Others
+flowers for Maau 800 | expense | gifts | Maau Maau
+dinner with Maau 2200 | expense | personal | Food
+Canva pro 499 | expense | business | Software & Tools
+printer ink 900 | expense | business | Equipment
+co-working rent 6000 | expense | business | Co-working
+rent 18000 | expense | household | Misc
+Urban Company cleaning 699 | expense | household | Misc
+society maintenance 3000 | expense | household | Misc
+cook salary 6000 | expense | household | Misc
+Apollo pharmacy 560 | expense | personal | Health
+Practo consultation 500 | expense | personal | Health
+1mg order for mom 900 | expense | mommed |
+PharmEasy medicines for dad 1400 | expense | dadmed |
+water bill 400 | expense | household | Misc
+electricity 2100 | expense | household | Electricity
+Hotstar 299 | expense | personal | Subscriptions
+spa 3500 | expense | personal | Personal Maintenance
+eyebrows threading 60 | expense | personal | Personal Maintenance
+BookMyShow 650 | expense | personal | Entertainment
+Uber Eats 300 | expense | personal | Food
+Swiggy Instamart 640 | expense | household | Grocery
+Zomato for home 800 | expense | household | Food
+fuel for the car 3000 | expense | personal | Travel
+parking 100 | expense | personal | Travel
+toll 230 | expense | personal | Travel
+cab for mom to the hospital 350 | expense | famtravel | Cab
