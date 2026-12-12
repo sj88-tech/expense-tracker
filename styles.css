@@ -5,7 +5,7 @@
   --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,system-ui,sans-serif;font-size:15px;overscroll-behavior:none}
+html,body{touch-action:manipulation;margin:0;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,system-ui,sans-serif;font-size:15px;overscroll-behavior:none}
 button,input,select,textarea{font:inherit;color:inherit}
 input,select,textarea{font-size:16px}
 .num{font-family:'Space Grotesk',Inter,sans-serif;font-variant-numeric:tabular-nums}
@@ -106,3 +106,5 @@ textarea.say{width:100%;min-height:110px;background:var(--surface);border:1px so
 .listening{animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 8px rgba(230,232,235,.10),0 0 0 18px rgba(230,232,235,.04)}50%{box-shadow:0 0 0 14px rgba(230,232,235,.14),0 0 0 28px rgba(230,232,235,.05)}}
 .micbig{width:84px;height:84px;border-radius:42px;border:0;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;align-self:center}
+
+button,a,input,select,textarea,label{touch-action:manipulation}

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.6.1';
+  const VERSION = '1.7.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -229,6 +229,7 @@
         <span style="width:48px;height:48px;border-radius:24px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICON.mic}</span>
         <span style="flex:1"><span style="display:block;font-weight:600;font-size:15px;color:var(--bright)">Log something</span><span class="small muted">Say “Swiggy 450” or “Lent Rahul 2,000”</span></span>
       </button>
+      <button class="link" data-act="manual" style="align-self:center;margin-top:-10px">Or add an entry manually</button>
       ${backupCard()}
       <div class="between"><h2>Budgets</h2><button class="link" data-act="settings">${budgetCards ? 'Edit' : 'Set up'}</button></div>
       ${budgetCards ? `<div class="col" style="gap:10px">${budgetCards}</div>` : `<div class="card empty" style="padding:18px">Set a monthly limit for any bucket and you'll get warnings at 90% and when you go over.</div>`}
@@ -389,7 +390,7 @@
 
   /* ================= capture (quick log) ================= */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null; let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false; let silenceTimer = null;
+  let wantListen = false; let listening = false; let baseText = ''; let lastHeard = 0; let quickDraft = null; let autoTry = false; let silenceTimer = null;
   const SILENCE = 8000; // ms of quiet before we treat it as finished
   function openCapture(prefill, opts) {
     opts = opts || {};
@@ -402,6 +403,7 @@
       <div style="flex:1"></div>
       <div class="small muted" id="capHint" style="text-align:center;line-height:1.5">${SR ? 'Take your time. It stops on its own after 8 seconds of quiet.' : 'Tap the box, then the <b>mic on your keyboard</b>.'}</div>
       ${SR ? `<button class="micbig" id="micBtn" data-act="mic" aria-label="Start listening">${ICON.mic}</button>` : ''}
+      <button class="link" data-act="manual" style="align-self:center">Fill in a form instead</button>
       <button class="btn" id="doneBtn" data-act="done">${SR ? 'Done' : 'Preview'}</button>
     </div>`;
     setCapUI();
@@ -416,29 +418,22 @@
     if (h) h.innerHTML = listening ? 'Take your time. It stops on its own after 8 seconds of quiet, or tap <b>Done</b>.' : quickDraft ? 'Tap the mic to add more, or edit the text.' : 'Tap the mic and speak, or type.';
     if (d) { d.style.display = listening || !quickDraft ? '' : 'none'; d.textContent = listening ? 'Done' : 'Preview'; }
   }
-  function clearSilence() { if (silenceTimer) { clearInterval(silenceTimer); silenceTimer = null; } }
-  function killRec() { clearSilence(); if (rec) { const r = rec; rec = null; r.onend = null; r.onresult = null; r.onerror = null; try { r.abort(); } catch (_) {} } }
-  function startListening() {
-    if (!SR) return;
-    killRec();
-    const box = $('#say'); if (!box) return;
-    baseText = box.value.trim(); wantListen = true; lastHeard = Date.now();
-    quickDraft = null; const qp = $('#quickPreview'); if (qp) qp.innerHTML = '';
-    spawnRec();
-  }
-  function spawnRec() {
+  // One listener, reused every time. iPhone Safari can go deaf if a new one is created per use.
+  let recog = null; let running = false; let finishing = false; let gotWords = false; let deafTimer = null;
+  function getRecog() {
+    if (recog) return recog;
     const r = new SR();
     r.lang = 'en-IN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onstart = () => { running = true; };
     r.onresult = ev => {
-      if (rec !== r) return;
+      if (!wantListen && !finishing) return;
       let fin = '', interim = '';
       for (let i = 0; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; }
       const heard = (fin + ' ' + interim).replace(/\s+/g, ' ').trim();
-      if (heard) { lastHeard = Date.now(); autoTry = false; }
+      if (heard) { lastHeard = Date.now(); autoTry = false; gotWords = true; clearTimeout(deafTimer); }
       const b = $('#say'); if (b) b.value = [baseText, heard].filter(Boolean).join(' ');
     };
     r.onerror = ev => {
-      if (rec !== r) return;
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
         wantListen = false;
         if (autoTry) { autoTry = false; return; } // iPhone may need a tap before the mic can start: just wait for it
@@ -447,29 +442,53 @@
       }
     };
     r.onend = () => {
-      if (rec !== r) return;
-      const b = $('#say'); baseText = b ? b.value.trim() : baseText;
-      // iPhone ends recognition on its own after a pause: quietly start again unless you tapped Done
-      // or it's been silent for 25 seconds.
+      running = false;
+      const b = $('#say'); if (b) baseText = b.value.trim();
+      // iPhone ends listening on its own after a pause: quietly carry on unless you tapped Done or it's been quiet for 8 seconds
       if (wantListen && layer && layer.kind === 'capture' && Date.now() - lastHeard < SILENCE) {
-        try { spawnRec(); return; } catch (_) {}
+        setTimeout(() => { if (wantListen && !safeStart()) { wantListen = false; listening = false; clearSilence(); setCapUI(); } }, 150);
+        return;
       }
-      rec = null; listening = false; wantListen = false; clearSilence();
-      if (b && b.value.trim()) showQuickPreview(); else setCapUI();
+      const wasFinishing = finishing;
+      listening = false; wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
+      if (!layer || layer.kind !== 'capture') return;
+      if (b && b.value.trim() && (wasFinishing || gotWords)) showQuickPreview(); else setCapUI();
     };
-    try {
-      r.start(); rec = r; listening = true; setCapUI();
+    recog = r; return r;
+  }
+  function safeStart() {
+    const r = getRecog();
+    if (running) return true;
+    try { r.start(); listening = true; setCapUI(); return true; } catch (e) { return false; }
+  }
+  function showDeaf() {
+    const s = $('#capState'); if (s) s.textContent = 'Not hearing anything';
+    const h = $('#capHint'); if (h) h.innerHTML = 'The mic is on but no words are coming through. Tap <b>Done</b>, then tap the box and use the <b>mic on your keyboard</b>. Closing Sterling fully and reopening also resets it.';
+  }
+  function clearSilence() { if (silenceTimer) { clearInterval(silenceTimer); silenceTimer = null; } }
+  function startListening() {
+    if (!SR) return;
+    const box = $('#say'); if (!box) return;
+    baseText = box.value.trim(); wantListen = true; finishing = false; gotWords = false; lastHeard = Date.now();
+    quickDraft = null; const qp = $('#quickPreview'); if (qp) qp.innerHTML = '';
+    const begin = () => {
+      if (!safeStart()) { wantListen = false; listening = false; setCapUI(); showDeaf(); return; }
       if (!silenceTimer) silenceTimer = setInterval(() => { if (listening && wantListen && Date.now() - lastHeard > SILENCE) finishListening(); }, 400);
-    }
-    catch (e) { rec = null; listening = false; wantListen = false; setCapUI(); }
+      clearTimeout(deafTimer); deafTimer = setTimeout(() => { if (listening && !gotWords) showDeaf(); }, 5000);
+    };
+    if (running) { try { recog.stop(); } catch (_) {} setTimeout(begin, 300); } else begin();
   }
   function finishListening() {
-    // stop() (not abort) lets the last words arrive before onend fires
-    wantListen = false; clearSilence();
-    if (rec) { try { rec.stop(); } catch (_) { killRec(); listening = false; showQuickPreview(); } }
-    else showQuickPreview();
+    // stop() lets the last words arrive before onend fires
+    wantListen = false; finishing = true; clearSilence(); clearTimeout(deafTimer);
+    if (running && recog) { try { recog.stop(); } catch (_) { running = false; listening = false; finishing = false; showQuickPreview(); } }
+    else { listening = false; finishing = false; showQuickPreview(); }
   }
-  function stopListening() { wantListen = false; killRec(); listening = false; }
+  function stopListening() {
+    wantListen = false; finishing = false; clearSilence(); clearTimeout(deafTimer);
+    if (running && recog) { try { recog.stop(); } catch (_) {} }
+    listening = false;
+  }
   function buildDraft(text) {
     const d = parseText(text, { today: new Date(), people: people(), incomeSources: settings.incomeSources, learn });
     parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
@@ -556,7 +575,7 @@
     }
     const usd = d.currency === 'USD';
     $('#layer').innerHTML = `<div class="overlay">
-      <div class="between"><button class="iconbtn" data-act="${editingId ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : 'Review'}</h1><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="${editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.manual ? 'Add entry' : 'Review'}</h1><span style="width:44px"></span></div>
       ${d.raw ? `<div class="small muted" style="text-align:center;font-style:italic">“${esc(d.raw)}”</div>` : ''}
       <div style="text-align:center">
         <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${usd ? '$' : '₹'}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
@@ -569,7 +588,7 @@
       ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Fixes teach the parser.</div>'}
       <div style="flex:1"></div>
       <button class="btn" data-act="save">${editingId ? 'Save changes' : 'Save entry'}</button>
-      ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : '<button class="btn ghost" data-act="again">Record again</button>'}
+      ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : d.manual ? '' : '<button class="btn ghost" data-act="again">Record again</button>'}
     </div>`;
     updateDerived();
   }
@@ -1051,6 +1070,7 @@
       case 'toreview': toReview(); break;
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
       case 'recapture': { const raw = draft && draft.raw; closeLayer(); openCapture(raw || ''); break; }
+      case 'manual': closeLayer(); draft = { type: 'expense', amount: null, currency: 'INR', rate: settings.usdRate || 85, date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false, manual: true }; parsedCat = null; editingId = null; openReview(); setTimeout(() => { const a = $('#f_amt'); if (a) a.focus(); }, 60); break;
       case 'again': closeLayer(); openCapture(''); break;
       case 'close': closeLayer(); render(); break;
       case 'settings': openSettings(); break;
