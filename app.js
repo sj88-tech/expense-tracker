@@ -240,15 +240,13 @@
     const book = loanBook();
     const owedToMe = Object.values(book).reduce((s, p) => s + Math.max(0, p.net), 0);
     const budgets = settings.budgets || {};
-    const totalBudget = BUCKETS.reduce((s, b) => s + (Number(budgets[b.id]) || 0), 0);
     const now = new Date(); const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const daysLeft = daysInMonth - now.getDate();
-    const pctAll = totalBudget ? Math.round(t.spend / totalBudget * 100) : 0;
     const byB = spendByBucket(e => e.date.slice(0, 7) === m);
     const hr = now.getHours();
     const greet = hr < 5 ? 'Up late' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
 
-    // "This month": every bucket with a limit, then your biggest spenders, at least three rows
+    // "This month": every bucket with a budget, then your biggest spenders, at least three rows
     const withLimit = BUCKETS.filter(b => Number(budgets[b.id]) > 0);
     const others = BUCKETS.filter(b => !(Number(budgets[b.id]) > 0) && byB[b.id] && byB[b.id].total > 0).sort((a, b) => byB[b.id].total - byB[a.id].total);
     const pad = BUCKETS.filter(b => !withLimit.includes(b) && !others.includes(b)); // early in the month, still offer a few to set limits on
@@ -258,12 +256,12 @@
       const spent = byB[b.id] ? byB[b.id].total : 0; const lim = Number(budgets[b.id]) || 0;
       const pct = lim ? Math.min(100, spent / lim * 100) : spent / maxSpent * 100;
       const col = lim && spent > lim ? 'var(--bad)' : lim && spent >= lim * 0.9 ? 'var(--warn)' : b.color;
-      const state = !lim ? '' : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Limit reached</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
-      return `<button class="brow" data-act="limit" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: ${lim ? 'change' : 'set'} monthly limit">
+      const state = !lim ? '' : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Budget used up</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
+      return `<button class="brow" data-act="limit" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: ${lim ? 'change' : 'set'} monthly budget">
         <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>
         <span class="num">${money(spent)}${lim ? `<span class="muted" style="font-size:13px"> / ${money(lim)}</span>` : ''}</span></div>
         <div class="bar" style="margin-top:8px"><i style="width:${pct}%;background:${col}"></i></div>
-        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : '<span class="addlim">+ Set limit</span>'}</div></button>`;
+        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : '<span class="addlim">+ Set budget</span>'}</div></button>`;
     }).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
@@ -278,8 +276,7 @@
         <div class="small muted">Spent this month</div>
         <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:2px;color:var(--bright)">${money(t.spend)}</div>
         <div class="small muted" style="margin-top:4px;font-size:13px">Earned <span class="num" style="color:var(--good)">${money(t.income)}</span> · <button data-act="tab" data-v="people" style="all:unset;cursor:pointer">Owed to you <span class="num" style="color:var(--warn)">${money(owedToMe)}</span></button></div>
-        ${totalBudget ? `<div class="bar" style="margin-top:12px"><i style="width:${Math.min(100, pctAll)}%;background:${pctAll > 100 ? 'var(--bad)' : pctAll >= 90 ? 'var(--warn)' : '#D4D8DD'}"></i></div>
-        <div class="between small muted" style="margin-top:6px"><span>${pctAll}% of your ${money(totalBudget)} in limits</span><span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>` : ''}
+        ${monthBudgetBar(m, daysLeft)}
         <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-top:16px">
           <button class="btn" data-act="capture" data-m="speak" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px">${ICON.micS}Speak</button>
           <button class="btn ghost" data-act="capture" data-m="scan" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;font-size:15px;font-weight:600;color:var(--text);background:#24272B;border-color:#33373D">${ICON.cam}Scan bill</button>
@@ -288,8 +285,8 @@
       </div>
       ${backupCard()}
       <div>
-        <div class="between"><h2>This month</h2><button class="link" data-act="limits">Limits</button></div>
-        ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to set a monthly limit, and Sterling warns you at 90% and when you go over.</div>`}
+        <div class="between"><h2>This month</h2><button class="link" data-act="limits">Budgets</button></div>
+        ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to give it a monthly budget, and Sterling warns you at 90% and when you go over.</div>`}
       </div>
       <div class="between"><h2>Recent</h2><button class="link" data-act="tab" data-v="activity">See all</button></div>
       ${recent.length ? `<div class="list">${recent.map(entryRow).join('')}</div>` : `<div class="card empty">Tap <b>Speak</b> and say something like<br>“Swiggy 450” or “Lent Rahul 2,000”.</div>`}
@@ -297,7 +294,72 @@
     </div>`;
   }
 
-  /* ---------- monthly limits: set from Home or Settings in one small sheet ---------- */
+  /* ---------- monthly budget: one number for the whole month, you choose what counts ---------- */
+  // settings.monthBudget = { amount, family: bool, invest: bool }. Day-to-day spending always counts.
+  const MB = () => settings.monthBudget || { amount: 0, family: false, invest: false };
+  const hasFamily = () => !!bucketById('family');
+  function budgetParts(m, opts) {
+    const o = opts || MB(); const inM = e => e.date.slice(0, 7) === m;
+    const t = totals(inM); const fam = (spendByBucket(inM).family || { total: 0 }).total;
+    const day = t.spend - fam;
+    return { day, fam, invest: t.invest, counted: day + (o.family ? fam : 0) + (o.invest ? t.invest : 0) };
+  }
+  // what the bucket budgets add up to, among the buckets the monthly budget counts
+  function bucketBudgetSum(o) {
+    const bud = settings.budgets || {}; o = o || MB();
+    return BUCKETS.reduce((s, b) => s + (b.id === 'family' && !o.family ? 0 : b.id === 'invest' && !o.invest ? 0 : (Number(bud[b.id]) || 0)), 0);
+  }
+  let mbDraft = null;
+  function openMonthBudget(keep) {
+    const m = todayYmd().slice(0, 7);
+    if (!keep || !mbDraft) mbDraft = Object.assign({ amount: 0, family: false, invest: false }, MB());
+    const o = mbDraft; const cur = budgetParts(m, o); const last = budgetParts(shiftMonth(m, -1), o);
+    const roundUp = v => Math.ceil(v / 1000) * 1000;
+    const amt = o.amount || 0;
+    const sugg = [...new Set([last.counted > 0 ? roundUp(last.counted) : 0, roundUp(Math.max(cur.counted, last.counted) * 1.1)].filter(v => v > 0 && v !== amt))].slice(0, 3);
+    const sw = (k, name, hint) => `<div class="item" style="padding:12px 14px"><span class="grow"><span style="display:block;font-size:15px">${name}</span><span class="small muted">${hint}</span></span><button class="switch" role="switch" aria-checked="${!!o[k]}" aria-label="Count ${name}" data-act="mbtog" data-k="${k}"><span></span></button></div>`;
+    const typed = $('#mb_amt') ? $('#mb_amt').value : (amt ? Math.round(amt).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]) : '');
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:17px">Monthly budget</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-4px">One number for your whole month. Bucket budgets work on their own, inside it.</div>
+      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="mb_amt" inputmode="numeric" placeholder="No monthly budget" value="${esc(typed)}" aria-label="Monthly budget"></div>
+      ${sugg.length ? `<div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="mbfill" data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
+      <div class="cap" style="margin-top:4px">What counts toward it</div>
+      <div class="list">
+        <div class="item" style="padding:12px 14px"><span class="grow"><span style="display:block;font-size:15px">Day-to-day spending</span><span class="small muted">${money(cur.day)} this month · always counts</span></span><span class="tick on" aria-hidden="true">✓</span></div>
+        ${hasFamily() || cur.fam ? sw('family', 'Money sent to family', `${money(cur.fam)} this month · your Family bucket`) : ''}
+        ${sw('invest', 'Investments', `${money(cur.invest)} this month · SIPs, stocks, savings`)}
+      </div>
+      <div class="small muted" style="line-height:1.5">Some people budget for family and investments, others keep them apart. Either is fine.</div>
+      <div class="card" style="padding:12px 14px;font-size:14px">So far this month: <b class="num" style="color:var(--bright)">${money(cur.counted)}</b> counts toward it${last.counted ? ` <span class="muted">· ${money(last.counted)} last month</span>` : ''}</div>
+      <button class="btn" data-act="mbsave">${amt ? 'Update budget' : 'Set budget'}</button>
+      ${amt ? `<button class="btn ghost" data-act="mbrm" style="color:var(--bad)">Remove monthly budget</button>` : ''}`);
+  }
+  function setMonthBudget(n) {
+    const prev = settings.monthBudget ? Object.assign({}, settings.monthBudget) : null;
+    const o = Object.assign({}, mbDraft || MB(), { amount: n > 0 ? n : 0 });
+    if (n > 0) settings.monthBudget = o; else if (settings.monthBudget) settings.monthBudget = Object.assign(o, { amount: 0 });
+    mbDraft = null; settings.ctxAt = 0; persist(); closePicker();
+    setUndo(() => { settings.monthBudget = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(); });
+    if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
+    toast(n > 0 ? `Monthly budget: ${money(n)}` : 'Monthly budget removed', true);
+  }
+  // the bar under "Spent this month": only your monthly budget, never the bucket budgets added up
+  function monthBudgetBar(m, daysLeft) {
+    const o = MB(); const days = `<span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span>`;
+    if (!(o.amount > 0)) return `<div class="between small muted" style="margin-top:10px"><button class="link" data-act="monthbud" style="font-size:13px">+ Set a monthly budget</button>${days}</div>`;
+    const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
+    const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
+    const left = o.amount - p.counted;
+    const part = p.counted !== totals(e => e.date.slice(0, 7) === m).spend ? `${money(p.counted)} counted · ` : '';
+    const line = pct > 100 ? `<span style="color:var(--bad)">${money(-left)} over your ${money(o.amount)} monthly budget</span>`
+      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of ${money(o.amount)} monthly budget</span>`;
+    return `<button data-act="monthbud" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: change">
+      <div class="bar" style="margin-top:12px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
+      <div class="between small muted" style="margin-top:6px">${line}${days}</div></button>`;
+  }
+
+  /* ---------- bucket budgets: set from Home or Settings in one small sheet ---------- */
   let limFrom = null;
   function openLimit(id) {
     const b = bucketById(id); if (!b) return;
@@ -310,19 +372,21 @@
     showSheet(`<div class="grab"></div>
       <div class="between"><div class="row" style="gap:8px"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><h1 style="font-size:17px">${esc(b.label)}</h1></div><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
       <div class="small muted" style="margin-top:-4px">Spent ${money(spent)} this month · ${last ? money(last) + ' last month' : 'nothing last month'}</div>
-      <div class="cap" style="margin-top:4px">Monthly limit</div>
-      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No limit" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" aria-label="Monthly limit for ${esc(b.label)}"></div>
+      <div class="cap" style="margin-top:4px">Monthly budget for ${esc(b.label)}</div>
+      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No budget" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" aria-label="Monthly budget for ${esc(b.label)}"></div>
       <div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="limfill" data-v="${v}">${v === Math.round(last) ? 'Same as last month · ' : ''}${money(v)}</button>`).join('')}</div>
-      <div class="small muted">Sterling warns you at 90% and when you go over. Limits reset on the 1st.</div>
-      <button class="btn" data-act="limsave" data-b="${esc(id)}">${lim ? 'Update limit' : 'Set limit'}</button>
-      ${lim ? `<button class="btn ghost" data-act="limrm" data-b="${esc(id)}" style="color:var(--bad)">Remove limit</button>` : ''}`);
+      <div class="small muted">Sterling warns you at 90% and when you go over. Budgets start fresh on the 1st.</div>
+      <button class="btn" data-act="limsave" data-b="${esc(id)}">${lim ? 'Update budget' : 'Set budget'}</button>
+      ${lim ? `<button class="btn ghost" data-act="limrm" data-b="${esc(id)}" style="color:var(--bad)">Remove budget</button>` : ''}`);
   }
   function openAllLimits() {
-    const bud = settings.budgets || {};
+    const bud = settings.budgets || {}; const o = MB(); const sum = bucketBudgetSum();
     showSheet(`<div class="grab"></div>
-      <div class="between"><h1 style="font-size:17px">Monthly limits</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
-      <div class="small muted" style="margin-top:-4px">Tap a bucket to set or change its limit.</div>
-      <div class="list">${BUCKETS.map(b => `<button class="item" data-act="limit" data-b="${esc(b.id)}"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><span class="grow" style="font-size:14px">${esc(b.label)}</span><span class="num ${bud[b.id] ? '' : 'muted'}" style="font-size:14px">${bud[b.id] ? money(bud[b.id]) : 'No limit'}</span><span class="muted">${ICON.chev}</span></button>`).join('')}</div>`);
+      <div class="between"><h1 style="font-size:17px">Budgets</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="list"><button class="item" data-act="monthbud"><span style="width:10px;text-align:center;color:var(--plat)">◎</span><span class="grow"><span style="display:block;font-size:15px">Monthly budget</span><span class="small muted">${o.amount > 0 ? ['Day-to-day', o.family ? 'family' : '', o.invest ? 'investments' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1') : 'One number for your whole month'}</span></span><span class="num ${o.amount > 0 ? '' : 'muted'}" style="font-size:14px">${o.amount > 0 ? money(o.amount) : 'Not set'}</span><span class="muted">${ICON.chev}</span></button></div>
+      <div class="cap">Bucket budgets</div>
+      <div class="list">${BUCKETS.map(b => `<button class="item" data-act="limit" data-b="${esc(b.id)}"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><span class="grow" style="font-size:14px">${esc(b.label)}</span><span class="num ${bud[b.id] ? '' : 'muted'}" style="font-size:14px">${bud[b.id] ? money(bud[b.id]) : 'No budget'}</span><span class="muted">${ICON.chev}</span></button>`).join('')}</div>
+      ${o.amount > 0 && sum > o.amount ? `<div class="small" style="color:var(--warn);line-height:1.5">Your bucket budgets add up to ${money(sum)}, more than your ${money(o.amount)} monthly budget. That's fine if you expect some to come in under.</div>` : ''}`);
   }
   function showSheet(html) {
     const old = $('#pickerSheet'); if (old) old.remove();
@@ -338,7 +402,7 @@
     setUndo(() => { settings.budgets = prev; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(); });
     if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
     const b = bucketById(id);
-    toast(n > 0 ? `${b ? b.label : 'Limit'}: ${money(n)} a month` : 'Limit removed', true);
+    toast(n > 0 ? `${b ? b.label : 'Budget'}: ${money(n)} a month` : 'Budget removed', true);
   }
 
   /* ---------- monthly recap: a card on Home for the first week of each month ---------- */
@@ -349,7 +413,8 @@
     const byB = spendByBucket(inM);
     const top = Object.entries(byB).filter(([, v]) => v.total > 0).sort((a, b) => b[1].total - a[1].total).slice(0, 3).map(([id, v]) => ({ id, label: bucketInfo(id).label, color: bucketInfo(id).color, total: v.total }));
     const bud = settings.budgets || {}; const look = []; const over = [];
-    for (const b of BUCKETS) { const lim = Number(bud[b.id]) || 0; const sp = byB[b.id] ? byB[b.id].total : 0; if (lim && sp > lim) { look.push(`${b.label} went over its ${money(lim)} limit by ${money(sp - lim)}`); over.push({ bucket: b.label, limit: Math.round(lim), spent: Math.round(sp) }); } }
+    for (const b of BUCKETS) { const lim = Number(bud[b.id]) || 0; const sp = byB[b.id] ? byB[b.id].total : 0; if (lim && sp > lim) { look.push(`${b.label} went over its ${money(lim)} budget by ${money(sp - lim)}`); over.push({ bucket: b.label, limit: Math.round(lim), spent: Math.round(sp) }); } }
+    const mbo = MB(); if (mbo.amount > 0) { const c = budgetParts(m).counted; if (c > mbo.amount) look.unshift(`You went ${money(c - mbo.amount)} over your ${money(mbo.amount)} monthly budget`); }
     for (const p of Object.values(loanBook())) if (p.net > 0.5 && p.openSince && daysBetween(p.openSince, todayYmd()) > 30) look.push(`${p.name} has owed you ${money(p.net)} since ${fromYmd(p.openSince).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`);
     return { m, prev, spend: t.spend, income: t.income, prevSpend: tp.spend, top, look, over, count: entries.filter(inM).length };
   }
@@ -1223,7 +1288,7 @@
       <button class="card row" data-act="setsec" data-s="advanced" style="gap:14px;text-align:left;width:100%;padding:14px 16px"><span style="width:44px;height:44px;border-radius:22px;background:var(--plat);color:#0B0C0E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;flex-shrink:0">${esc((settings.name || 'S').charAt(0).toUpperCase())}</span>
         <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;color:var(--bright)">${settings.name ? esc(settings.name) : 'Add your name'}</span><span class="small muted">${c ? esc(c[1]) + ' · ' : ''}${esc(HOME())} · Sterling ${VERSION}</span></span></button>
       <div class="list">
-        ${settingsRow('buckets', '▦', 'Buckets, income & limits', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} limit${nLim === 1 ? '' : 's'}` : ''}`)}
+        ${settingsRow('buckets', '▦', 'Buckets, income & budgets', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} limit${nLim === 1 ? '' : 's'}` : ''}`)}
         ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
         ${settingsRow('sheet', '⇅', 'Backup', backupSummary(), !!(backupDue() && backupDue().late))}
         ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
@@ -1232,12 +1297,12 @@
       <div class="small muted" style="text-align:center;padding:6px 0">Sterling ${VERSION} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} on this phone</div>`;
     } else if (sec === 'buckets') {
       const src0 = settings.incomeSources[0];
-      body = `${head('Buckets, income & limits')}
+      body = `${head('Buckets, income & budgets')}
       <div class="cap">Spending buckets</div>
       <div class="list">${BUCKETS.map(x => { const lim = Number(bud[x.id]) || 0; return `<div class="item" style="padding:8px 10px 8px 14px">
         <button data-act="editbucket" data-b="${esc(x.id)}" style="all:unset;display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer;min-height:44px"><div class="badge" style="background:${alpha(x.color, .14)}">${bicon(x.id, x.color, 18)}</div><div class="grow"><div class="t">${esc(x.label)}</div><div class="s">${x.subs.length ? esc(x.subs.join(' · ')) : 'No sub-buckets'}</div></div></button>
-        <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly limit for ${esc(x.label)}">${lim ? money(lim) : '+ Limit'}</button></div>`; }).join('')}</div>
-      <div class="small muted" style="margin-top:-8px;line-height:1.5">Tap a bucket to rename it, change its colour or teach it words. Tap the amount on the right to set a monthly limit.</div>
+        <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly budget for ${esc(x.label)}">${lim ? money(lim) : '+ Limit'}</button></div>`; }).join('')}</div>
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">Tap a bucket to rename it, change its colour or teach it words. Tap the amount on the right to give it a monthly budget.</div>
       <div class="row"><button class="btn ghost" data-act="editbucket" data-b="new" style="flex:1">+ Add a bucket</button><button class="btn ghost" data-act="addbackdefaults" style="flex:1">Add back defaults</button></div>
       <div class="cap" style="margin-top:6px">Income sources</div>
       <div class="list">${settings.incomeSources.map(x => `<div class="item" style="padding:6px 6px 6px 16px"><span class="dot" style="background:var(--good)"></span><span class="grow" style="font-size:14px">${esc(x)}</span><button class="iconbtn" data-act="rmsrc" data-s="${esc(x)}" aria-label="Remove ${esc(x)}" style="border:0;background:none">${ICON.x}</button></div>`).join('')}
@@ -1564,7 +1629,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { buckets: BUCKETS, budgets: settings.budgets || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
+    return { buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
   }
   // On a fresh install connected to an existing sheet, bring back your buckets, budgets, sources and learned words too.
   function adoptRemote(j) {
@@ -1572,6 +1637,7 @@
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
     if (Array.isArray(c.incomeSources) && c.incomeSources.length) settings.incomeSources = c.incomeSources.slice();
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
+    if (c.monthBudget && Number(c.monthBudget.amount) > 0) settings.monthBudget = { amount: Number(c.monthBudget.amount), family: !!c.monthBudget.family, invest: !!c.monthBudget.invest };
     if (c.name) settings.name = c.name;
     if (c.usdRate) settings.usdRate = c.usdRate;
     if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; }
@@ -1699,6 +1765,11 @@
       case 'logmode': { const m = el.dataset.m; if (layer && layer.kind === 'capture' && layer.mode === m) break; if (m === 'type') openManual(true); else { closePicker(); openCapture('', { mode: m }); } break; }
       case 'limit': openLimit(el.dataset.b); break;
       case 'limits': openAllLimits(); break;
+      case 'monthbud': openMonthBudget(); break;
+      case 'mbtog': if (mbDraft) { mbDraft[el.dataset.k] = !mbDraft[el.dataset.k]; openMonthBudget(true); } break;
+      case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
+      case 'mbsave': { const n = parseFloat((($('#mb_amt') || {}).value || '').replace(/[^\d.]/g, '')); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'mbrm': setMonthBudget(0); break;
       case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
       case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
       case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
@@ -1973,6 +2044,7 @@
         }
         if (j.settings) {
           settings.budgets = Object.assign({}, j.settings.budgets || {}, settings.budgets);
+          const jm = j.settings.monthBudget; if (jm && Number(jm.amount) > 0 && !(MB().amount > 0)) settings.monthBudget = { amount: Number(jm.amount), family: !!jm.family, invest: !!jm.invest };
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
@@ -1988,6 +2060,7 @@
   });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Enter' && ['su_fam', 'su_src', 'newSub', 'su_name', 'newSrc2'].includes(ev.target.id)) { ev.preventDefault(); const map = { su_fam: 'su_addfam', su_src: 'su_addsrc', newSub: 'addsub', su_name: 'su_next', newSrc2: 'addsrc2' }; const b = document.querySelector(`[data-act="${map[ev.target.id]}"]`); if (b) b.click(); return; }
+    if (ev.key === 'Enter' && ev.target.id === 'mb_amt') { ev.preventDefault(); const b = document.querySelector('[data-act="mbsave"]'); if (b) b.click(); return; }
     if (ev.key === 'Enter' && ev.target.id === 'lim_amt') { ev.preventDefault(); const b = document.querySelector('[data-act="limsave"]'); if (b) b.click(); return; }
     if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); showQuickPreview(); }
   });

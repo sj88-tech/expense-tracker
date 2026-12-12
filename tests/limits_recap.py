@@ -77,7 +77,7 @@ try:
     check('spent this month', '₹12,000' in r)
     check('compared with October', '40% less than October' in r)
     check('earned and kept', '₹50,000' in r and '₹38,000' in r)
-    check('household over its limit', 'Household went over its ₹8,000 limit by ₹1,000' in r)
+    check('household over its budget', 'Household went over its ₹8,000 budget by ₹1,000' in r)
     check('Rahul owes since October', 'Rahul has owed you ₹2,000' in r)
     check('Gemini line shown', 'mostly on household' in r)
     check('only totals sent to Gemini', recaps and set(recaps[0].keys()) <= {'month', 'currencySymbol', 'spent', 'previousMonthSpent', 'earned', 'topBuckets', 'overLimit'} and 'DMart' not in json.dumps(recaps[0]) and 'Rahul' not in json.dumps(recaps[0]))
