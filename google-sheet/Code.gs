@@ -927,11 +927,12 @@ function fromShortcut(body) {
 
 /* ======================= Gemini (optional smarter sorting) =======================
    Your Gemini key lives only in this script's hidden settings (Script Properties). */
-var AI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+// Fast, accurate enough for sorting (tested live: ~1 s). The bigger 'latest' models took 30-40 s per entry.
+var AI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash'];
 function aiKey() { return PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') || ''; }
 function aiCall(key, system, user, schema) {
   var props = PropertiesService.getScriptProperties();
-  var preferred = props.getProperty('GEMINI_MODEL');
+  var preferred = props.getProperty('GEMINI_MODEL_V2');
   var models = preferred ? [preferred].concat(AI_MODELS.filter(function (m) { return m !== preferred; })) : AI_MODELS;
   var lastErr = '';
   for (var i = 0; i < models.length; i++) {
@@ -941,7 +942,7 @@ function aiCall(key, system, user, schema) {
       method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
     var code = res.getResponseCode(); var txt = res.getContentText();
     if (code === 200) {
-      if (preferred !== models[i]) props.setProperty('GEMINI_MODEL', models[i]);
+      if (preferred !== models[i]) props.setProperty('GEMINI_MODEL_V2', models[i]);
       var j = JSON.parse(txt);
       var part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0];
       return { ok: true, model: models[i], data: part ? JSON.parse(part.text) : null };

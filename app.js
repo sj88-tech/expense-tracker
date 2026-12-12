@@ -722,7 +722,9 @@
     if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
     if (d.type === 'expense' || d.type === 'refund') {
       const b = bucketById(a.bucket);
-      if (b && !['income', 'loans', 'investments'].includes(b.id)) {
+      // on a family trip, keep the family-travel routing even if Gemini says Personal
+      const keepFam = parseCtx().familyTrip && d.bucket === 'famtravel' && b && b.id === 'personal';
+      if (b && !keepFam && !['income', 'loans', 'investments'].includes(b.id)) {
         const sameAsRules = b.id === d.bucket;
         d.bucket = b.id;
         d.sub = a.sub && b.subs.includes(a.sub) ? a.sub : (sameAsRules && b.subs.includes(d.sub) ? d.sub : (b.subs.length ? null : null));
