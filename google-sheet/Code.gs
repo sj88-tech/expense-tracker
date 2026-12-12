@@ -629,7 +629,7 @@ function fromShortcut(body) {
   try { var bl = JSON.parse(PropertiesService.getScriptProperties().getProperty('buckets') || 'null'); if (bl) XT.setBuckets(bl); } catch (_) {}
   var text = String(body.say || '').trim();
   if (!text) return { ok: false, summary: 'I didn’t hear anything.' };
-  var d = XT.parseText(text, { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: ctx.learn || {} });
+  var d = XT.parseText(text, { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: XT.cleanLearn(ctx.learn || {}) });
   var loan = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].indexOf(d.type) >= 0;
   if (d.amount == null) return { ok: false, summary: 'I didn’t catch an amount. Try again with the number.' };
   if (loan && !d.person) return { ok: false, summary: 'Who was that with? Try again with their name.' };
