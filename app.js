@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.9.1';
+  const VERSION = '1.9.2';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -394,7 +394,10 @@
   const SILENCE = 8000; // ms of quiet before we treat it as finished
   function openCapture(prefill, opts) {
     opts = opts || {};
-    layer = { kind: 'capture' }; quickDraft = null;
+    if (IS_IOS && micUsed) { // the mic was already used on this page: come back on a fresh one so the next tap works
+      try { sessionStorage.setItem('xt_resume', JSON.stringify({ text: prefill || '', saved: opts.saved || '', at: Date.now() })); micLog('fresh-page'); flushOnLeave(); location.reload(); return; } catch (_) {}
+    }
+    layer = { kind: 'capture', saved: opts.saved || '' }; quickDraft = null;
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : SR ? 'Tap the mic to speak' : 'Type or dictate'}</span><span style="width:44px"></span></div>
       ${opts.saved ? `<div class="card row" style="gap:12px;border-color:#23402F;background:#122019"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div></div>` : ''}
@@ -474,11 +477,29 @@
       recog = null;
       if (!layer || layer.kind !== 'capture') return;
       if (b && b.value.trim() && (wasFinishing || gotWords)) showQuickPreview(); else setCapUI();
+      scheduleFresh();
     };
     recog = r; return r;
   }
+  // iPhone's web speech engine turns sound into words only once per page load (seen in the mic report: later tries get
+  // sound but no words). So after each voice session, Sterling quietly reloads itself and comes back to the same screen.
+  let micUsed = false; let freshTimer = null;
+  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function scheduleFresh() {
+    if (!IS_IOS || !micUsed) return;
+    clearTimeout(freshTimer);
+    freshTimer = setTimeout(() => {
+      if (listening || !layer || layer.kind !== 'capture') return;
+      if (document.activeElement && document.activeElement.id === 'say') return; // typing: don't interrupt
+      const b = $('#say');
+      try { sessionStorage.setItem('xt_resume', JSON.stringify({ text: b ? b.value : '', saved: (layer.saved || ''), at: Date.now() })); } catch (_) { return; }
+      micLog('fresh-page'); flushOnLeave && flushOnLeave(); location.reload();
+    }, 350);
+  }
   function startRecog() {
-    try { newRecog().start(); listening = true; setCapUI(); return true; } catch (e) { micLog('start-failed', e && e.name); return false; }
+    clearTimeout(freshTimer);
+    if (IS_IOS && micUsed) { micLog('used-already'); }
+    try { newRecog().start(); micUsed = true; listening = true; setCapUI(); return true; } catch (e) { micLog('start-failed', e && e.name); return false; }
   }
   function offerKeyboard(why) {
     const h = $('#capHint'); if (!h) return;
@@ -1317,6 +1338,7 @@
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();
+  else if ((() => { try { const j = JSON.parse(sessionStorage.getItem('xt_resume') || 'null'); sessionStorage.removeItem('xt_resume'); if (j && Date.now() - j.at < 60000) { openCapture(j.text || '', j.saved ? { saved: j.saved } : {}); if (j.saved && !j.text) { const s = $('#capState'); if (s) s.textContent = 'Saved'; } return true; } } catch (_) {} return false; })()) { /* resumed after a fresh page for the mic */ }
   else if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
   else if (params.get('add') || settings.quickLaunch) { openCapture('', { auto: true }); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   refreshRate(); sync(false);
