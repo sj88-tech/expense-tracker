@@ -1260,6 +1260,15 @@
   /* ================= settings ================= */
   const GEM_KEY_URL = 'https://aistudio.google.com/apikey';
   const stepHtml = (n, title, body) => `<div class="step"><span class="n">${n}</span><div style="flex:1;min-width:0"><div class="t">${title}</div><div class="d">${body}</div></div></div>`;
+  // for people who reinstalled and don't have their link any more
+  const FIND_LINK = `<details class="card" style="padding:12px 14px"><summary style="cursor:pointer;font-size:14px">Can’t find your sheet link?</summary>
+    <div class="small muted" style="line-height:1.6;margin-top:10px">Your entries are safe in your Google Sheet. The link lives inside it. Easiest on a laptop:<br>
+    1. Open <a href="https://docs.google.com/spreadsheets/" target="_blank" rel="noopener" style="color:var(--text)">Google Sheets</a> and open your Sterling sheet<br>
+    2. <b style="color:var(--text)">Extensions → Apps Script</b><br>
+    3. <b style="color:var(--text)">Deploy → Manage deployments</b><br>
+    4. Under <b style="color:var(--text)">Web app</b>, copy the <b style="color:var(--text)">URL</b> (it ends in /exec) and paste it here<br>
+    Use the existing link. Don’t make a new deployment unless the old one is gone.<br>
+    If you saved a backup file to iCloud Drive, restoring that also reconnects your sheet.</div></details>`;
   function sheetSteps(inputId, act) {
     return `<div class="card col" style="gap:18px">
       ${stepHtml(1, 'Make your copy', `<a class="btn" href="${TEMPLATE_COPY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Make my copy</a>Google asks to <b>Make a copy</b>. Tap it. Your own empty Sterling sheet opens, and nobody else can see it. <button class="link" data-act="copytpl" style="min-height:32px;padding:0;text-decoration:underline">Copy the link to open on a laptop</button>`)}
@@ -1344,6 +1353,7 @@
           <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
         : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Only if you want an automatic live copy and a dashboard on your laptop. Sterling doesn’t need it for anything else. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
           ${sheetSteps('guideUrl', 'guide_connect')}`}
+        ${settings.sheetUrl ? `<div class="small muted" style="margin-top:12px;line-height:1.5">If you ever delete Sterling from your home screen or move to a new phone, nothing in your sheet is lost. Add Sterling again and tap <b style="color:var(--text)">Restore from your Google Sheet</b> on the first screen.</div>${FIND_LINK.replace('Can’t find your sheet link?', 'Where’s my sheet link?')}` : ''}
         <div class="warnbox" style="margin-top:12px">Keep your sheet link private: anyone who has it can read and add to your entries. Backup files contain it too, so don’t share them.</div>
       </details>`;
     } else if (sec === 'gemini') {
@@ -1932,7 +1942,7 @@
         openSettings(); break;
       }
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); sync(true); break;
-      case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
+      case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
       case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
       case 'sheetguide': openSettings('sheet'); break;
@@ -1945,7 +1955,8 @@
           <div class="between"><button class="iconbtn" data-act="su_back0" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Restore from your Sheet</h1><span style="width:44px"></span></div>
           <p class="muted" style="margin:0;line-height:1.5">Paste the Web app link of your Sterling sheet (it starts with script.google.com). Sterling brings back your entries, buckets, budgets and income sources.</p>
           <input class="setin" id="restoreUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
-          <button class="btn" data-act="do_restore">Restore</button></div>`;
+          <button class="btn" data-act="do_restore">Restore</button>
+          ${FIND_LINK}</div>`;
         break;
       }
       case 'su_back0': openSetup(); break;

@@ -409,9 +409,10 @@
   function customMatch(t) {
     const w = wordsMatch(t); if (w) return w;
     for (const b of BUCKETS) {
-      if (b.id === 'family') continue; // people are handled in classifyExpense, after the built-in rules
+      // people in Family are handled in classifyExpense, after the built-in rules; other Family subs ("School fees") still match by name
+      const ppl = b.id === 'family' ? new Set(famPeople().map(p => p.sub)) : null;
       for (const sub of b.subs) {
-        if (DEFAULT_SUBS.has(b.id + '|' + sub)) continue;
+        if (DEFAULT_SUBS.has(b.id + '|' + sub) || (ppl && ppl.has(sub))) continue;
         const w = sub.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
         if (!labelIsDistinctive(w)) continue; // "Family", "Food", "Others"... too common to steer sorting
         if (w.length > 2 && new RegExp('\\b' + escRe(w) + 's?\\b').test(t)) return [b.id, sub];
