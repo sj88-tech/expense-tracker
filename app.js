@@ -1837,8 +1837,21 @@
     const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
     try {
       const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
-      return await res.json();
+      const j = await res.json();
+      // A sheet script from before 1.14 takes a request it doesn't know (a scan) for a sync, and keeps that request's
+      // short settings in place of yours. It answers like a sync ("applied"); 1.18 scripts never do. Put yours back.
+      if (j && j.ok && j.applied !== undefined && !Array.isArray(body.ops)) putSettingsBack();
+      return j;
     } finally { if (to) clearTimeout(to); }
+  }
+  // after any sync already running (it may have sent your settings before the script replaced them)
+  let putBackT = null;
+  function putSettingsBack() {
+    clearTimeout(putBackT);
+    putBackT = setTimeout(function go() {
+      if (syncing) { putBackT = setTimeout(go, 1000); return; }
+      settings.ctxAt = 0; persist(); sync(false);
+    }, 300);
   }
   function aiContext() {
     const t = activeTrip();

@@ -4,8 +4,13 @@ sys.stdout.reconfigure(encoding='utf-8')
 # 1.18: the app and your sheet script. The script says its version when the app syncs; a 1.17 script is never sent the
 # new list check (it would file it as a sync and overwrite your saved settings); a 1.18 one gets the Buckets tab, sent
 # with your settings right after you update the script, and again whenever your buckets change.
-import subprocess, time, json
+import subprocess, time, json, tempfile, zlib, struct
 from playwright.sync_api import sync_playwright
+def png(path, w=60, h=90):
+  raw = b''.join(b'\x00' + b'\xff\xff\xff' * w for _ in range(h))
+  chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+  open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+BILL = os.path.join(tempfile.gettempdir(), 'sterling-bill-118f.png'); png(BILL)
 
 fails = []
 def check(name, ok, extra=''):
@@ -15,12 +20,14 @@ def check(name, ok, extra=''):
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8787', '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
 BASE = 'http://localhost:8787/'
 URL = 'https://script.google.com/macros/s/TEST118/exec'
-S = {'v': None, 'posts': [], 'ctx': None, 'buckets': None, 'rows': {}}
+S = {'v': None, 'posts': [], 'ctx': None, 'buckets': None, 'rows': {}, 'pre114': False, 'thin': 0}
 def sheet_route(route):
   req = route.request; H = {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}
   if req.method == 'POST':
     body = json.loads(req.post_data); S['posts'].append(body)
     known = ('scan', 'recap', 'setGeminiKey', 'suggestWords', 'ai') + (('aiList',) if S['v'] else ())
+    if S['pre114']: known = ('setGeminiKey', 'suggestWords', 'ai')  # before 1.14 a script knew no scans
+    if 'scan' in body and 'scan' not in known: S['thin'] += 1
     if any(k in body for k in known):
       if 'aiList' in body: return route.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'entries': []}))
       return route.fulfill(status=200, headers=H, body=json.dumps({'ok': False, 'error': 'failed'}))
@@ -110,6 +117,32 @@ try:
     st.pop('seen117'); pg.evaluate(SEED, [[E], st]); pg.reload(); pg.wait_for_timeout(1500)
     txt = pg.inner_text('#layer')
     check('a phone that skipped 1.17 (buckets already on Travel): the same short list', 'Thank you, Aryan' in txt and 'Say a few things at once' in txt and 'Update my buckets' not in txt, txt[:300])
+
+    # 5. a sheet script from before 1.14 takes a scan for a sync, and keeps the scan's short settings in place of
+    # yours (no budgets, no words learned, buckets without colours). Sterling puts yours back straight away.
+    S['v'] = None; S['pre114'] = True
+    pg.evaluate(SEED, [[E], ST]); pg.reload(); pg.wait_for_timeout(1800)
+    full, fullb = json.dumps(S['ctx'], sort_keys=True), json.dumps(S['buckets'], sort_keys=True)
+    check('(before) the sheet has your full settings', S['ctx'].get('budgets', {}).get('personal') == 10000 and S['buckets'] and all(x.get('color') for x in S['buckets']), S['ctx'])
+    pg.click('#app [data-act=capture][data-m=scan]'); pg.wait_for_timeout(300)
+    pg.set_input_files('#scanPick', BILL)
+    for _ in range(20):
+      pg.wait_for_timeout(200)
+      if S['thin']: break
+    check('an old script stores the scan as your settings (what really happens)', S['thin'] == 1)
+    for _ in range(25):
+      pg.wait_for_timeout(200)
+      if json.dumps(S['ctx'], sort_keys=True) == full: break
+    check('…the card says the script needs updating', 'Your sheet script needs the latest version before it can read bills.' in pg.inner_text('#layer'), pg.inner_text('#layer')[:300])
+    check('…and within seconds your full settings are back on the sheet', json.dumps(S['ctx'], sort_keys=True) == full, S['ctx'])
+    check('…buckets with their colours too', json.dumps(S['buckets'], sort_keys=True) == fullb, S['buckets'])
+    pg.evaluate("()=>{ const x = document.querySelector('#layer [data-act=close]'); if (x) x.click(); }"); pg.wait_for_timeout(300)
+    # a 1.18 script never mistakes a request, so a scan that fails there sends nothing extra
+    S['v'] = 118; S['pre114'] = False; resync(); pg.wait_for_timeout(800)
+    n = len(ctxPosts())
+    pg.click('#app [data-act=capture][data-m=scan]'); pg.wait_for_timeout(300)
+    pg.set_input_files('#scanPick', BILL); pg.wait_for_timeout(2500)
+    check('a 1.18 script: a failed scan sends no settings', len(ctxPosts()) == n and S['thin'] == 1, [n, len(ctxPosts())])
     check('no page errors', not errs, errs)
     b.close()
 finally:
