@@ -851,12 +851,12 @@
       return;
     }
     showSheet(`<div class="grab"></div><h1 style="font-size:18px">Are you in ${esc(where)}?</h1>
-      <div class="small muted" style="margin-top:-6px;line-height:1.5">Start travel mode: amounts you say without a currency will be in ${esc(c[2])}, and this ${a.curSaid ? '' : `goes in as ${esc(c[2])} and `}moves into the trip.</div>
+      <div class="small muted" style="margin-top:-6px;line-height:1.5">Start travel mode: amounts you say without a currency will be in ${esc(c[2])}, and this moves into the trip.</div>
       <button class="btn" data-act="tripaskplan" data-w="now">Yes, start travel mode</button>
       <button class="btn ghost" data-act="tripaskno">Not a trip</button>`);
   }
   let tripAsk = null;
-  // put the entries that started it into the trip: Travel bucket, and (when you're there now) the local currency
+  // put the entries that started it into the trip (Travel bucket). 1.18: the money stays as saved; the card asked which money it was
   function tagIntoTrip(t, ids, a, now) {
     const tv = bucketById('travel'); const MAP = window.XT.TMAP_TRIP; const changed = [];
     for (const id of ids || []) {
@@ -864,10 +864,6 @@
       const before = JSON.parse(JSON.stringify(e));
       e.trip = t.id;
       if (tv && (e.bucket === 'misc' || (e.bucket === 'personal' && (!e.sub || MAP[e.sub])))) { const want = e.bucket === 'misc' || !e.sub ? 'Misc' : MAP[e.sub]; e.bucket = 'travel'; e.sub = tv.subs.includes(want) ? want : (tv.subs.find(x => x.toLowerCase() === 'misc') || null); }
-      if (now && a && !a.curSaid && e.currency === HOME() && t.currency !== HOME()) {
-        const r = rateFor(t.currency);
-        if (r) { const said = e.origAmount != null ? e.origAmount : e.amount; e.currency = t.currency; e.origAmount = said; e.rate = r; e.amount = round2(said * r); }
-      }
       upsert(e); changed.push(before);
     }
     return changed;
@@ -1592,7 +1588,7 @@
     window.XT.setRegions(activeRegions());
     const d = parseText(text, draftCtx());
     parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
-    return finishDraft(d, text);
+    return askMoney([finishDraft(d, text)])[0];
   }
   // the app's part of reading an entry: the trip rule, split names, the rate, what needs a look
   function finishDraft(d, text) {
@@ -1610,7 +1606,7 @@
     X.setRegions(activeRegions());
     const list = X.parseMany(text, draftCtx()) || [];
     // "spent 300 on lunch, 1700 left": one entry is left once the balance is set aside; it reads from its own words
-    if (list.length === 1 && list[0].part) { const d = list[0]; parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; return [finishDraft(d, text)]; }
+    if (list.length === 1 && list[0].part) { const d = list[0]; parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; return askMoney([finishDraft(d, text)]); }
     if (list.length < 2) return [buildDraft(text)];
     parsedCat = null;
     // a total or a balance said with them starts out left out ("coffee 300 and cake 200, total 500"): Put back if it was spending
@@ -1621,7 +1617,7 @@
     // a joined entry is a new draft: it looks up its own rate (the lookup started for a piece would never reach it)
     g.forEach((d, i) => { if (d.pieces) { d.mathOf = d.amount; if (!(d.rate > 0)) { d.rateLook = null; wantRate(d); } } if (d.part) d.part = Object.assign({}, d.part, { i, n: g.length }); });
     if (g.length === 1) parsedCat = g[0].parsedCat || null;
-    return g;
+    return askMoney(g); // one question for the whole note
   }
   // is this draft on the check card right now (alone, or as one row of a list)?
   const onCard = d => !!(layer && layer.kind === 'capture' && (quickDraft === d || (quickMany && quickMany.includes(d))));
@@ -1650,6 +1646,58 @@
   function tripChip(d) {
     const t = activeTrip(); if (!t || (d.type !== 'expense' && d.type !== 'refund')) return '';
     return `<button data-act="triptoggle" class="pill" style="margin-top:10px;min-height:34px;padding:0 12px;font-size:12px;${d.tripTag ? 'border-color:#2C3E52;color:#9CC3E8;background:#111A24' : 'color:var(--muted)'}">${d.tripTag ? '✈ Part of ' + esc(t.country) + ' trip · tap to remove' : 'Not part of the trip · tap to add'}</button>`;
+  }
+  // 1.18: a place abroad, no trip on and no money said ("400 for MRT Singapore trip"): the card asks
+  // "Rupees or Singapore dollars?" (your home money, set up by you, or that country's). What's picked is what's saved:
+  // starting a trip afterwards never changes it.
+  const CUR_NAME = { INR: 'rupees', SGD: 'Singapore dollars', USD: 'US dollars', AUD: 'Australian dollars', CAD: 'Canadian dollars', NZD: 'New Zealand dollars', HKD: 'Hong Kong dollars', TWD: 'Taiwan dollars', JPY: 'yen', THB: 'baht', AED: 'dirhams', MYR: 'ringgit', IDR: 'rupiah', VND: 'dong', KRW: 'won', EUR: 'euros', GBP: 'pounds', CHF: 'Swiss francs', CNY: 'yuan', PHP: 'pesos', LKR: 'Sri Lankan rupees', NPR: 'Nepali rupees', PKR: 'Pakistani rupees', BDT: 'taka', MVR: 'rufiyaa', QAR: 'riyals', SAR: 'riyals', OMR: 'rials', KWD: 'dinars', BHD: 'dinars', TRY: 'lira', ZAR: 'rand', MOP: 'patacas', KHR: 'riel', LAK: 'kip', MMK: 'kyat', BTN: 'ngultrum' };
+  const curName = (c, other) => { if (c === 'INR' && /rupees$/.test(CUR_NAME[other] || '')) return 'Indian rupees'; if (CUR_NAME[c]) return CUR_NAME[c]; try { return new Intl.DisplayNames(['en'], { type: 'currency' }).of(c) || c; } catch (_) { return c; } };
+  // money nobody says with cents: "2.50" for a ride abroad is that country's money
+  const WHOLE_CUR = new Set(['INR', 'JPY', 'KRW', 'IDR', 'VND', 'LKR', 'NPR', 'PKR', 'BDT', 'HUF', 'CLP', 'COP', 'ISK', 'KHR', 'LAK', 'MMK']);
+  let curPickMem = null; // what you picked for that money (for half an hour, so the next note starts the same way)
+  const pickedMoney = local => curPickMem && curPickMem.local === local && Date.now() - curPickMem.at < 30 * 60000 ? curPickMem.sel : null;
+  function askMoney(list) {
+    if (activeTrip()) return list; // on a trip, the trip's rules decide
+    const byC = {};
+    for (const d of list) {
+      if (!d || (d.type !== 'expense' && d.type !== 'refund') || d.fromScan || !d.away || !d.away.id || d.away.home || d.away.curSaid || d.currency !== HOME() || !(d.amount > 0)) continue;
+      const c = countryById(d.away.id); if (!c || !c[2] || c[2] === HOME()) continue;
+      (byC[c[2]] = byC[c[2]] || []).push(d);
+    }
+    for (const local of Object.keys(byC)) {
+      const rs = byC[local], r = rateFor(local), u = rateFor('USD');
+      // does an amount make sense as something someone paid? (10 US cents to 20,000 US dollars)
+      const fits = v => !(u > 0) || (v / u >= 0.1 && v / u <= 20000);
+      const homeOk = rs.every(d => fits(d.amount)), localOk = !(r > 0) || rs.every(d => fits(d.amount * r));
+      rs.forEach(d => { d.away.curSaid = true; }); // settled here, on the card you can see
+      if (!localOk && homeOk) continue; // "flights to Singapore 45000": only one reading makes sense, so no question
+      const zc = countryById(TZ_COUNTRY[tz()] || ''), there = !!zc && zc[2] === local; // the phone is on that country's time
+      const cents = WHOLE_CUR.has(HOME()) && !WHOLE_CUR.has(local) && rs.some(d => Math.abs(d.amount % 1) > 0.001);
+      // where it starts: what the amount says (cents, or only that country's reading believable), then your last pick, then the phone's time
+      const mem = pickedMoney(local);
+      const sel = cents || (!homeOk && localOk) ? local : mem === local || mem === HOME() ? mem : there ? local : HOME();
+      const ask = { local };
+      rs.forEach(d => { d.curAsk = ask; setMoney(d, sel); });
+      if (!(r > 0)) fetchRates([local]).then(ok => { if (ok && rs.some(onCard)) renderQuick(quickDraft); });
+    }
+    return list;
+  }
+  // switch a draft (and the pieces it was joined from) between home money and that country's money
+  function setMoney(d, c) {
+    const local = d && d.curAsk && d.curAsk.local; if (!local || (c !== local && c !== HOME())) return;
+    for (const x of [d].concat(d.pieces || [])) { x.currency = c; x.rate = c === HOME() ? 1 : rateFor(c) || null; x.rateLook = null; x.curAsk = d.curAsk; }
+    if (c !== HOME()) wantRate(d);
+  }
+  // the yellow box: "Rupees or Singapore dollars?", each with what it comes to in the other money
+  function moneyAsk(list) {
+    const rs = list.filter(d => d && d.curAsk && !d.off && !d.ph && d.amount > 0); if (!rs.length) return '';
+    const local = rs[0].curAsk.local, home = HOME(), set = rs.filter(d => d.curAsk.local === local);
+    const sel = set.every(d => d.currency === local) ? local : set.every(d => d.currency === home) ? home : null;
+    if (!sel) return ''; // changed by hand in the editor: that's the answer
+    const sum = round2(set.reduce((a, d) => a + d.amount, 0)), r = rateFor(local);
+    const opt = c => `<button class="askopt${c === sel ? ' on' : ''}" data-act="curpick" data-c="${esc(c)}" data-l="${esc(local)}" aria-pressed="${c === sel}" style="flex:1;min-width:0"><b>${c === home ? money2(sum) : esc(fmtCur(c, sum))}</b><span>${r > 0 ? '≈ ' + esc(c === home ? fmtCur(local, sum / r) : fmtCur(home, sum * r)) : esc(curName(c, c === home ? local : home))}</span></button>`;
+    const q = curName(home, local) + ' or ' + curName(local, home) + '?';
+    return `<div class="askbox" role="group" aria-label="Which money?"><div class="q">${esc(q.charAt(0).toUpperCase() + q.slice(1))}</div><div class="row" style="gap:8px">${opt(home)}${opt(local)}</div></div>`;
   }
   // 1.17.4: Sterling noticed a place abroad: say so on the card, before Save
   function awayLine(d) {
@@ -1870,6 +1918,7 @@
     const booking = d.bucket === 'travel' && ['Flights', 'Stay', 'Visa & fees'].includes(d.sub);
     if (c[0] === home && !booking && !/\b(trip|holiday|vacation|getaway)\b/.test(raw)) return;
     d.away = { id: c[0], country: c[1], cur: c[2], place: null, how: 'gemini', booking, home: c[0] === home, curSaid: !!said || generic };
+    askMoney([d]);
   }
   /* ---------- group splits (1.17) ---------- */
   // on a trip with a group, "split 4 ways" knows who's in it; "split" alone means everyone on the trip
@@ -1926,7 +1975,7 @@
     const qp = $('#quickPreview'); if (!qp) return;
     if (quickMany) { renderMany(quickMany); return; }
     const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
-    const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : (d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? ` <span class="muted small">≈ ${money(d.amount * d.rate)}</span>` : ''}` : money(d.amount));
+    const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : (d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? ` <span class="muted small">≈ ${fmtCur(HOME(), d.amount * d.rate)}</span>` : ''}` : money(d.amount));
     // 1.18: no rate yet: say so under the amount (never a made-up 1:1 figure)
     const rateLine = d.amount != null && d.currency !== HOME() && !(d.rate > 0) ? `<div class="mathline" style="color:var(--warn)">${d.rateLook === 'busy' ? `Getting today’s ${esc(d.currency)} rate…` : `Needs the ${esc(d.currency)} rate. Fix & save asks for it.`}</div>` : '';
     let what;
@@ -1939,7 +1988,7 @@
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
     const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
     const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
-    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${ask1}
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${ask1}${moneyAsk([d])}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -2000,7 +2049,7 @@
           <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>`;
     }).join('');
     const lead = on.find(d => d.away) || {};
-    qp.innerHTML = `<div class="card manycard">${askBox(list)}
+    qp.innerHTML = `<div class="card manycard">${askBox(list)}${moneyAsk(list)}
       <div class="between"><div class="num" style="font-size:22px;font-weight:500;color:var(--bright)">${plural(on.length, 'entry', 'entries')}${known ? ' · ' + money2(tots.reduce((a, v) => a + v, 0)) : ''}</div></div>
       <div class="list mlist">${rows}</div>
       ${awayLine(lead)}
@@ -2026,7 +2075,7 @@
     const one = buildDraft(text);
     const same = list.every(d => d.currency === list[0].currency);
     if (same) { one.currency = list[0].currency; one.rate = list[0].rate || rateFor(one.currency) || null; one.amount = round2(list.reduce((a, d) => a + (d.amount || 0), 0)); one.math = list.map(d => String(d.amount || 0)).join(' + '); one.mathOf = one.amount; }
-    else { const v = list.map(inHome); if (v.some(x => x == null)) { snack('Add the rates first, then join them', 'warn'); return; } one.currency = HOME(); one.rate = 1; one.amount = round2(v.reduce((a, x) => a + x, 0)); one.math = null; }
+    else { const v = list.map(inHome); if (v.some(x => x == null)) { snack('Add the rates first, then join them', 'warn'); return; } one.currency = HOME(); one.rate = 1; one.amount = round2(v.reduce((a, x) => a + x, 0)); one.math = null; one.curAsk = null; }
     const parts = list.map(d => d.title).filter(Boolean); if (new Set(parts).size > 1 && !one.note) one.note = parts.join(', ').slice(0, 300);
     one.warnAmount = false; one.joined = true; quickMany = null; quickDraft = one; wantRate(one);
     renderQuick(one);
@@ -2037,6 +2086,7 @@
     if (inReview) readFields();
     const d = inReview ? draft : quickDraft; if (!d || !d.pieces) return;
     const ps = d.pieces.map(x => { x.off = false; x.inMany = false; return x; });
+    ps.forEach(x => { if (x.currency !== HOME() && !(x.rate > 0)) { x.rate = rateFor(x.currency) || null; if (!x.rate) { x.rateLook = null; wantRate(x); } } });
     const list = quickMany && quickMany.includes(d) ? quickMany.slice(0, quickMany.indexOf(d)).concat(ps, quickMany.slice(quickMany.indexOf(d) + 1)) : ps;
     list.forEach((x, i) => { x.part = Object.assign({}, x.part || {}, { i, n: list.length }); });
     clearTimeout(aiTimer); aiSeq++;
@@ -3320,6 +3370,7 @@
       case 'manyoff': case 'manyput': { const d = quickMany && quickMany[Number(el.dataset.i)]; if (d) { d.off = el.dataset.act === 'manyoff'; renderQuick(quickDraft); } break; }
       case 'manyone': joinMany(); break;
       case 'groupsplit': splitGroup(); break;
+      case 'curpick': { const c = el.dataset.c, l = el.dataset.l; const rs = (quickMany || (quickDraft ? [quickDraft] : [])).filter(d => d.curAsk && (!l || d.curAsk.local === l)); rs.forEach(d => setMoney(d, c)); if (rs[0]) curPickMem = { local: rs[0].curAsk.local, sel: c, at: Date.now() }; if (quickDraft) renderQuick(quickDraft); break; }
       case 'askkeep': askAnswer(false); break;
       case 'scanretry': { const j = scanJobs.find(x => x.n === Number(el.dataset.n)); if (j) { const was = scanStop; scanJobs.forEach(x => { if (x === j || (was && x.state === 'fail' && x.err === was)) { x.state = 'wait'; x.err = null; } }); scanStop = null; scanList(); pumpScans(); } break; }
       case 'scanrm': { const n = Number(el.dataset.n); scanJobs = scanJobs.filter(x => { if (x.n !== n) return true; if (x.url) try { URL.revokeObjectURL(x.url); } catch (_) {} return false; }); if (scanJobs.length) scanList(); else openCapture('', { mode: 'scan' }); break; }
@@ -3759,7 +3810,7 @@
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();
-  else if (params.get('say')) { const say = params.get('say'); history.replaceState(null, '', location.pathname); const ds = buildDrafts(say); if (ds.length > 1 || ds[0].pieces) openCapture(say); else startReview(say); }
+  else if (params.get('say')) { const say = params.get('say'); history.replaceState(null, '', location.pathname); const ds = buildDrafts(say); if (ds.length > 1 || ds[0].pieces || ds[0].curAsk) openCapture(say); else startReview(say); }
   else if (params.get('add') || settings.quickLaunch) { openCapture(''); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   /* swipe a row left to reveal Bucket / Delete */
   function closeSwipes(except) { document.querySelectorAll('.swipe.open').forEach(w => { if (w !== except) w.classList.remove('open'); }); }

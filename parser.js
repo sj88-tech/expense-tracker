@@ -1699,6 +1699,8 @@
         const fi = low.findIndex((w, k) => /^(from|on|for)$/.test(w) && ws[k + 1]);
         if (fi >= 0) { const O = headFrom(ws, low, FAM, fi + 1); if (O.head.length) head = O.head.concat([/cash ?back/i.test(head.join(' ')) || low.includes('cashback') ? 'cashback' : 'refund']); }
       }
+      // "sashimi japan trip 400": the thing, then the trip it was on ("Sashimi · Japan trip")
+      if (head.length >= 3 && /^(trip|vacation|holiday|holidays)$/i.test(head[head.length - 1]) && findPlace(String(head[head.length - 2]).toLowerCase())) head = head.slice(0, -2);
       const hl = head.map(h => h.toLowerCase());
       let ctx = '';
       const ti = low.findIndex(w => /^(trip|vacation|holiday|holidays)$/.test(w));
