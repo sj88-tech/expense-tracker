@@ -4,6 +4,7 @@ TMP = tempfile.gettempdir()
 sys.stdout.reconfigure(encoding='utf-8')
 import subprocess, time, json, sys
 from playwright.sync_api import sync_playwright
+import _pre117
 srv = subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 time.sleep(1)
 errs=[]
@@ -55,7 +56,7 @@ try:
     pg.screenshot(path=shots+'06_home.png', full_page=True)
     pg.click('[data-act=tab][data-v=activity]'); pg.screenshot(path=shots+'07_activity.png', full_page=True)
     pg.click('[data-act=actmode][data-m=calendar]'); pg.screenshot(path=shots+'08_calendar.png', full_page=True)
-    pg.click('[data-act=tab][data-v=stats]'); pg.click('[data-act=sbucket][data-b=personal]'); pg.screenshot(path=shots+'09_stats.png', full_page=True)
+    pg.click('[data-act=tab][data-v=stats]'); pg.click('[data-act=sbucket][data-b=personal]'); pg.screenshot(path=shots+'09_stats.png', full_page=True); pg.click('#layer [data-act=close]')  # 1.17: a bucket opens its own screen
     pg.click('[data-act=tab][data-v=people]'); pg.screenshot(path=shots+'10_people.png', full_page=True)
     pg.click('[data-act=person]'); pg.wait_for_timeout(100); pg.screenshot(path=shots+'11_person.png')
     data = pg.evaluate("JSON.stringify(window.__ledger.entries)")

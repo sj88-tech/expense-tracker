@@ -5,6 +5,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 # Log screen tabs + Scan a bill, with the sheet script (and Gemini) mocked.
 import subprocess, time, json, zlib, struct
 from playwright.sync_api import sync_playwright
+import _pre117
 
 def png(path, w=60, h=90):
   raw = b''.join(b'\x00' + b'\xff\xff\xff' * w for _ in range(h))

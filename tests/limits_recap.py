@@ -5,6 +5,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 # Limits set from Home, the monthly recap, and the Settings guides.
 import subprocess, time, json
 from playwright.sync_api import sync_playwright
+import _pre117
 
 fails = []
 def check(name, ok):

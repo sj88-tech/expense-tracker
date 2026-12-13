@@ -33,7 +33,8 @@ console.log(fail ? `${fail} failures` : 'all learning checks passed');
 
 // ---- her reinstall-starter buckets (Gifts has a "Family" sub, no medical buckets) ----
 // her phone still has the pre-1.15 starter layout ("Mom Allowance"...): it must keep sorting the same
-const OLD_STARTER = XT.STARTER_BUCKETS(['Mom', 'Dad', 'Krishna']).map(b => b.id === 'family' ? Object.assign({}, b, { subs: ['Mom Allowance', 'Dad Allowance', 'Krishna Allowance', 'Health Insurance', 'Others'] }) : b);
+// (built by hand: the starter set itself has changed since, 1.17 has one Travel bucket)
+const OLD_STARTER = JSON.parse(JSON.stringify(XT.DEFAULT_BUCKETS)).filter(b => b.id !== 'mommed' && b.id !== 'dadmed').map(b => b.id === 'family' ? Object.assign({}, b, { subs: ['Mom Allowance', 'Dad Allowance', 'Krishna Allowance', 'Health Insurance', 'Others'] }) : b.id === 'famtravel' ? Object.assign({}, b, { label: 'Family Travel' }) : b.id === 'gifts' ? Object.assign({}, b, { subs: ['Family', 'Friends', 'Others'] }) : b);
 XT.setBuckets(OLD_STARTER);
 const S2 = [['paid for cab 450 rupees for a family trip to Ladakh', 'famtravel', 'Cab'], ['gift for mom 2000', 'gifts', 'Family'], ['birthday gift for a friend 1500', 'gifts', 'Friends'],
   ['gift for Maau 900', 'gifts', 'Others'], ['Mom medicines 1200', 'family', 'Others'], ['dinner on family trip 2600', 'famtravel', 'Food'], ['sent Krishna 2000', 'family', 'Krishna Allowance'], ['Swiggy 450', 'personal', 'Food'],
@@ -42,9 +43,25 @@ for (const [t, b, s] of S2) { const d = XT.parseText(t, ctx); if (d.bucket !== b
 // 1.15 starter: one sub-bucket per person named in setup
 XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Rohan', 'Priya Didi']));
 const S3 = [['sent mom 5000', 'family', 'Mom'], ['Mom medicines 1200', 'family', 'Mom'], ['gave Rohan 2000', 'family', 'Rohan'], ['Rohan pocket money 1000', 'family', 'Rohan'],
-  ['Rohan school fees 20000', 'family', 'Rohan'], ['Rohan birthday gift 1500', 'gifts', 'Family'], ['dinner with Rohan 1200', 'personal', 'Food'], ['cab with rohan 300', 'personal', 'Travel'],
-  ['train tickets for mom 1200', 'famtravel', 'Train'], ['sent priya didi 3000', 'family', 'Priya Didi'], ['health insurance for mom 12000', 'family', 'Health Insurance'], ['Swiggy 450', 'personal', 'Food']];
+  ['Rohan school fees 20000', 'family', 'Rohan'], ['Rohan birthday gift 1500', 'gifts', 'Family'], ['dinner with Rohan 1200', 'personal', 'Food'], ['cab with rohan 300', 'personal', 'Commute'],
+  ['train tickets for mom 1200', 'travel', 'Cabs & trains'], ['sent priya didi 3000', 'family', 'Priya Didi'], ['health insurance for mom 12000', 'family', 'Health Insurance'], ['Swiggy 450', 'personal', 'Food']];
 for (const [t, b, s] of S3) { const d = XT.parseText(t, ctx); if (d.bucket !== b || d.sub !== s) { fail++; console.log('FAIL starter (1.15):', t, '| got', d.bucket, d.sub); } }
+// 1.17 starter: one Travel bucket. Trips (with anyone), flights, stays and visas go there; a cab or the metro at home is a commute.
+const S4 = [['flight to goa 6500', 'travel', 'Flights'], ['hotel in manali 4000', 'travel', 'Stay'], ['airbnb 12000', 'travel', 'Stay'], ['visa fee 3200', 'travel', 'Visa & fees'],
+  ['train to pune 900', 'travel', 'Cabs & trains'], ['uber 250', 'personal', 'Commute'], ['metro 60', 'personal', 'Commute'], ['local train 20', 'personal', 'Commute'],
+  ['cab family trip to ladakh 900', 'travel', 'Cabs & trains'], ['dinner on family trip 2600', 'travel', 'Food'], ['shopping on our trip 3000', 'travel', 'Shopping'],
+  ['trip to coorg 15000', 'travel', 'Misc'], ['swiggy 400', 'personal', 'Food'], ['groceries 1200', 'household', 'Grocery'], ['auto 80', 'personal', 'Commute']];
+for (const [t, b, s] of S4) { const d = XT.parseText(t, ctx); if (d.bucket !== b || d.sub !== s) { fail++; console.log('FAIL travel set:', t, '| got', d.bucket, d.sub); } }
+// while on a trip (any kind): everyday rides, food, outings and shopping go to Travel; bills from home don't
+const TC = Object.assign({}, ctx, { onTrip: true, currency: 'INR' });
+const S5 = [['lunch 600', 'travel', 'Food'], ['uber 300', 'travel', 'Cabs & trains'], ['museum tickets 800', 'travel', 'Activities & experiences'], ['bought a jacket 2500', 'travel', 'Shopping'],
+  ['electricity bill 2000', 'household', 'Electricity'], ['netflix 649', 'personal', 'Subscriptions'], ['groceries 900', 'household', 'Grocery']];
+for (const [t, b, s] of S5) { const d = XT.parseText(t, TC); if (d.bucket !== b || d.sub !== s) { fail++; console.log('FAIL on a trip:', t, '| got', d.bucket, d.sub); } }
+// someone kept the old set (no Travel bucket): exactly the old behaviour
+XT.setBuckets(OLD_STARTER);
+{ const d = XT.parseText('flight to goa 6500', ctx); if (d.bucket !== 'personal' || d.sub !== 'Travel') { fail++; console.log('FAIL old set flight', d.bucket, d.sub); } }
+{ const d = XT.parseText('lunch 600', TC); if (d.bucket !== 'personal' || d.sub !== 'Food') { fail++; console.log('FAIL old set lunch on a trip', d.bucket, d.sub); } }
+XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Rohan', 'Priya Didi']));
 { const d = XT.parseText('Rohan medicines 600', ctx); if (d.offerMed !== 'Rohan') { fail++; console.log('FAIL offerMed', d.offerMed); } }
 { const d = XT.parseText('sent Meera 3000', ctx); if (d.offerPerson !== 'Meera') { fail++; console.log('FAIL offerPerson', d.offerPerson); } }
 { const d = XT.parseText('sent 500 to swiggy', ctx); if (d.offerPerson) { fail++; console.log('FAIL offerPerson on a brand', d.offerPerson); } }

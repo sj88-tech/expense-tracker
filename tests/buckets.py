@@ -4,6 +4,7 @@ TMP = tempfile.gettempdir()
 sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time
 from playwright.sync_api import sync_playwright
+import _pre117
 srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 try:
   with sync_playwright() as p:

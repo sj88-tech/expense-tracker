@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.16.0';
+  const VERSION = '1.17.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -63,6 +63,8 @@
     return c + ' ';
   };
   const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
+  // with paise when there are any (splits: ₹333.33)
+  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + curSym(HOME()) + v.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); };
   // how much of your home currency one unit of `c` is worth
   function rateFor(c) {
@@ -74,7 +76,7 @@
   const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
-    return { currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && t.withFamily), homePack: settings.homePack || 'in', tripPack: t ? t.pack || null : null };
+    return { currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: t ? t.pack || null : null };
   }
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (t && t.pack) out.push(t.pack); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
@@ -127,9 +129,20 @@
     income: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     investments: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
     loans: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
-    tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>'
+    tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>',
+    travel: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>'
   };
-  const bicon = (id, color, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" aria-hidden="true">${BICON[id] || (String(id).startsWith('c_') || id === 'tag' ? BICON.tag : BICON.misc)}</svg>`;
+  // icons you can pick for a bucket (1.17)
+  const ICONS = {
+    person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', plane: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>', gift: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/>',
+    bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 0-3 3-3 7h3v11"/>', coffee: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M8 3v3M12 3v3"/>', car: '<path d="M3 14l2-6h14l2 6v5H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
+    heart: '<path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>', pill: '<rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="M9 9l6 6"/>', paw: '<circle cx="7" cy="10" r="2"/><circle cx="17" cy="10" r="2"/><circle cx="10" cy="5.5" r="2"/><circle cx="14" cy="5.5" r="2"/><path d="M8 18c0-3 2-5 4-5s4 2 4 5-2 3-4 3-4 0-4-3z"/>', baby: '<circle cx="12" cy="9" r="5"/><path d="M10 12c1 1 3 1 4 0M7 21c1-4 9-4 10 0"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>', work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>', laptop: '<rect x="5" y="5" width="14" height="10" rx="1"/><path d="M3 19h18"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', wifi: '<path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0M9 16.5a4 4 0 0 1 6 0"/><circle cx="12" cy="20" r="1"/>', gym: '<path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/>', music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>', star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', piggy: '<path d="M4 12a7 6 0 0 1 13-3h2v3l2 1v3h-3a7 6 0 0 1-3 2v2h-3v-1.5a8 8 0 0 1-2 0V20H7v-2a6 6 0 0 1-3-6z"/>', tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>'
+  };
+  const iconPath = id => { const b = bucketById(id); return (b && b.icon && ICONS[b.icon]) || BICON[id] || (String(id).startsWith('c_') || id === 'tag' ? BICON.tag : BICON.misc); };
+  const bicon = (id, color, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" aria-hidden="true">${iconPath(id)}</svg>`;
 
   // colours/labels for any entry
   const SPECIAL = {
@@ -205,6 +218,7 @@
     ].map(([id, l, ic]) => id === 'mic'
       ? `<button class="mic" data-act="capture" aria-label="Log by voice"><span>${ICON.mic}</span></button>`
       : `<button data-act="tab" data-v="${id}" class="${ui.view === id ? 'on' : ''}">${ic}${l}</button>`).join('');
+    if (strip && !layer) placeStrip();
   }
 
   function entryRow(e) {
@@ -221,10 +235,11 @@
     else if (e.type === 'refund') sub = `Refund · ${b.label}${e.sub ? ' · ' + e.sub : ''}`;
     else sub = `${b.label}${e.sub ? ' · ' + e.sub : ''}`;
     if (e.currency && e.currency !== HOME() && e.origAmount) sub += ` · ${fmtCur(e.currency, e.origAmount)}`;
-    if (e.trip) { const tr = (settings.trips || []).find(x => x.id === e.trip) || (activeTrip() && activeTrip().id === e.trip ? activeTrip() : null); if (tr) sub += ` · ✈ ${tr.country}`; }
-    if (e.splitTotal) sub += ` · your share of ${money(e.splitTotal)}`;
+    if (e.trip) { const tr = tripById(e.trip); if (tr) sub += ` · ✈ ${tr.place || tr.country}`; }
+    if (e.splitTotal) sub += e.paidBy ? ` · ${e.paidBy} paid ${money2(e.splitTotal)}` : ` · your share of ${money2(e.splitTotal)}`;
+    if (e.splitN) sub += ` · ${e.splitN} ways`;
     return `<div class="swipe" data-sw="${esc(e.id)}"><div class="swacts"><button data-act="swbucket" data-id="${esc(e.id)}">${LOAN_TYPES.includes(e.type) || e.type === 'income' ? 'Edit' : 'Bucket'}</button><button data-act="swdel" data-id="${esc(e.id)}" class="del">Delete</button></div><button class="item" data-act="edit" data-id="${esc(e.id)}">
-      <div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket in BICON ? e.bucket : 'misc', b.color, 18)}</div>
+      <div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket, b.color, 18)}</div>
       <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>
       <div class="num" style="color:${col};font-size:15px;white-space:nowrap">${sign}${money(e.amount)}</div></button></div>`;
   }
@@ -534,18 +549,107 @@
   const tripById = id => { const t = activeTrip(); return t && t.id === id ? t : (settings.trips || []).find(x => x.id === id) || null; };
   const tripRange = t => { const a = niceDay(t.start).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); const e = t.end || todayYmd(); return e === t.start ? a : a + ' – ' + niceDay(e).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); };
   // a past (or current) trip: see its expenses, rename it, delete it
-  function openTripSheet(id) {
+  function openTripSheet(id) { closePicker(); openTripView(id); }
+  const WHO = { solo: 'Solo', friends: 'Friends', family: 'Family' };
+  const tripWho = t => t.who || (t.withFamily ? 'family' : 'solo');
+  const tripName = t => t.name || t.place || t.country;
+  // everyone you've logged with or travelled with
+  function knownPeople() {
+    const m = new Map();
+    for (const t of allTrips()) for (const p of t.group || []) m.set(personKey(p), p);
+    for (const p of people()) if (!m.has(personKey(p))) m.set(personKey(p), p);
+    return [...m.values()];
+  }
+  const allTrips = () => { const l = (settings.trips || []).slice(); const t = activeTrip(); if (t) l.push(t); return l; };
+  const tripsWith = p => allTrips().filter(t => (t.group || []).some(x => personKey(x) === personKey(p)));
+  // who owes whom on one trip: + they owe you, − you owe them
+  function tripBalances(id) {
+    const m = {};
+    for (const e of entries) if (e.trip === id && LOAN_TYPES.includes(e.type) && e.person) { const k = personKey(e.person); const p = m[k] = m[k] || { name: e.person, net: 0, paid: [] }; p.net = round2(p.net + effect(e).owed); if (e.type === 'repaid_to_me' || e.type === 'repaid_by_me') p.paid.push(e); }
+    return m;
+  }
+  // what the trip's money went on: Travel's sub-buckets, or the bucket for anything else
+  function tripKinds(id) {
+    const m = {};
+    for (const e of entries) if (e.trip === id) { const v = effect(e).spend; if (!v) continue; const k = e.bucket === 'travel' ? (e.sub || 'Misc') : (e.bucket === 'famtravel' ? (FT_SUB[e.sub] || e.sub || 'Misc') : bucketInfo(e.bucket).label); m[k] = round2((m[k] || 0) + v); }
+    return Object.entries(m).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  }
+  const tripKindOf = e => e.bucket === 'travel' ? (e.sub || 'Misc') : (e.bucket === 'famtravel' ? (FT_SUB[e.sub] || e.sub || 'Misc') : bucketInfo(e.bucket).label);
+  function settleCard(t) {
+    const bal = Object.values(tripBalances(t.id));
+    const open = bal.filter(p => Math.abs(p.net) > 0.005).sort((a, b) => b.net - a.net);
+    const paid = bal.flatMap(p => p.paid.map(e => [p, e]));
+    if (!bal.length && tripWho(t) !== 'friends') return '';
+    return `<div class="card"><div class="between"><span style="font-weight:600">Settle up</span><span class="small muted">this trip</span></div>
+      ${open.length ? open.map(p => `<div class="between" style="margin-top:12px;gap:10px"><span class="grow" style="min-width:0">${p.net > 0 ? `<b style="color:var(--text);font-weight:500">${esc(p.name)}</b> owes you` : `You owe <b style="color:var(--text);font-weight:500">${esc(p.name)}</b>`}</span><span class="num" style="color:${p.net > 0 ? 'var(--warn)' : 'var(--text)'}">${money2(Math.abs(p.net))}</span><button class="chip" data-act="settle" data-t="${esc(t.id)}" data-p="${esc(p.name)}" style="border-color:#2C3E52;color:#9CC3E8;flex-shrink:0">Settle</button></div>`).join('')
+        : `<div class="small muted" style="margin-top:8px">${bal.length ? 'All settled. ✓' : 'Nothing split yet. Say “dinner 4000 split 4 ways” and it shows here.'}</div>`}
+      ${paid.map(([p, e]) => `<div class="small muted" style="margin-top:8px">✓ ${e.type === 'repaid_to_me' ? esc(p.name) + ' paid you ' + money2(e.amount) : 'You paid ' + esc(p.name) + ' ' + money2(e.amount)} · ${esc(dayLabel(e.date))}</div>`).join('')}</div>`;
+  }
+  function openTripView(id) {
     const t = tripById(id); if (!t) return;
-    const n = tripCount(id); const sp = tripSpend(id);
-    showSheet(`<div class="grab"></div>
-      <div class="between"><h1 style="font-size:18px;min-width:0;overflow-wrap:anywhere">✈ ${esc(t.name || t.country)}</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
-      <div class="small muted" style="margin-top:-6px">${esc(tripRange(t))} · ${esc(t.country)} · ${esc(t.currency)}</div>
-      <div class="row" style="gap:10px;align-items:stretch"><div class="card" style="flex:1;padding:12px"><div class="small muted">Spent</div><div class="num" style="font-size:22px;color:var(--bright)">${money(sp)}</div></div><div class="card" style="flex:1;padding:12px"><div class="small muted">Expenses</div><div class="num" style="font-size:22px;color:var(--bright)">${n}</div></div></div>
+    const active = activeTrip() && activeTrip().id === id;
+    const from = layer && (layer.kind === 'bview' || layer.kind === 'settings') ? Object.assign({}, layer) : layer && layer.kind === 'tripview' && layer.id === id ? layer.from || null : null;
+    if (!layer || layer.kind !== 'tripview' || layer.id !== id) ui.tripKind = null;
+    layer = { kind: 'tripview', id, from };
+    const sp = tripSpend(id); const d = tripDays(t); const kinds = tripKinds(id); const max = kinds.length ? kinds[0][1] : 1;
+    const who = tripWho(t);
+    const list = sortDesc(entries.filter(e => e.trip === id && (e.type === 'expense' || e.type === 'refund') && (!ui.tripKind || tripKindOf(e) === ui.tripKind)));
+    const groups = {}; for (const e of list) (groups[e.date] = groups[e.date] || []).push(e);
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px;min-width:0;overflow-wrap:anywhere;text-align:center">✈ ${esc(tripName(t))}</h1><span style="width:44px"></span></div>
+      <div class="card"><div class="between"><span class="small muted">${active ? 'Spent so far' : 'Spent'} · your share</span><span class="whochip ${who}">${WHO[who]}</span></div>
+        <div class="num" style="font-size:32px;margin-top:4px;color:var(--bright)">${money(sp)}</div>
+        <div class="small muted" style="margin-top:6px">${esc(tripRange(t))} · ${active ? `day ${d.day}${d.of ? ' of ' + d.of : ''}` : `${d.day} day${d.day === 1 ? '' : 's'}`}${sp && d.day ? ` · ${money(sp / d.day)} a day` : ''}</div>
+        ${who === 'friends' || (t.group || []).length ? `<div class="between small" style="margin-top:10px;gap:8px"><span class="muted" style="min-width:0">${(t.group || []).length ? 'With ' + esc(t.group.join(', ')) : 'No one added yet'}</span><button class="minilink" data-act="tripgroup" data-id="${esc(id)}">${(t.group || []).length ? 'Edit' : 'Add people'}</button></div>` : ''}</div>
+      ${kinds.length ? `<div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600">Spent on</span>${ui.tripKind ? `<button class="minilink" data-act="tripkind" data-k="">Show all</button>` : '<span class="small muted">tap to filter</span>'}</div>
+        ${kinds.map(([k, v]) => `<button class="legrow" data-act="tripkind" data-k="${esc(k)}" style="display:block;width:100%;padding:6px 0;${ui.tripKind && ui.tripKind !== k ? 'opacity:.45' : ''}"><span class="between small"><span>${esc(k)}</span><span class="num">${money(v)}</span></span><span class="bar" style="display:block;margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:#8FB3D9"></i></span></button>`).join('')}</div>` : ''}
+      ${settleCard(t)}
+      ${who === 'friends' ? `<button class="btn ghost" data-act="swopen" data-id="${esc(id)}">Import from Splitwise</button>` : ''}
+      ${list.length ? Object.keys(groups).map(day => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(day))}</span><span class="num" style="letter-spacing:0">−${money(groups[day].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${groups[day].map(entryRow).join('')}</div>`).join('')
+        : `<div class="card small muted">${ui.tripKind ? 'Nothing here.' : active ? 'Nothing logged yet. Anything you say now goes into this trip.' : 'No expenses on this trip.'}</div>`}
+      ${active ? `<div class="cap">While you're away</div><div class="list">
+          ${t.currency !== HOME() ? `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${esc(t.currency)}</label><input data-rate="${esc(t.currency)}" inputmode="decimal" value="${esc(rateFor(t.currency) || '')}" placeholder="rate"></div>` : ''}
+          <div class="field"><label>Last day</label><input id="tripEnd" type="date" value="${esc(t.end || '')}" min="${esc(t.start)}"></div>
+          <div class="field"><label>Who's going</label><div class="row" style="gap:6px">${['solo', 'friends', 'family'].map(w => `<button class="chip ${who === w ? 'on' : ''}" data-act="tripsetwho" data-w="${w}" style="min-height:34px">${WHO[w]}</button>`).join('')}</div></div></div>
+        <div class="small muted" style="line-height:1.5">Amounts you say without a currency are in ${esc(t.currency)}. Food, rides, stays and outings go to ${bucketById('travel') ? 'Travel' : who === 'family' ? 'family travel' : 'your buckets as usual'}. Totals stay in ${esc(HOME())}.</div>
+        <button class="btn" data-act="tripend">End trip</button>` : ''}
       <div class="list">
-        ${n ? `<button class="item" data-act="tripsee" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">See its expenses</span><span class="muted">${ICON.chev}</span></button>` : ''}
         <button class="item" data-act="triprename" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">Rename</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="tripdel" data-id="${esc(id)}" style="padding:14px 16px;color:var(--bad)"><span class="grow">Delete this trip…</span></button>
-      </div>`);
+      </div>
+    </div>`;
+  }
+  // the people on a trip: add a name, pick from people you know, and catch the same name twice
+  let gp = null; // { list (the array being edited), typed, dupe: { name, other }, more }
+  function groupPickerHtml(list) {
+    gp = gp && gp.list === list ? gp : { list, typed: '', dupe: null, more: false };
+    const known = knownPeople().filter(p => !list.some(x => personKey(x) === personKey(p))).sort((a, b) => tripsWith(b).length - tripsWith(a).length);
+    const shown = gp.more ? known : known.slice(0, 3);
+    const d = gp.dupe; const tw = d ? tripsWith(d.name) : [];
+    return `<div class="card" style="padding:12px 14px"><div style="color:var(--bright)">Who's in the group?</div><div class="small muted" style="margin-top:2px">Then “split 3 ways” needs no names.</div>
+      <div class="row" style="gap:8px;margin-top:10px"><input id="gpName" class="setin" placeholder="Add a name" autocomplete="off" autocapitalize="words" style="flex:1;min-width:0" value="${esc(gp.typed || '')}"><button class="btn" data-act="gpadd" style="width:auto;min-height:44px;padding:0 16px">Add</button></div>
+      ${d ? `<div class="card" style="margin-top:10px;border-color:#2C3E52;background:#111A24;padding:12px"><div style="color:var(--bright);line-height:1.45">You already have ${esc(d.name)}${tw.length ? `: ${tw.length} trip${tw.length > 1 ? 's' : ''} together (${esc(tw.map(x => x.place || x.country).join(', '))})` : ''}. Same person?</div>
+          ${d.other ? `<div class="small muted" style="margin-top:8px">Add something to tell them apart:</div><div class="row" style="gap:8px;margin-top:6px"><input id="gpName2" class="setin" value="${esc(d.name)} " style="flex:1;min-width:0" autocapitalize="words"><button class="btn" data-act="gpadd2" style="width:auto;min-height:44px;padding:0 14px">Add</button></div><div class="small muted" style="margin-top:4px">e.g. ${esc(d.name)} S. or ${esc(d.name)} (work)</div>`
+            : `<div class="row" style="gap:8px;margin-top:10px"><button class="btn" data-act="gpsame" style="flex:1;min-height:42px;font-size:14px">Yes, same ${esc(d.name)}</button><button class="btn ghost" data-act="gpother" style="flex:1;min-height:42px;font-size:14px">No, someone else</button></div>`}</div>` : ''}
+      ${list.length ? `<div class="small muted" style="margin-top:12px">In this trip</div><div class="chips" style="margin-top:6px">${list.map(p => `<button class="chip on" data-act="gptoggle" data-v="${esc(p)}" aria-label="Remove ${esc(p)}">${esc(p)} ✕</button>`).join('')}</div>` : ''}
+      ${known.length ? `<div class="small muted" style="margin-top:12px">From your people</div><div class="chips" style="margin-top:6px">${shown.map(p => `<button class="chip" data-act="gptoggle" data-v="${esc(p)}">+ ${esc(p)}${tripsWith(p).length ? ` <span class="muted" style="font-size:11px">${tripsWith(p).length} trip${tripsWith(p).length > 1 ? 's' : ''}</span>` : ''}</button>`).join('')}${!gp.more && known.length > 3 ? `<button class="chip" data-act="gpmore">${known.length - 3} more…</button>` : ''}</div>` : ''}</div>`;
+  }
+  function gpRefresh() {
+    if (layer && layer.kind === 'trip' && !activeTrip()) openTrip();
+    else if ($('#pickerSheet') && gp && gp.sheetTrip) openGroupSheet(gp.sheetTrip);
+  }
+  function openGroupSheet(id) {
+    const t = tripById(id); if (!t) return; t.group = t.group || [];
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px">People on ${esc(tripName(t))}</h1>${groupPickerHtml(t.group)}<button class="btn" data-act="gpdone">Done</button>`);
+    gp.sheetTrip = id;
+  }
+  function gpAdd(raw) {
+    const name = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!name) return 'empty';
+    const nice = name.charAt(0).toUpperCase() + name.slice(1);
+    if (gp.list.some(x => personKey(x) === personKey(nice))) { gp.typed = ''; return 'in'; }
+    const have = knownPeople().find(p => personKey(p) === personKey(nice));
+    if (have) { gp.dupe = { name: have }; gp.typed = ''; return 'dupe'; }
+    gp.list.push(nice); gp.typed = ''; gp.dupe = null; return 'added';
   }
   function openTripDelete(id) {
     const t = tripById(id); if (!t) return;
@@ -575,12 +679,14 @@
     if (withEntries) for (const e of tagged) removeEntry(e.id);
     else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
     settings.trips = prevTrips.filter(x => x.id !== id);
+    const prevGone = (settings.tripsGone || []).slice(); settings.tripsGone = prevGone.concat([id]).slice(-100);
     if (wasActive) { settings.trip = null; settings.homeTz = tz(); }
     if (ui.actTrip === id) ui.actTrip = null;
     settings.ctxAt = 0; persist(); closePicker();
-    if (layer && layer.kind === 'settings') openSettings('money'); else if (layer) closeLayer();
+    const back = layer && layer.kind === 'tripview' ? layer.from : null;
+    if (layer && layer.kind === 'settings') openSettings('money'); else if (back) { layer = back; refreshLayer(); } else if (layer) closeLayer();
     render(); sync(false);
-    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
+    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
     toast(withEntries ? `Deleted the trip and ${tagged.length} expense${tagged.length === 1 ? '' : 's'}` : 'Trip deleted · expenses kept', true);
   }
   function tripDays(t) { const end = t.end && t.end < todayYmd() ? t.end : todayYmd(); return { day: daysBetween(t.start, end) + 1, of: t.end ? daysBetween(t.start, t.end) + 1 : null }; }
@@ -596,8 +702,8 @@
     const d = tripDays(t); const back = askBack();
     return `<div class="card row" style="gap:10px;padding:8px 8px 8px 16px;border-color:#2C3E52;background:#111A24">
         <button data-act="trip" class="row" style="all:unset;display:flex;align-items:center;gap:12px;flex:1;cursor:pointer;min-height:44px">
-        <span style="font-size:20px">✈</span><div class="grow" style="flex:1"><div style="font-weight:600;color:#CFE3F7">${esc(t.country)} · day ${d.day}${d.of ? ' of ' + d.of : ''}</div>
-        <div class="small muted">${money(tripSpend(t.id))} so far · logging in ${esc(t.currency)}${t.withFamily ? ' · family trip' : ''}</div></div></button>
+        <span style="font-size:20px">✈</span><div class="grow" style="flex:1"><div style="font-weight:600;color:#CFE3F7">${esc(t.place || t.country)} · day ${d.day}${d.of ? ' of ' + d.of : ''}</div>
+        <div class="small muted">${money(tripSpend(t.id))} so far · ${WHO[tripWho(t)]}${t.currency !== HOME() ? ' · logging in ' + esc(t.currency) : ''}</div></div></button>
         <button class="btn ghost" data-act="tripend" style="width:auto;min-height:40px;padding:0 14px;font-size:13px">End trip</button></div>
       ${back ? `<div class="card col" style="gap:10px;border-color:#2C3E52"><div class="small">${esc(back)} Turn off travel mode?</div><div class="row" style="gap:8px"><button class="btn" data-act="tripend" style="flex:1;min-height:42px;font-size:14px">I'm back</button><button class="btn ghost" data-act="tripsnooze" style="flex:1;min-height:42px;font-size:14px">Still travelling</button></div></div>` : ''}`;
   }
@@ -605,13 +711,14 @@
     const list = [...(settings.trips || [])]; const t = activeTrip(); if (t) list.push(t);
     const rows = list.map(x => [x, tripSpend(x.id)]).filter(([, v]) => v > 0).reverse().slice(0, 8);
     if (!rows.length) return '';
-    return `<div class="card"><div style="font-weight:600;font-size:13px;margin-bottom:10px">Trips</div><div class="col" style="gap:0">${rows.map(([x, v]) => `<button class="legrow" data-act="${x === t ? 'trip' : 'tripopen'}" data-id="${esc(x.id)}" style="font-size:13px;min-height:38px"><span>✈ ${esc(x.name)}${x === t ? ' <span class="muted">· now</span>' : ''}</span><span class="row" style="gap:4px"><span class="num">${money(v)}</span><span class="muted" style="display:inline-flex">${ICON.chev}</span></span></button>`).join('')}</div></div>`;
+    return `<div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:13px">Trips</span>${bucketById('travel') ? '<button class="minilink" data-act="sbucket" data-b="travel">All travel ›</button>' : ''}</div><div class="col" style="gap:0">${rows.map(([x, v]) => `<button class="legrow" data-act="${x === t ? 'trip' : 'tripopen'}" data-id="${esc(x.id)}" style="font-size:13px;min-height:38px"><span>✈ ${esc(x.name)}${x === t ? ' <span class="muted">· now</span>' : ''}</span><span class="row" style="gap:4px"><span class="num">${money(v)}</span><span class="muted" style="display:inline-flex">${ICON.chev}</span></span></button>`).join('')}</div></div>`;
   }
   let tripForm = null; const rateTried = new Set();
   function openTrip() {
     layer = { kind: 'trip' };
     const t = activeTrip();
-    if (t) {
+    if (t) { openTripView(t.id); return; }
+    if (false) {
       const d = tripDays(t);
       $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
         <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><h1 style="font-size:17px">✈ ${esc(t.country)}</h1><span style="width:44px"></span></div>
@@ -629,7 +736,7 @@
       </div>`;
       return;
     }
-    if (!tripForm) tripForm = { country: ((settings.trips || []).slice(-1)[0] || {}).countryId || (settings.homeCountry === 'sg' ? 'in' : 'sg'), len: '7', end: '', withFamily: false };
+    if (!tripForm) tripForm = { country: ((settings.trips || []).slice(-1)[0] || {}).countryId || (settings.homeCountry === 'sg' ? 'in' : 'sg'), len: '7', end: '', who: 'solo', group: [], place: '' };
     const f = tripForm; const c = countryById(f.country);
 
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
@@ -640,8 +747,11 @@
       <div class="cap">How long?</div>
       <div class="chips">${[['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['pick', 'Pick date'], ['', 'Not sure']].map(([v, l]) => `<button class="chip ${f.len === v ? 'on' : ''}" data-act="tripl" data-l="${v}">${l}</button>`).join('')}</div>
       ${f.len === 'pick' ? `<input class="setin" id="tripEndPick" type="date" min="${todayYmd()}" value="${esc(f.end)}">` : ''}
+      <div class="cap">Which city or place? <span style="text-transform:none;letter-spacing:0">(optional)</span></div>
+      <input class="setin" id="tripPlace" placeholder="e.g. ${c[0] === settings.homeCountry ? 'Goa, Manali' : 'Tokyo, Bali'}" autocapitalize="words" maxlength="40" value="${esc(f.place || '')}">
       <div class="cap">Who's going?</div>
-      <div class="seg"><button class="${!f.withFamily ? 'on' : ''}" data-act="tripw" data-w="0">Just me / friends</button><button class="${f.withFamily ? 'on' : ''}" data-act="tripw" data-w="1">With family</button></div>
+      <div class="seg"><button class="${f.who === 'solo' ? 'on' : ''}" data-act="tripw" data-w="0">Solo</button><button class="${f.who === 'friends' ? 'on' : ''}" data-act="tripw" data-w="f">Friends</button><button class="${f.who === 'family' ? 'on' : ''}" data-act="tripw" data-w="1">Family</button></div>
+      ${f.who === 'friends' ? groupPickerHtml(f.group) : ''}
       <div class="card small muted" style="line-height:1.5">Amounts you say without a currency will be in <b style="color:var(--text)">${esc(c[2])}</b>, converted to ${esc(HOME())} at ${rateFor(c[2]) ? `${esc(curSym(HOME()).trim())}${rateFor(c[2])} per 1 ${esc(c[2])}` : 'today’s rate'}. ${c[3] ? `Sterling also switches on its ${esc(c[1])} vocabulary.` : ''} Trip spending (food, rides, stays, tickets) is tagged to this trip so you can see its total. Home things like bills, Swiggy or Nykaa orders and money for family stay in ${esc(HOME())} and aren't tagged. You can switch any entry with one tap.</div>
       <div style="flex:1"></div>
       <button class="btn" data-act="tripstart">Start travel mode</button>
@@ -651,11 +761,11 @@
   function tripListHtml(f) {
     const q = String(f.q || '').trim().toLowerCase();
     let list;
-    if (q) list = COUNTRIES.filter(k => k[0] !== settings.homeCountry && (k[1].toLowerCase().includes(q) || k[2].toLowerCase() === q)).sort((a, b) => (a[1].toLowerCase().startsWith(q) ? 0 : 1) - (b[1].toLowerCase().startsWith(q) ? 0 : 1)).slice(0, 8);
+    if (q) list = COUNTRIES.filter(k => (k[1].toLowerCase().includes(q) || k[2].toLowerCase() === q)).sort((a, b) => (a[1].toLowerCase().startsWith(q) ? 0 : 1) - (b[1].toLowerCase().startsWith(q) ? 0 : 1)).slice(0, 8);
     else {
       // places you've been before first, then common picks
       const past = [...new Set((settings.trips || []).slice().reverse().map(t => t.countryId).filter(Boolean))];
-      const ids = [f.country, ...past, 'sg', 'th', 'ae', 'my', 'id', 'vn', 'jp', 'gb', 'us', 'fr'].filter((x, i, a) => x && x !== settings.homeCountry && a.indexOf(x) === i).slice(0, 6);
+      const ids = [settings.homeCountry, f.country, ...past, 'sg', 'th', 'ae', 'my', 'id', 'vn', 'jp', 'gb', 'us', 'fr'].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 7);
       list = ids.map(countryById).filter(Boolean);
     }
     if (!list.length) return '<div class="field"><span class="small muted">No country matches that.</span></div>';
@@ -664,22 +774,27 @@
   function startTrip() {
     const f = tripForm; const c = countryById(f.country); if (!c) return;
     const pick = $('#tripEndPick'); if (pick) f.end = pick.value;
+    const pl = $('#tripPlace'); if (pl) f.place = pl.value.trim().slice(0, 40);
+    if (f.who === 'friends' && gp && gp.list === f.group && $('#gpName') && $('#gpName').value.trim()) { const r = gpAdd($('#gpName').value); if (r === 'dupe') { openTrip(); return; } }
     const start = todayYmd();
     let end = null;
     if (f.len === 'pick' && f.end) end = f.end;
     else if (f.len && f.len !== 'pick') { const d = new Date(); d.setDate(d.getDate() + Number(f.len) - 1); end = ymd(d); }
     const mon = new Date().toLocaleString('en-IN', { month: 'short', year: 'numeric' });
     if (!settings.homeTz) settings.homeTz = tz();
-    settings.trip = { id: 't_' + uid(), country: c[1], countryId: c[0], currency: c[2], pack: c[3] || null, start, end, withFamily: !!f.withFamily, name: `${c[1]} · ${mon}`, sawAway: tz() !== settings.homeTz };
-    tripForm = null; settings.ctxAt = 0; persist(); closeLayer(); render(); toast(`Travel mode on · ${c[1]}`);
+    const place = f.place ? f.place.charAt(0).toUpperCase() + f.place.slice(1) : null;
+    settings.trip = { id: 't_' + uid(), country: c[1], countryId: c[0], currency: c[2], pack: c[3] || null, start, end, who: f.who || 'solo', withFamily: f.who === 'family', group: f.who === 'friends' ? (f.group || []).slice() : [], place, name: `${place || c[1]} · ${mon}`, sawAway: tz() !== settings.homeTz };
+    tripForm = null; gp = null; settings.ctxAt = 0; persist(); closeLayer(); render(); sync(false); toast(`Travel mode on · ${place || c[1]}`);
     if (!rateFor(c[2])) fetchRates().then(render);
   }
   function endTrip() {
     const t = activeTrip(); if (!t) return;
     const end = t.end && t.end < todayYmd() ? t.end : todayYmd();
-    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, currency: t.currency, start: t.start, end }]).slice(-50);
+    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null }]).slice(-50);
     settings.trip = null; settings.homeTz = tz(); settings.ctxAt = 0; persist();
-    closeLayer(); render(); toast(`Welcome back · ${t.name}: ${money(tripSpend(t.id))}`);
+    closeLayer(); render(); sync(false);
+    const owed = Object.values(tripBalances(t.id)).filter(p => Math.abs(p.net) > 0.005);
+    toast(`Welcome back · ${tripName(t)}: ${money(tripSpend(t.id))}${owed.length ? ` · ${owed.length} to settle up` : ''}`);
   }
   // notice when the phone's time zone changes (you landed somewhere) and when it comes back
   function checkTz() {
@@ -706,7 +821,7 @@
     const legend = rows.map(([id, v]) => `<button data-act="sbucket" data-b="${esc(id)}" style="${ui.statsBucket === id ? 'color:var(--bright);font-weight:600' : ''}"><span class="dot" style="background:${bucketInfo(id).color}"></span><span class="grow">${esc(bucketInfo(id).label)}</span><span class="muted">${Math.round(v.total / sum * 100)}%</span><span class="muted" style="display:inline-flex">${ICON.chev}</span></button>`).join('');
 
     let drill = '';
-    if (ui.statsBucket && byB[ui.statsBucket]) {
+    if (false && ui.statsBucket && byB[ui.statsBucket]) {
       const bi = bucketInfo(ui.statsBucket); const subs = Object.entries(byB[ui.statsBucket].subs).sort((a, b) => b[1] - a[1]);
       const max = Math.max(...subs.map(s => s[1]), 1);
       drill = `<div class="card"><div class="between" style="margin-bottom:12px"><span class="row" style="gap:8px;font-weight:600">${bicon(ui.statsBucket, bi.color, 18)}${esc(bi.label)}</span><span class="num">${money(byB[ui.statsBucket].total)}</span></div>
@@ -753,6 +868,227 @@
     </div>`;
   }
 
+  /* ================= Splitwise import (1.17) ================= */
+  // Reads a Splitwise group export (Export as spreadsheet). Each row has the cost and, per person, how much they
+  // came out ahead (+) or behind (−) on it. Your share is what you were behind by, plus what you paid.
+  // Nothing is saved until the check screen; if Sterling's sums don't match Splitwise's total, it won't import.
+  const SW_KIND = { plane: 'Flights', hotel: 'Stay', 'bus/train': 'Cabs & trains', taxi: 'Cabs & trains', car: 'Cabs & trains', 'gas/fuel': 'Cabs & trains', parking: 'Cabs & trains', bicycle: 'Cabs & trains', transportation: 'Cabs & trains',
+    'dining out': 'Food', groceries: 'Food', liquor: 'Food', 'food and drink': 'Food', clothing: 'Shopping', electronics: 'Shopping', gifts: 'Shopping', games: 'Activities & experiences', movies: 'Activities & experiences', music: 'Activities & experiences', sports: 'Activities & experiences', entertainment: 'Activities & experiences' };
+  function parseCsv(text) {
+    const rows = []; let row = [], cur = '', q = false;
+    text = String(text || '').replace(/^﻿/, '');
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.map(r => r.map(x => x.trim()));
+  }
+  const swNum = v => { const n = parseFloat(String(v || '').replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : 0; };
+  const P = v => Math.round(v * 100); // paise, so sums are exact
+  function swDate(v) {
+    v = String(v || '').trim(); let m;
+    if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    return null;
+  }
+  function readSplitwise(text) {
+    const rows = parseCsv(text).filter(r => r.some(x => x !== ''));
+    if (!rows.length) return { error: 'The file is empty.' };
+    const head = rows[0].map(x => x.toLowerCase());
+    const col = n => head.indexOf(n);
+    const iD = col('date'), iDesc = col('description'), iCat = col('category'), iCost = col('cost'), iCur = col('currency');
+    if (iD < 0 || iDesc < 0 || iCost < 0 || iCur < 0) return { error: 'This doesn\'t look like a Splitwise export. It should start with the columns Date, Description, Category, Cost, Currency, then one column per person.' };
+    const first = Math.max(iD, iDesc, iCat, iCost, iCur) + 1;
+    const members = rows[0].slice(first).filter(Boolean);
+    if (members.length < 2) return { error: 'The file needs at least two people in the group.' };
+    const out = []; let total = null; const bad = []; let quiet = 0;
+    for (let r = 1; r < rows.length; r++) {
+      const x = rows[r]; const desc = x[iDesc] || '';
+      const nets = members.map((_, j) => P(swNum(x[first + j])));
+      if (/^total balance$/i.test(desc)) { total = nets; continue; }
+      const date = swDate(x[iD]);
+      if (!date) { if (desc || x[iCost]) bad.push(`Row ${r + 1}: no date`); continue; }
+      const cost = P(swNum(x[iCost]));
+      const sum = nets.reduce((a, b) => a + b, 0);
+      if (Math.abs(sum) > members.length) { bad.push(`Row ${r + 1} (${desc}): the amounts don't add up`); continue; }
+      const cur = /^[A-Z]{3}$/.test((x[iCur] || '').toUpperCase()) ? x[iCur].toUpperCase() : HOME();
+      if (!nets.some(n => n)) { quiet++; continue; } // nobody owes anybody for this one
+      out.push({ r: r + 1, date, desc: desc.slice(0, 80) || 'Splitwise', cat: (iCat >= 0 ? x[iCat] : '') || '', cost, cur, nets, payment: /^payment$/i.test((iCat >= 0 ? x[iCat] : '') || '') });
+    }
+    if (quiet) bad.push(`${quiet} row${quiet === 1 ? '' : 's'} where nobody owed anybody`);
+    return { members, rows: out, total, bad };
+  }
+  // what one row means for you: your share, and who owes whom (largest-remainder split when several people paid)
+  function swRow(row, me, names) {
+    const v = row.nets[me]; const others = row.nets.map((n, j) => [j, n]).filter(([j]) => j !== me);
+    const loans = [];
+    if (row.payment) {
+      if (v > 0) { const to = others.find(([, n]) => n < 0); if (to) loans.push(['repaid_by_me', names[to[0]], v]); }
+      else if (v < 0) { const from = others.find(([, n]) => n > 0); if (from) loans.push(['repaid_to_me', names[from[0]], -v]); }
+      return { share: 0, loans, paidBy: null, ok: true };
+    }
+    const payers = row.nets.map((n, j) => [j, n]).filter(([, n]) => n > 0);
+    let share, paidBy = null, ok = true;
+    if (v <= 0) { share = -v; if (payers.length === 1) { paidBy = names[payers[0][0]]; if (v < 0) loans.push(['borrowed', paidBy, -v]); } else spread(-v, payers, 'borrowed'); }
+    else {
+      if (payers.length === 1) share = row.cost - v; else { share = null; ok = false; } // you and others both paid: can't tell your share from the file
+      spread(v, others.filter(([, n]) => n < 0).map(([j, n]) => [j, -n]), 'lent');
+    }
+    function spread(amt, among, type) {
+      const tot = among.reduce((a, [, n]) => a + n, 0); if (!tot) return;
+      let parts = among.map(([j, n]) => [j, Math.floor(amt * n / tot), (amt * n) % tot]); let left = amt - parts.reduce((a, p) => a + p[1], 0);
+      parts.sort((a, b) => b[2] - a[2]).forEach(p => { if (left > 0) { p[1]++; left--; } });
+      parts.filter(p => p[1] > 0).forEach(([j, n]) => loans.push([type, names[j], n]));
+    }
+    return { share, loans, paidBy, ok };
+  }
+  let swx = null;
+  function swKey(row) { return 'sw:' + [row.date, row.desc, row.cost, row.cur].join('|').toLowerCase().slice(0, 120); }
+  function openSplitwise(step) {
+    if (!swx) return;
+    const t = tripById(swx.trip); if (!t) { swx = null; return; }
+    layer = { kind: 'swx' };
+    swx.step = step || swx.step || 1;
+    const head = `<div class="between"><button class="iconbtn" data-act="${swx.step > 1 ? 'swback' : 'swclose'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Import from Splitwise</h1><span class="small muted" style="width:44px;text-align:right">${swx.step}/4</span></div>`;
+    let body = '';
+    if (swx.step === 1) {
+      body = `<div class="small muted" style="line-height:1.5">For <b style="color:var(--text)">${esc(tripName(t))}</b>. Your share of each expense is added to Travel, and who owes whom shows on the trip and in People.</div>
+        <div class="list">${[['Open the group in Splitwise', 'The one for this trip.'], ['Tap the gear (group settings)', 'On the website it’s on the right of the group page.'], ['Choose “Export as spreadsheet”', 'It saves a .csv file. Save it to your phone.'], ['Come back and choose that file', 'Nothing is saved until you’ve checked it.']].map(([a, b], i) => `<div class="field" style="align-items:flex-start;gap:12px"><span class="num" style="width:22px;color:#9CC3E8">${i + 1}</span><span style="flex:1"><span style="display:block">${a}</span><span class="small muted">${b}</span></span></div>`).join('')}</div>
+        ${swx.error ? `<div class="card small" style="border-color:var(--bad);color:var(--bad);line-height:1.5">${esc(swx.error)}</div>` : ''}
+        <label class="btn" style="display:flex;align-items:center;justify-content:center;cursor:pointer">Choose the file<input type="file" id="swFile" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel" style="display:none"></label>`;
+    } else if (swx.step === 2) {
+      body = `<div style="color:var(--bright)">Which one is you?</div><div class="small muted" style="margin-top:-8px">The people in this Splitwise group:</div>
+        <div class="list">${swx.data.members.map((m, j) => `<button class="item" data-act="swme" data-j="${j}" style="padding:14px 16px"><span class="grow">${esc(m)}</span>${swx.me === j ? '<span style="color:var(--good)">✓</span>' : `<span class="muted">${ICON.chev}</span>`}</button>`).join('')}</div>`;
+    } else if (swx.step === 3) {
+      const pool = knownPeople();
+      body = `<div style="color:var(--bright)">Who's who?</div><div class="small muted" style="margin-top:-8px;line-height:1.5">So Splitwise's “Rahul M.” and your Rahul are the same person. Pick “new” for someone you haven't logged with.</div>
+        <div class="list">${swx.data.members.map((m, j) => j === swx.me ? '' : `<div class="field"><label style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(m)}</label><select data-swmap="${j}" class="setin" style="max-width:55%;min-height:38px;padding:4px 8px;font-size:14px">${pool.map(p => `<option value="${esc(p)}" ${swx.map[j] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}<option value="" ${!pool.includes(swx.map[j]) ? 'selected' : ''}>New: ${esc(m)}</option></select></div>`).join('')}</div>
+        <button class="btn" data-act="swcheck">Next: check it</button>`;
+    } else if (swx.step === 4) body = swCheckHtml();
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">${head}${body}</div>`;
+  }
+  function swPlan() {
+    const d = swx.data; const t = tripById(swx.trip); const me = swx.me;
+    const names = d.members.map((m, j) => j === me ? 'me' : (swx.map[j] || m.replace(/\s+[A-Z]\.?$/, '') === m ? (swx.map[j] || m) : (swx.map[j] || m)));
+    const keys = new Set(entries.map(e => e.raw).filter(r => r && r.startsWith('sw:')));
+    const plan = { add: [], skip: 0, unclear: [], dupes: [], expenses: 0, payments: 0, shareP: 0, netP: 0, missingRate: null };
+    for (const row of d.rows) {
+      const k = swKey(row); if (keys.has(k)) { plan.skip++; continue; }
+      if (row.nets[me] === 0) continue; // not your expense
+      const rr = swRow(row, me, names);
+      plan.netP += row.nets[me];
+      if (!rr.ok) { plan.unclear.push(row); continue; }
+      const rate = row.cur === HOME() ? 1 : rateFor(row.cur);
+      if (!rate) { plan.missingRate = row.cur; }
+      const kind = SW_KIND[String(row.cat).toLowerCase()] || (() => { const g = parseText(row.desc + ' 100', Object.assign({ today: new Date(), people: [], incomeSources: [], learn: {} }, parseCtx(), { onTrip: true })); return g.bucket === 'travel' && g.sub ? g.sub : 'Misc'; })();
+      // already logged in Sterling? same day (±1), same amount (the bill or your share): link to it instead of adding again
+      let dupe = null;
+      if (!row.payment && rr.share > 0) {
+        const lo = ymd(new Date(fromYmd(row.date).getTime() - DAY)), hi = ymd(new Date(fromYmd(row.date).getTime() + DAY));
+        const amtHome = v => round2(v / 100 * (rate || 1));
+        dupe = entries.find(e => e.type === 'expense' && !e.group && e.date >= lo && e.date <= hi && (Math.abs(e.amount - amtHome(row.cost)) < 1 || Math.abs(e.amount - amtHome(rr.share)) < 1) && !plan.dupes.some(x => x.e.id === e.id));
+      }
+      const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe };
+      if (dupe) plan.dupes.push({ e: dupe, item });
+      if (row.payment) plan.payments++; else plan.expenses++;
+      plan.shareP += rr.share || 0;
+      plan.add.push(item);
+    }
+    plan.match = d.total ? (plan.netP + d.rows.filter(r => keys.has(swKey(r))).reduce((a, r) => a + r.nets[me], 0)) === d.total[me] : null;
+    plan.names = names;
+    return plan;
+  }
+  function swCheckHtml() {
+    const p = swx.plan = swPlan(); const t = tripById(swx.trip); const d = swx.data;
+    const fmt = (v, cur) => cur === HOME() ? money2(v / 100) : fmtCur(cur, v / 100);
+    // balances after import, per person, for this trip
+    const after = {}; for (const [k, b] of Object.entries(tripBalances(swx.trip))) after[k] = { name: b.name, net: P(b.net) };
+    for (const it of p.add) for (const [type, who, amt] of it.rr.loans) { const k = personKey(who); after[k] = after[k] || { name: who, net: 0 }; const inHome = P(amt / 100 * it.rate); after[k].net += type === 'lent' || type === 'repaid_by_me' ? inHome : -inHome; }
+    const bal = Object.values(after).filter(x => Math.abs(x.net) > 0);
+    const byKind = {}; for (const it of p.add) if (!it.row.payment && it.rr.share > 0) byKind[it.kind] = (byKind[it.kind] || 0) + 1;
+    const blocked = p.match === false || p.missingRate || (!p.add.length);
+    return `<div class="card"><div class="small muted">From ${esc(d.members[swx.me])}'s side of the group</div>
+        <div class="between" style="margin-top:8px"><span>${p.expenses} expense${p.expenses === 1 ? '' : 's'}${p.payments ? ` · ${p.payments} payment${p.payments === 1 ? '' : 's'}` : ''}</span><span class="small muted">${p.skip ? p.skip + ' already imported' : ''}</span></div>
+        <div class="between" style="margin-top:6px"><span>Your share, added to Travel</span><span class="num" style="color:var(--bright)">${fmt(p.shareP, d.rows[0] ? d.rows[0].cur : HOME())}</span></div></div>
+      ${d.total ? `<div class="card" style="border-color:${p.match ? '#24503A' : 'var(--bad)'}"><div class="between"><span>${p.match ? '✓ Matches Splitwise' : '✕ Doesn\'t match Splitwise'}</span><span class="num">${d.total[swx.me] >= 0 ? 'you get back ' : 'you owe '}${fmt(Math.abs(d.total[swx.me]), d.rows[0] ? d.rows[0].cur : HOME())}</span></div><div class="small muted" style="margin-top:6px;line-height:1.5">${p.match ? 'Sterling worked out the same overall balance for you as Splitwise did.' : 'Sterling\'s sums come out different from Splitwise\'s total, so nothing will be imported. Some rows may not have been read correctly.'}</div></div>`
+        : `<div class="card small" style="color:var(--warn);line-height:1.5">This file has no “Total balance” row, so Sterling can't double-check it against Splitwise. Look over the numbers before importing.</div>`}
+      ${p.missingRate ? `<div class="card small" style="color:var(--bad);line-height:1.5">Some amounts are in ${esc(p.missingRate)}. Add the ${esc(p.missingRate)} rate in Settings → Money & travel first.</div>` : ''}
+      ${bal.length ? `<div class="cap">Settle up, after importing</div><div class="list">${bal.map(x => `<div class="field"><span>${x.net > 0 ? esc(x.name) + ' owes you' : 'You owe ' + esc(x.name)}</span><span class="num" style="color:${x.net > 0 ? 'var(--warn)' : 'var(--text)'}">${money2(Math.abs(x.net) / 100)}</span></div>`).join('')}</div>` : ''}
+      ${p.dupes.length ? `<div class="cap">Already in Sterling</div><div class="small muted" style="margin-top:-8px;line-height:1.5">These look like things you logged yourself. Sterling will update them with the split instead of adding them twice.</div>
+        <div class="list">${p.dupes.map(({ e, item }, i) => `<label class="field" style="gap:10px"><input type="checkbox" data-swdupe="${i}" ${item.link ? 'checked' : ''} style="width:20px;height:20px"><span style="flex:1;min-width:0"><span style="display:block">${esc(e.title || 'Expense')} · ${esc(dayLabel(e.date))}</span><span class="small muted">Splitwise: ${esc(item.row.desc)} · ${fmt(item.row.cost, item.row.cur)}</span></span></label>`).join('')}</div>` : ''}
+      ${Object.keys(byKind).length ? `<div class="cap">In Travel as</div><div class="list">${Object.entries(byKind).map(([k, n]) => `<div class="field"><span>${esc(k)}</span><span class="muted small">${n}</span></div>`).join('')}</div>` : ''}
+      ${p.unclear.length ? `<div class="card small" style="color:var(--warn);line-height:1.5">${p.unclear.length} expense${p.unclear.length === 1 ? '' : 's'} had more than one payer, including you, so your share can't be read from the file: ${esc(p.unclear.map(r => r.desc).join(', '))}. Who owes whom is still counted; add your share for ${p.unclear.length === 1 ? 'it' : 'them'} by hand.</div>` : ''}
+      ${d.bad.length ? `<div class="card small muted" style="line-height:1.5">Skipped: ${esc(d.bad.join('; '))}.</div>` : ''}
+      <button class="btn" data-act="swdo" ${blocked ? 'disabled style="opacity:.4"' : ''}>${p.add.length ? `Import ${p.add.length} into ${esc(tripName(t))}` : 'Nothing new to import'}</button>
+      <button class="btn ghost" data-act="swclose">Cancel</button>`;
+  }
+  function swImport() {
+    const p = swx.plan; if (!p || p.match === false || p.missingRate || !p.add.length) return;
+    const t = tripById(swx.trip); const made = [], changed = [];
+    const now = Date.now(); let i = 0;
+    for (const it of p.add) {
+      const { row, rr } = it; const r = it.rate; const foreign = row.cur !== HOME();
+      const conv = v => round2(v / 100 * r); const orig = v => foreign ? v / 100 : null;
+      const group = uid();
+      let ex = null;
+      if (!row.payment && rr.share > 0) {
+        if (it.dupe && it.link) {
+          const e = it.dupe; changed.push(JSON.parse(JSON.stringify(e)));
+          Object.assign(e, { amount: conv(rr.share), origAmount: orig(rr.share), currency: row.cur, rate: foreign ? r : null, splitTotal: conv(row.cost), group, paidBy: rr.paidBy, trip: swx.trip, bucket: 'travel' in (bucketById('travel') ? { travel: 1 } : {}) ? 'travel' : e.bucket, sub: bucketById('travel') ? it.kind : e.sub, raw: it.key });
+          enqueue({ op: 'upsert', id: e.id, entry: e }); ex = e;
+        } else {
+          ex = { id: uid(), date: row.date, type: 'expense', amount: conv(rr.share), currency: row.cur, origAmount: orig(rr.share), rate: foreign ? r : null, trip: swx.trip, bucket: bucketById('travel') ? 'travel' : 'misc', sub: bucketById('travel') ? it.kind : null, person: null, title: row.desc, note: 'From Splitwise', raw: it.key, createdAt: now + i++, group, splitTotal: conv(row.cost), paidBy: rr.paidBy };
+          made.push(ex);
+        }
+      }
+      for (const [type, who, amt] of rr.loans) made.push({ id: uid(), date: row.date, type, amount: conv(amt), currency: row.cur, origAmount: orig(amt), rate: foreign ? r : null, trip: swx.trip, bucket: 'loans', sub: null, person: who, title: row.payment ? 'Splitwise payment' : 'Split: ' + row.desc, note: '', raw: ex ? '' : it.key, createdAt: now + i++, group: row.payment ? null : group, splitTotal: null });
+    }
+    for (const e of made) upsert(e);
+    setUndo(() => { for (const e of made) removeEntry(e.id); for (const o of changed) upsert(o); });
+    swx = null; persist(); closeLayer(); render(); openTripView(t.id); sync(false);
+    toast(`Imported from Splitwise · ${p.add.length} item${p.add.length === 1 ? '' : 's'}`, true);
+  }
+
+  /* ================= a bucket's own screen (1.17) ================= */
+  // tap a bucket in Stats: its total, sub-bucket bars, and every expense in it for the month (or year)
+  function openBucketView(id) {
+    const bi = bucketInfo(id);
+    const yearMode = ui.statsPeriod === 'year'; const m = ui.month; const y = String(ui.statsYear);
+    const inPeriod = yearMode ? (e => e.date.slice(0, 4) === y) : (e => e.date.slice(0, 7) === m);
+    const label = yearMode ? y : monthLabel(m);
+    const canNext = yearMode ? ui.statsYear < new Date().getFullYear() : m < todayYmd().slice(0, 7);
+    if (!layer || layer.kind !== 'bview' || layer.id !== id) { ui.bvSub = ui.bvSub || null; }
+    layer = { kind: 'bview', id };
+    const all = entries.filter(e => e.bucket === id && inPeriod(e) && effect(e).spend);
+    const total = all.reduce((x, e) => x + effect(e).spend, 0);
+    const isTravel = id === 'travel' || id === 'famtravel';
+    const tab = isTravel ? (ui.bvTab || 'trips') : 'subs';
+    const kindOf = e => id === 'famtravel' ? (FT_SUB[e.sub] || e.sub || 'Misc') : (e.sub || 'General');
+    const whoOf = e => { const t = e.trip && tripById(e.trip); return t ? WHO[tripWho(t)] : 'Not on a trip'; };
+    const tripOf = e => { const t = e.trip && tripById(e.trip); return t ? tripName(t) : 'Not on a trip'; };
+    const keyFn = tab === 'trips' ? tripOf : tab === 'who' ? whoOf : kindOf;
+    const groups = {}; for (const e of all) { const k = keyFn(e); groups[k] = (groups[k] || 0) + effect(e).spend; }
+    const rows = Object.entries(groups).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]); const max = rows.length ? rows[0][1] : 1;
+    const tripIdByName = {}; if (tab === 'trips') for (const e of all) if (e.trip && tripById(e.trip)) tripIdByName[tripName(tripById(e.trip))] = e.trip;
+    const list = sortDesc(all.filter(e => !ui.bvSub || keyFn(e) === ui.bvSub));
+    const days = {}; for (const e of list) (days[e.date] = days[e.date] || []).push(e);
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px" class="row">${bicon(id, bi.color, 20)}<span style="margin-left:8px">${esc(bi.label)}</span></h1><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="bvnav" data-n="-1" aria-label="Previous">${ICON.left}</button><div style="font-weight:600">${esc(label)}</div><button class="iconbtn" data-act="bvnav" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled style="opacity:.3"'}>${ICON.right || ICON.chev}</button></div>
+      <div class="card"><div class="small muted">${isTravel ? 'Your share only' : 'Spent'}</div><div class="num" style="font-size:32px;margin-top:4px;color:var(--bright)">${money(total)}</div><div class="small muted" style="margin-top:4px">${all.length} expense${all.length === 1 ? '' : 's'}</div></div>
+      ${isTravel ? `<div class="seg"><button class="${tab === 'trips' ? 'on' : ''}" data-act="bvtab" data-t="trips">Trips</button><button class="${tab === 'subs' ? 'on' : ''}" data-act="bvtab" data-t="subs">Spent on</button><button class="${tab === 'who' ? 'on' : ''}" data-act="bvtab" data-t="who">Who with</button></div>` : ''}
+      ${rows.length ? `<div class="card"><div class="between" style="margin-bottom:8px"><span style="font-weight:600">${tab === 'trips' ? 'Trips' : tab === 'who' ? 'Who you went with' : 'Spent on'}</span>${ui.bvSub ? '<button class="minilink" data-act="bvsub" data-k="">Show all</button>' : `<span class="small muted">tap to ${tab === 'trips' ? 'open' : 'filter'}</span>`}</div>
+        ${rows.map(([k, v]) => { const tid = tab === 'trips' && tripIdByName[k]; return `<button class="legrow" ${tid ? `data-act="tripopen" data-id="${esc(tid)}"` : `data-act="bvsub" data-k="${esc(k)}"`} style="display:block;width:100%;padding:6px 0;${ui.bvSub && ui.bvSub !== k ? 'opacity:.45' : ''}"><span class="between small"><span>${tab === 'trips' && tid ? '✈ ' : ''}${esc(k)}${tid ? ` <span class="whochip ${tripWho(tripById(tid))}" style="margin-left:4px">${WHO[tripWho(tripById(tid))]}</span>` : ''}</span><span class="row" style="gap:6px"><span class="num">${money(v)}</span>${tid ? `<span class="muted">${ICON.chev}</span>` : ''}</span></span><span class="bar" style="display:block;margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:${bi.color}"></i></span></button>`; }).join('')}</div>` : ''}
+      ${list.length ? Object.keys(days).map(d => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">−${money(days[d].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${days[d].map(entryRow).join('')}</div>`).join('')
+        : `<div class="card small muted">Nothing in ${esc(bi.label)} for ${esc(label)}.</div>`}
+    </div>`;
+  }
+
   /* ================= people ================= */
   function viewPeople() {
     const book = Object.values(loanBook());
@@ -786,14 +1122,57 @@
     const p = loanBook()[k]; if (!p) return;
     layer = { kind: 'person', k };
     const theyOwe = p.net > 0;
-    const items = sortDesc(p.items.slice());
+    // grouped by trip: each line is the expense behind it, so you can see exactly what makes up the total
+    const byTrip = new Map(); const loose = [];
+    for (const e of sortDesc(p.items.slice())) { if (e.trip && tripById(e.trip)) { if (!byTrip.has(e.trip)) byTrip.set(e.trip, []); byTrip.get(e.trip).push(e); } else loose.push(e); }
+    const line = e => {
+      const ex = e.group ? entries.find(x => x.group === e.group && x.type === 'expense') : null;
+      const v = effect(e).owed;
+      const title = e.type === 'repaid_to_me' ? 'Paid you back' : e.type === 'repaid_by_me' ? 'You paid them back' : ex ? (ex.title || bucketInfo(ex.bucket).label) : (e.title || TYPES[e.type].label);
+      const sub = ex ? `${dayLabel(ex.date)} · ${ex.paidBy ? esc(ex.paidBy) + ' paid' : 'you paid'} ${money2(ex.splitTotal || ex.amount)}${ex.splitN ? ' · ' + ex.splitN + ' ways' : ''}` : `${dayLabel(e.date)} · ${TYPES[e.type].label}`;
+      const what = e.type === 'lent' ? 'their share' : e.type === 'borrowed' ? 'your share' : 'settled';
+      return `<button class="item" data-act="edit" data-id="${esc(ex ? ex.id : e.id)}"><div class="grow"><div class="t">${esc(title)}</div><div class="s">${sub}</div></div><div class="num" style="text-align:right;color:${v > 0 ? 'var(--warn)' : 'var(--text)'};font-size:15px;white-space:nowrap">${v > 0 ? '+' : '−'}${money2(Math.abs(v))}<div class="s">${what}</div></div></button>`;
+    };
+    const sections = [...byTrip.entries()].map(([tid, list]) => {
+      const t = tripById(tid); const bal = (tripBalances(tid)[k] || { net: 0 }).net;
+      return `<div class="between cap" style="margin-top:4px"><span>✈ ${esc(tripName(t))}</span><span style="letter-spacing:0;text-transform:none">${Math.abs(bal) <= 0.005 ? 'settled' : bal > 0 ? 'owes you ' + money2(bal) : 'you owe ' + money2(-bal)}</span></div>
+        <div class="list">${list.map(line).join('')}${Math.abs(bal) > 0.005 ? `<div class="field" style="justify-content:flex-end"><button class="chip" data-act="settle" data-t="${esc(tid)}" data-p="${esc(p.name)}" style="border-color:#2C3E52;color:#9CC3E8">Settle ${esc(t.place || t.country || 'trip')}</button></div>` : ''}</div>`;
+    }).join('');
     $('#layer').innerHTML = `<div class="overlay">
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${esc(p.name)}</h1><span style="width:44px"></span></div>
-      <div style="text-align:center;padding:10px 0"><div class="small muted">${Math.abs(p.net) <= 0.5 ? 'Settled' : theyOwe ? 'Owes you' : 'You owe'}</div><div class="num" style="font-size:44px;color:${theyOwe ? 'var(--warn)' : 'var(--bright)'}">${money(Math.abs(p.net))}</div></div>
+      <div style="text-align:center;padding:10px 0"><div class="small muted">${Math.abs(p.net) <= 0.5 ? 'Settled' : theyOwe ? 'Owes you' : 'You owe'}</div><div class="num" style="font-size:44px;color:${theyOwe ? 'var(--warn)' : 'var(--bright)'}">${money2(Math.abs(p.net))}</div>${byTrip.size ? `<div class="small muted">from ${byTrip.size} trip${byTrip.size > 1 ? 's' : ''}${loose.length ? ' and other loans' : ''}</div>` : ''}</div>
       ${Math.abs(p.net) > 0.5 ? `<button class="btn" data-act="repay" data-k="${esc(k)}">${theyOwe ? 'Record money you got back' : 'Record money you paid back'}</button>` : ''}
-      <div class="cap">History</div><div class="list">${items.map(entryRow).join('')}</div>
+      ${sections}
+      ${loose.length ? `<div class="cap">${byTrip.size ? 'Not on a trip' : 'History'}</div><div class="list">${loose.map(entryRow).join('')}</div>` : ''}
+      ${byTrip.size ? `<div class="small muted" style="line-height:1.5">+ is ${esc(p.name)}'s share of something you paid. − is your share of something they paid. Tap one to see or change it.</div>` : ''}
     </div>`;
   }
+  function openSettle(tid, name) {
+    const t = tripById(tid); const k = personKey(name); const p = tripBalances(tid)[k]; if (!t || !p || Math.abs(p.net) <= 0.005) return;
+    const owes = p.net > 0; const amt = Math.abs(p.net);
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px">Settle up with ${esc(p.name)}</h1>
+      <div class="small muted" style="margin-top:-6px">${esc(tripName(t))} · ${owes ? esc(p.name) + ' owes you ' + money2(amt) : 'you owe ' + esc(p.name) + ' ' + money2(amt)}</div>
+      <button class="btn" data-act="settledo" data-t="${esc(tid)}" data-p="${esc(p.name)}" data-v="all">${owes ? esc(p.name) + ' paid me ' + money2(amt) : 'I paid ' + esc(p.name) + ' ' + money2(amt)}</button>
+      <div class="row" style="gap:8px"><input id="settleAmt" class="setin" inputmode="decimal" placeholder="${owes ? 'Paid part? Amount' : 'Paid part? Amount'}" style="flex:1;min-width:0"><button class="btn ghost" data-act="settledo" data-t="${esc(tid)}" data-p="${esc(p.name)}" data-v="part" style="width:auto;min-height:44px;padding:0 16px">Save</button></div>
+      <button class="btn ghost" data-act="closepicker">Cancel</button>
+      <div class="small muted" style="line-height:1.5">This only records the payment in Sterling. It doesn't move any money.</div>`);
+  }
+  function doSettle(tid, name, part) {
+    const k = personKey(name); const p = tripBalances(tid)[k]; const t = tripById(tid); if (!p || !t) return;
+    const owes = p.net > 0; const max = Math.abs(p.net);
+    let amt = max;
+    if (part) {
+      const v = parseFloat(String((($('#settleAmt') || {}).value) || '').replace(/[^\d.]/g, ''));
+      if (!(v > 0)) { toast('Type how much was paid'); const i = $('#settleAmt'); if (i) i.focus(); return; }
+      if (round2(v) > round2(max) + 0.004) { toast(`That's more than ${owes ? p.name + ' owes you' : 'you owe ' + p.name} on this trip (${money2(max)})`); return; }
+      amt = round2(v);
+    }
+    const e = { id: uid(), date: todayYmd(), type: owes ? 'repaid_to_me' : 'repaid_by_me', amount: amt, currency: HOME(), origAmount: null, rate: null, trip: tid, bucket: 'loans', sub: null, person: p.name, title: `Settled up · ${tripName(t)}`, note: '', createdAt: Date.now(), group: null, splitTotal: null };
+    upsert(e); setUndo(() => removeEntry(e.id));
+    persist(); closePicker(); render(); refreshLayer(); sync(false);
+    toast(owes ? `${p.name} paid you ${money2(amt)}` : `You paid ${p.name} ${money2(amt)}`, true);
+  }
+
 
   /* ================= log something: Scan · Speak · Type ================= */
   // Speak uses the iPhone keyboard's own mic (🎤 on the keyboard). The web speech engine in home-screen apps
@@ -922,6 +1301,7 @@
     parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type };
     d.suggested = { bucket: d.bucket, sub: d.sub || null };
     applyTripRule(d, text);
+    fillSplit(d);
     return Object.assign(d, { rate: rateFor(d.currency) || 1, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null, fromQuick: true });
   }
   // While travelling: trip things are tagged to the trip and use the local currency;
@@ -1037,7 +1417,7 @@
     if (d.type === 'expense' || d.type === 'refund') {
       const b = bucketById(a.bucket);
       // on a family trip, keep the family-travel routing even if Gemini says Personal
-      const keepFam = parseCtx().familyTrip && d.bucket === 'famtravel' && b && b.id === 'personal';
+      const keepFam = ((parseCtx().familyTrip && d.bucket === 'famtravel') || (parseCtx().onTrip && d.bucket === 'travel')) && b && b.id === 'personal';
       if (b && !keepFam && !['income', 'loans', 'investments'].includes(b.id)) {
         const sameAsRules = b.id === d.bucket;
         d.bucket = b.id;
@@ -1063,6 +1443,57 @@
     }
     d.ai = true; d.suggested = { bucket: d.bucket, sub: d.sub || null };
   }
+  /* ---------- group splits (1.17) ---------- */
+  // on a trip with a group, "split 4 ways" knows who's in it; "split" alone means everyone on the trip
+  function fillSplit(d) {
+    const sp = d.splitN; if (!sp) return;
+    const t = activeTrip(); const grp = d.tripTag !== false && t ? (t.group || []) : [];
+    if (sp.payer && sp.payer !== 'me') { const g = grp.find(x => personKey(x) === personKey(sp.payer)) || knownPeople().find(x => personKey(x) === personKey(sp.payer)); if (g) sp.payer = g; }
+    sp.names = sp.names.map(x => grp.find(g => personKey(g) === personKey(x)) || knownPeople().find(g => personKey(g) === personKey(x)) || x);
+    if (sp.n == null && grp.length && !sp.names.length) sp.n = grp.length + 1;
+    if (sp.payer === 'me' && sp.n && sp.names.length < sp.n - 1) {
+      const rest = grp.filter(g => !sp.names.some(x => personKey(x) === personKey(g)));
+      if (rest.length === sp.n - 1 - sp.names.length) sp.names = sp.names.concat(rest);
+    }
+  }
+  function splitState(d) {
+    const sp = d.splitN; if (!sp) return null;
+    if (!sp.n || sp.n < 2) return { ok: false, need: 'How many people, you included?' };
+    if (!(d.amount > 0)) return { ok: false, need: 'Add the total first' };
+    const { base, payerPart } = window.XT.splitShares(d.amount, sp.n);
+    const cur = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v);
+    if (sp.payer !== 'me') {
+      if (!sp.payer) return { ok: false, need: 'Who paid?' };
+      return { ok: true, share: base, lines: [`You owe ${esc(sp.payer)} ${cur(base)}`], cur };
+    }
+    const want = sp.n - 1;
+    if (sp.names.length !== want) return { ok: false, share: payerPart, need: sp.names.length < want ? `Pick ${want - sp.names.length} more ${want - sp.names.length === 1 ? 'person' : 'people'} who owe you` : `That's ${sp.names.length} people: make it ${sp.names.length + 1} ways`, cur };
+    return { ok: true, share: payerPart, lines: sp.names.map(p => `${esc(p)} owes you ${cur(base)}`), cur };
+  }
+  function splitEditor(d) {
+    const sp = d.splitN; if (!sp) return '';
+    const st = splitState(d); const t = activeTrip();
+    const pool = [...new Set([...(d.tripTag !== false && t ? t.group || [] : []), ...knownPeople()].map(x => x))].filter((x, i, a) => a.findIndex(y => personKey(y) === personKey(x)) === i);
+    const chosen = x => sp.names.some(y => personKey(y) === personKey(x));
+    const payerOpts = ['me'].concat(pool.slice(0, 6)); if (sp.payer !== 'me' && !payerOpts.some(x => personKey(x) === personKey(sp.payer))) payerOpts.push(sp.payer);
+    const owePool = pool.filter(x => sp.payer === 'me' || personKey(x) !== personKey(sp.payer));
+    return `<div class="card" style="padding:14px;margin-top:12px;border-color:#2C3E52" id="splitBox">
+      <div class="between"><span style="font-weight:600;color:var(--bright)">Split equally</span><button class="minilink" data-act="spremove">Remove split</button></div>
+      <div class="between" style="margin-top:10px"><span class="small">People, you included</span><span class="stepper"><button data-act="spn" data-d="-1" aria-label="Fewer people">−</button><span class="n num">${sp.n || '?'}</span><button data-act="spn" data-d="1" aria-label="More people">+</button></span></div>
+      <div class="small muted" style="margin-top:10px">Who paid?</div>
+      <div class="chips" style="margin-top:6px">${payerOpts.map(p => `<button class="chip ${personKey(sp.payer) === personKey(p) ? 'on' : ''}" data-act="sppayer" data-v="${esc(p)}">${p === 'me' ? 'You' : esc(p)}</button>`).join('')}</div>
+      ${sp.payer === 'me' ? `<div class="small muted" style="margin-top:10px">Who owes you?${sp.n ? ` Pick ${sp.n - 1}.` : ''}</div>
+        <div class="chips" style="margin-top:6px">${sp.names.filter(x => !owePool.some(y => personKey(y) === personKey(x))).concat(owePool).map(p => `<button class="chip ${chosen(p) ? 'on' : ''}" data-act="spname" data-v="${esc(p)}">${chosen(p) ? '✓ ' : '+ '}${esc(p)}</button>`).join('')}</div>` : ''}
+      <div class="row" style="gap:8px;margin-top:8px"><input id="spName" class="setin" placeholder="${sp.payer === 'me' ? 'Add a name' : 'Someone else paid? Name'}" autocapitalize="words" autocomplete="off" style="flex:1;min-width:0"><button class="btn ghost" data-act="spadd" style="width:auto;min-height:44px;padding:0 14px">Add</button></div>
+      ${st && st.share != null ? `<div class="between" style="margin-top:12px"><span class="small">Your share <span class="muted">(counts as spending)</span></span><span class="num" style="color:var(--bright)">${st.cur(st.share)}</span></div>` : ''}
+      ${st && st.ok ? st.lines.map(l => `<div class="small" style="color:var(--warn);margin-top:4px">${l}</div>`).join('') : `<div class="small" style="color:var(--warn);margin-top:6px">${st ? st.need : ''}</div>`}
+    </div>`;
+  }
+  function splitDraft() { return layer && layer.kind === 'review' ? draft : quickDraft; }
+  function splitRedraw() {
+    if (layer && layer.kind === 'review') { openReview(); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); }
+    else if (quickDraft) renderQuick(quickDraft);
+  }
   function renderQuick(d) {
     const qp = $('#quickPreview'); if (!qp) return;
     const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
@@ -1072,7 +1503,7 @@
     else if (d.type === 'income') what = `Income · ${esc(d.sub || 'Other')}`;
     else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
     const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
-    const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person);
+    const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok);
     qp.innerHTML = `<div class="card" style="padding:16px">
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
@@ -1080,10 +1511,12 @@
         ${d.fromScan && d.note ? `<div class="small muted" style="margin-top:4px;line-height:1.45">${esc(d.note)}</div>` : ''}
         <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
         ${splitLine}
+        ${d.splitN ? (() => { const st = splitState(d); return st && st.ok ? `<div class="small" style="color:var(--warn);margin-top:6px">Your share ${st.cur(st.share)} · ${st.lines.join(' · ')}</div>` : ''; })() : ''}
         ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? `<div class="small muted" style="margin-top:6px">✨ ${d.fromScan ? 'Read' : 'Sorted'} by Gemini</div>` : ''}
         ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
       ${tripChip(d)}
+      ${d.splitN && !(splitState(d) || {}).ok ? splitEditor(d) : ''}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
       ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
       ${d.offerMed && d.bucket === 'family' && !d.missing ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Want <b style="color:var(--text)">${esc(d.offerMed)}’s</b> medical costs in their own bucket?</div><button class="btn ghost" data-act="addmed" data-n="${esc(d.offerMed)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerMed)}’s Medical</button>` : ''}
@@ -1096,6 +1529,7 @@
   }
   function quickSave() {
     const d = quickDraft; if (!d) return;
+    if (d.splitN && !(splitState(d) || {}).ok && d.amount != null) { toast((splitState(d) || {}).need || 'Finish the split'); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
     if (d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.split && (!d.split.share || d.split.share >= d.amount))) { draft = d; editingId = null; openReview(); return; }
     draft = d; editingId = null; saveDraft();
   }
@@ -1142,12 +1576,12 @@
     fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
     fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
     let split = '';
-    if (d.type === 'expense' && !editingId) {
-      split = d.split
+    if (d.type === 'expense' && (!editingId || d.splitN)) {
+      split = d.splitN ? splitEditor(d) : d.split
         ? `<div class="list"><div class="field"><label>Split with</label><input id="f_sp" list="plist2" value="${esc(d.split.person || '')}" placeholder="Name" autocapitalize="words"><datalist id="plist2">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
            <div class="field"><label>Their share</label><input id="f_sa" inputmode="decimal" value="${d.split.share == null ? '' : esc(d.split.share)}"></div>
            <div class="field"><span class="small muted" id="splitInfo"></span><button class="link" data-act="nosplit">Remove split</button></div></div>`
-        : `<button class="btn ghost" data-act="addsplit">Split with someone</button>`;
+        : `<div class="row" style="gap:8px"><button class="btn ghost" data-act="addsplitn" style="flex:1">Split equally</button><button class="btn ghost" data-act="addsplit" style="flex:1">Split with one person</button></div>`;
     }
     const usd = d.currency !== HOME();
     const head = d.manual && d.fromLog && !editingId
@@ -1206,7 +1640,7 @@
       const c = re.type === 'expense' || re.type === 'refund' ? [re.bucket, re.sub] : window.XT.classifyExpense((draft.raw || '').toLowerCase());
       draft.bucket = c[0]; draft.sub = c[1]; draft.warnBucket = draft.bucket === 'misc';
     }
-    if (t !== 'expense') draft.split = null;
+    if (t !== 'expense') { draft.split = null; draft.splitN = null; }
     if (prev !== t) openReview();
   }
   function saveDraft() {
@@ -1220,6 +1654,7 @@
     const rate = foreign ? d.rate : 1;
     if (foreign) { settings.rates = Object.assign({}, settings.rates); if (!settings.rates[d.currency]) settings.rates[d.currency] = d.rate; }
     const inr = round2(d.amount * rate);
+    if (d.splitN && d.type === 'expense') { const st = splitState(d); if (!st || !st.ok) { toast((st && st.need) || 'Finish the split'); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); return; } }
     if (d.split) {
       if (!d.split.person) { toast('Add who you split with'); return; }
       if (!d.split.share || d.split.share <= 0 || d.split.share >= d.amount) { toast('Their share must be less than the total'); return; }
@@ -1230,13 +1665,16 @@
       trip: (d.type === 'expense' || d.type === 'refund') ? (d.tripTag ? (old && old.trip) || d.tripId || tripFor(d.date || todayYmd()) : (d.tripTag === undefined && old ? old.trip || null : null)) : null,
       bucket: d.bucket, sub: d.sub || null, person: LOAN_TYPES.includes(d.type) ? d.person : null, title: d.title || window.XT.describe('', d).title, note: d.note || '', createdAt: old ? old.createdAt : Date.now(), group: old ? old.group || null : null, splitTotal: null
     };
-    if (old && old.splitTotal && old.type === 'expense' && e.type === 'expense' && Math.abs(old.amount - inr) < 0.01) e.splitTotal = old.splitTotal;
-    const out = [e];
-    if (d.split && d.type === 'expense') {
+    if (old && old.splitTotal && !old.splitN && old.type === 'expense' && e.type === 'expense' && Math.abs(old.amount - inr) < 0.01) e.splitTotal = old.splitTotal;
+    let out = [e];
+    // editing a group split: its old who-owes-whom entries are replaced by the new ones (repayments stay)
+    const oldLinked = old && old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== old.id && (x.type === 'lent' || x.type === 'borrowed')) : [];
+    if (d.splitN && d.type === 'expense') { const sp = window.XT.splitEntries(d, e, rate, HOME(), uid, Date.now()); if (sp) { out = sp; e.splitOrig = d.amount; } }
+    if (d.split && !d.splitN && d.type === 'expense') {
       const shareInr = round2(d.split.share * rate);
       const group = uid();
       e.amount = round2(inr - shareInr); e.splitTotal = inr; e.group = group;
-      out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: foreign ? d.split.share : null, rate: foreign ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null });
+      out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: foreign ? d.split.share : null, rate: foreign ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null, trip: e.trip || null });
     }
     // learn from corrections
     if ((e.type === 'expense' || e.type === 'refund') && d.raw && d.suggested && (d.suggested.bucket !== e.bucket || (d.suggested.sub || null) !== (e.sub || null))) {
@@ -1244,13 +1682,16 @@
     }
     if ((e.type === 'expense' || e.type === 'refund') && parsedCat && d.raw && (parsedCat.bucket !== e.bucket || parsedCat.sub !== e.sub)) learnFrom(d.raw, e.bucket, e.sub, learn); settings.ctxAt = 0;
     const before = out.map(x => { const o = entries.find(y => y.id === x.id); return o ? JSON.parse(JSON.stringify(o)) : null; });
+    const gone = oldLinked.map(x => JSON.parse(JSON.stringify(x)));
+    for (const x of gone) removeEntry(x.id);
     for (const x of out) upsert(x);
-    setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); });
-    const wasQuick = d.fromQuick && !editingId;
-    const summary = `${money(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${out.length > 1 ? ` · ${out[1].person} owes you ${money(out[1].amount)}` : ''}`;
-    persist(); closeLayer(); render(); sync(false);
+    setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); });
+    const wasQuick = d.fromQuick && !editingId; const wasQuickPre = wasQuick;
+    const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
+    const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
+    persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); return; }
-    toast(editingId ? 'Updated' : out.length > 1 ? `Saved · ${out[1].person} owes you ${money(out[1].amount)}` : 'Saved', true);
+    toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
   }
   function upsert(e) {
@@ -1259,10 +1700,43 @@
     enqueue({ op: 'upsert', id: e.id, entry: e });
   }
   let undoFn = null; let undoTimer = null;
+  // 1.17: after a delete, Undo sits right where the entry was, for 3 seconds
+  let undoSpot = null, strip = null, stripTimer = null;
+  const STRIP_MS = 3000;
+  function placeStrip() {
+    document.querySelectorAll('.undoC').forEach(x => x.remove());
+    if (!strip) return false;
+    const left = strip.until - Date.now(); if (left <= 0) { strip = null; return false; }
+    const root = (layer && $('#layer .overlay')) || $('#app');
+    const row = document.createElement('div'); row.className = 'undoC'; row.setAttribute('role', 'status');
+    row.innerHTML = `<span class="msg"></span><button data-act="undo">Undo</button><span class="cd" style="animation-delay:-${STRIP_MS - left}ms"></span>`;
+    row.querySelector('.msg').textContent = strip.msg;
+    let list = null;
+    root.querySelectorAll('.cap').forEach(h => { if (!list && h.textContent.trim().startsWith(dayLabel(strip.date)) && h.nextElementSibling && h.nextElementSibling.classList.contains('list')) list = h.nextElementSibling; });
+    if (!list) list = root.querySelector('.list');
+    if (!list) return false;
+    list.prepend(row); return true;
+  }
+  function showStrip(msg) {
+    strip = { msg, date: undoSpot.date, until: Date.now() + STRIP_MS }; undoSpot = null;
+    clearTimeout(stripTimer); stripTimer = setTimeout(() => { strip = null; document.querySelectorAll('.undoC').forEach(x => x.remove()); }, STRIP_MS);
+    return placeStrip();
+  }
+  // screens that list entries and should redraw after a change
+  function refreshLayer() {
+    if (!layer) return;
+    if (layer.kind === 'tripview') openTripView(layer.id);
+    else if (layer.kind === 'bview') openBucketView(layer.id);
+    else if (layer.kind === 'person') openPerson(layer.k);
+    else if (layer.kind === 'settings') openSettings(layer.sec);
+    if (strip) placeStrip();
+  }
+  let reviewFrom = null;
+  function backToList() { const r = reviewFrom; reviewFrom = null; if (!r) return false; layer = r; refreshLayer(); return true; }
   function setUndo(fn) { undoFn = fn; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undoFn = null; }, 30000); }
   function runUndo() {
     const f = undoFn; undoFn = null; if (!f) return;
-    f(); persist(); render(); sync(false);
+    f(); persist(); render(); refreshLayer(); sync(false);
     if (layer && layer.kind === 'capture') { const c = $('#savedCard'); if (c) c.remove(); const st = $('#capState'); if (st) st.textContent = 'Log something'; }
     toast('Undone');
   }
@@ -1273,14 +1747,23 @@
   function deleteWithUndo(id) {
     const old = entries.find(e => e.id === id); if (!old) return;
     const copy = JSON.parse(JSON.stringify(old));
-    removeEntry(id); setUndo(() => upsert(copy));
-    persist(); render(); sync(false);
-    toast(old.group ? 'Deleted · the linked split loan is still there' : 'Deleted', true);
+    const linked = old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== id && (x.type === 'lent' || x.type === 'borrowed')).map(x => JSON.parse(JSON.stringify(x))) : [];
+    undoSpot = { date: old.date, title: old.title || bucketInfo(old.bucket).label };
+    removeEntry(id); for (const x of linked) removeEntry(x.id);
+    setUndo(() => { upsert(copy); linked.forEach(upsert); });
+    persist(); render(); refreshLayer(); sync(false);
+    toast(linked.length ? `${undoSpot.title} deleted, with its split` : old.group && !old.splitN ? 'Deleted · the linked split loan is still there' : `${undoSpot.title} deleted`, true);
   }
   function editEntry(id) {
     const e = entries.find(x => x.id === id); if (!e) return;
     draft = { type: e.type, amount: e.currency && e.currency !== HOME() && e.origAmount ? e.origAmount : e.amount, currency: e.currency || HOME(), rate: e.rate || rateFor(e.currency) || 1, date: e.date, bucket: e.bucket, sub: e.sub, person: e.person, title: e.title || e.note || cleanTitle(e.raw), note: e.title ? e.note : '', raw: '', titleEdited: true, split: null, tripTag: e.trip ? true : (activeTrip() ? false : undefined), tripId: e.trip || null };
     parsedCat = { bucket: e.bucket, sub: e.sub, type: e.type };
+    if (e.splitN && e.group) {
+      draft.amount = typeof e.splitOrig === 'number' ? e.splitOrig : (e.rate ? round2(e.splitTotal / e.rate) : e.splitTotal);
+      const linked = entries.filter(x => x.group === e.group && x.id !== e.id);
+      draft.splitN = { n: e.splitN, payer: e.paidBy || 'me', names: e.paidBy ? [] : linked.filter(x => x.type === 'lent').map(x => x.person) };
+      draft.tripTag = !!e.trip; draft.tripId = e.trip || null;
+    }
     editingId = id; openReview();
   }
 
@@ -1372,6 +1855,8 @@
         <button class="chip" data-act="limit" data-b="${esc(x.id)}" style="border:1px solid #33373D;background:#1A1C20;color:${lim ? 'var(--text)' : 'var(--muted)'};flex-shrink:0" aria-label="Monthly budget for ${esc(x.label)}">${lim ? money(lim) : '+ Budget'}</button></div>`; }).join('')}</div>
       <div class="small muted" style="margin-top:-8px;line-height:1.5">Tap a bucket to rename it, change its colour or teach it words. Tap the amount on the right to give it a monthly budget.</div>
       <div class="row"><button class="btn ghost" data-act="editbucket" data-b="new" style="flex:1">+ Add a bucket</button><button class="btn ghost" data-act="addbackdefaults" style="flex:1">Add back defaults</button></div>
+      ${travelPlan() ? `<div class="card col" style="gap:8px;border-color:#2C3E52"><div style="font-weight:600;color:var(--bright)">✈ One Travel bucket</div><div class="small muted" style="line-height:1.5">New phones start with one Travel bucket for every trip. Here's what would change:</div><div class="list">${planLines(travelPlan())}</div><button class="btn" data-act="travelmove">Switch to one Travel bucket</button></div>`
+        : (() => { let u = null; try { u = JSON.parse(localStorage.getItem('xt_undo117')); } catch (_) {} return u && Date.now() - u.at < 60 * DAY ? `<button class="link small" data-act="travelundo" style="align-self:flex-start">Go back to the buckets I had before Travel</button>` : ''; })()}
       <div class="cap" style="margin-top:6px">Income sources</div>
       <div class="list">${settings.incomeSources.map(x => `<div class="item" style="padding:6px 6px 6px 16px"><span class="dot" style="background:var(--good)"></span><span class="grow" style="font-size:14px">${esc(x)}</span><button class="iconbtn" data-act="rmsrc" data-s="${esc(x)}" aria-label="Remove ${esc(x)}" style="border:0;background:none">${ICON.x}</button></div>`).join('')}
         <div class="item" style="padding:8px 8px 8px 12px;gap:8px"><input class="setin" id="newSrc2" placeholder="New client or source" autocapitalize="words" style="flex:1"><button class="btn" style="width:auto;padding:0 18px;min-height:44px" data-act="addsrc2">Add</button></div></div>
@@ -1457,20 +1942,22 @@
   function openBucketEditor(id, armed) {
     if (id === 'keep' && bEdit) { /* re-render the bucket being edited */ }
     else if (id === 'new') {
-      bEdit = { id: 'c_' + uid(), label: '', color: PALETTE[(BUCKETS.length + 3) % PALETTE.length], subs: [], words: '', isNew: true };
+      bEdit = { id: 'c_' + uid(), label: '', color: PALETTE[(BUCKETS.length + 3) % PALETTE.length], subs: [], words: '', isNew: true, icon: null };
     } else if (!bEdit || bEdit.id !== id) {
       const b = bucketById(id); if (!b) return;
-      bEdit = { id: b.id, label: b.label, color: b.color, subs: b.subs.map(s => ({ old: s, name: s, words: (b.subWords || {})[s] || '' })), words: b.words || '', isNew: false };
+      bEdit = { id: b.id, label: b.label, color: b.color, subs: b.subs.map(s => ({ old: s, name: s, words: (b.subWords || {})[s] || '' })), words: b.words || '', isNew: false, icon: b.icon || null };
     }
     layer = { kind: 'bucket' }; deleteArmed = !!armed;
     const e = bEdit; const used = entries.filter(x => x.bucket === e.id).length;
     $('#layer').innerHTML = `<div class="overlay" style="gap:16px">
       <div class="between"><button class="iconbtn" data-act="setsec" data-s="buckets" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">${e.isNew ? 'New bucket' : 'Edit bucket'}</h1><span style="width:44px"></span></div>
-      <div class="row" style="justify-content:center;padding:6px 0"><div class="btile" style="width:120px;border:1.5px solid ${e.color};background:${alpha(e.color, .14)};color:${e.color}">${bicon(e.isNew || e.id.startsWith('c_') ? 'tag' : e.id, e.color)}<span style="color:var(--text)" id="bPrevName">${esc(e.label || 'Name')}</span></div></div>
+      <div class="row" style="justify-content:center;padding:6px 0"><div class="btile" style="width:120px;border:1.5px solid ${e.color};background:${alpha(e.color, .14)};color:${e.color}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${e.color}" stroke-width="1.7" aria-hidden="true">${e.icon && ICONS[e.icon] ? ICONS[e.icon] : (e.isNew ? BICON.tag : (BICON[e.id] || BICON.tag))}</svg><span style="color:var(--text)" id="bPrevName">${esc(e.label || 'Name')}</span></div></div>
       <div class="cap">Name</div>
       <input class="setin" id="b_name" value="${esc(e.label)}" placeholder="e.g. Pets, Wedding, Car" ${e.id === 'misc' ? 'disabled' : ''} autocapitalize="words">
       <div class="cap">Colour</div>
       <div class="chips">${PALETTE.map(c => `<button data-act="bcolor" data-c="${c}" aria-label="Colour ${c}" style="width:40px;height:40px;border-radius:20px;background:${c};border:${c === e.color ? '3px solid #FFFFFF' : '0'}"></button>`).join('')}</div>
+      <div class="cap">Icon</div>
+      <div class="icongrid">${Object.keys(ICONS).map(k => `<button data-act="bicon" data-i="${k}" class="${(e.icon || (e.isNew ? 'tag' : '')) === k ? 'on' : ''}" aria-label="Icon ${k}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${(e.icon || (e.isNew ? 'tag' : '')) === k ? e.color : '#B9BEC5'}" stroke-width="1.7" aria-hidden="true">${ICONS[k]}</svg></button>`).join('')}</div>
       <div class="cap">What goes in here?</div>
       <textarea class="setin" id="b_words" rows="2" placeholder="Words, shops or things, separated by commas. e.g. vet, dog food, Supertails" style="resize:none;line-height:1.4">${esc(e.words || '')}</textarea>
       <div class="row" style="gap:8px;align-items:center"><div class="small muted" style="flex:1">${DEFAULT_IDS.has(e.id) ? 'Sterling already knows the usual words for this bucket. Add your own shops or habits here.' : 'When you say any of these, the entry goes here.'}</div>${settings.aiOn ? '<button class="btn ghost" data-act="bsuggest" style="width:auto;min-height:40px;padding:0 14px;font-size:13px">✨ Suggest</button>' : ''}</div>
@@ -1510,6 +1997,7 @@
     for (const s of e.subs) if (s.old && s.name && s.name !== s.old) { aliases[s.old] = s.name; for (const k in aliases) if (aliases[k] === s.old) aliases[k] = s.name; }
     const subWords = {}; for (const s of e.subs) if (s.name && s.words) subWords[s.name] = s.words;
     const nb = { id: e.id, label: e.label, color: e.color, subs: names, aliases, words: e.words || '', subWords };
+    if (e.icon && ICONS[e.icon]) nb.icon = e.icon; else if (old) delete old.icon;
     if (old) Object.assign(old, nb);
     else { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, nb); }
     saveBuckets(); bEdit = null; openSettings('buckets'); render(); sync(false);
@@ -1517,19 +2005,211 @@
   }
   function cleanWords(v) { return String(v || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 80).join(', '); }
   const DEFAULT_IDS = new Set(window.XT.DEFAULT_BUCKETS.map(b => b.id));
-  function deleteBucket(to) {
+  // Deleting a bucket (1.17). Empty: one tap. With entries: Sterling re-sorts each one into your other buckets,
+  // as if you'd just said it, and shows where everything would go before anything moves.
+  let bDel = null;
+  function sortWithout(id) {
+    const keep = JSON.parse(JSON.stringify(BUCKETS));
+    window.XT.setBuckets(keep.filter(b => b.id !== id));
+    const red = Object.assign({}, settings.redirects); delete red[id]; window.XT.setRedirects(red);
+    try {
+      const b = bucketById(id) || keep.find(x => x.id === id);
+      const lbl = keep.find(x => x.id === id).label;
+      const ctx = Object.assign({ today: new Date(), people: people(), incomeSources: settings.incomeSources, learn: {} }, parseCtx(), { onTrip: false, familyTrip: false });
+      const g = parseText(lbl + ' 100', ctx);
+      const guess = g.bucket && g.bucket !== id && bucketById(g.bucket) && !['income', 'loans', 'investments'].includes(g.bucket) ? g.bucket : 'misc';
+      const moves = new Map();
+      for (const e of entries) if (e.bucket === id) {
+        const text = [e.raw, e.title, e.note].filter(Boolean).join(' ') || lbl;
+        const d = parseText(text.replace(/\d[\d,.]*/g, ' ') + ' 100', ctx);
+        let to = d.bucket && bucketById(d.bucket) && !['income', 'loans', 'investments'].includes(d.bucket) ? d.bucket : guess;
+        const sure = d.confident && to !== 'misc';
+        let sub = to === d.bucket ? d.sub || null : null;
+        if (!sure && to !== guess) { to = guess; sub = null; }
+        moves.set(e.id, { bucket: to, sub, sure });
+      }
+      return { guess, moves };
+    } finally { window.XT.setBuckets(keep); window.XT.setRedirects(settings.redirects || {}); }
+  }
+  function openBucketDelete() {
     const e = bEdit; if (!e || e.id === 'misc') return;
-    to = bucketById(to) ? to : 'misc';
+    const used = entries.filter(x => x.bucket === e.id);
+    const { guess, moves } = sortWithout(e.id);
+    bDel = { id: e.id, label: e.label, guess, moves };
+    const gi = bucketInfo(guess);
+    if (!used.length) {
+      showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${esc(e.label)}?</h1>
+        <div class="small muted" style="line-height:1.5;margin-top:-6px">It has no entries. From now on, things Sterling would have put here go to <b style="color:var(--text)">${esc(gi.label)}</b>.</div>
+        <button class="btn danger" data-act="bdelok">Delete ${esc(e.label)}</button>
+        <details class="small muted"><summary style="cursor:pointer;min-height:36px;display:flex;align-items:center">Send them somewhere else</summary><div class="chips" style="margin-top:8px">${BUCKETS.filter(b => b.id !== e.id).map(b => `<button class="chip" data-act="bdelok" data-to="${b.id}"><span class="dot" style="background:${b.color}"></span> ${esc(b.label)}</button>`).join('')}</div></details>
+        <button class="btn ghost" data-act="bdelback">Cancel</button>`);
+      return;
+    }
+    layer = { kind: 'bdel' };
+    const groups = new Map();
+    for (const x of sortDesc(used.slice())) { const m = moves.get(x.id); const k = m.bucket + '|' + (m.sub || ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+    const opts = (m) => BUCKETS.filter(b => b.id !== e.id).map(b => [`<option value="${esc(b.id)}|" ${m.bucket === b.id && !m.sub ? 'selected' : ''}>${esc(b.label)}</option>`].concat(b.subs.map(sb => `<option value="${esc(b.id)}|${esc(sb)}" ${m.bucket === b.id && m.sub === sb ? 'selected' : ''}>${esc(b.label)} · ${esc(sb)}</option>`)).join('')).join('');
+    const unsure = [...moves.values()].filter(m => !m.sure).length;
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="bdelback" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Delete ${esc(e.label)}</h1><span style="width:44px"></span></div>
+      <div class="small muted" style="line-height:1.5">Sterling sorted its ${used.length} entr${used.length === 1 ? 'y' : 'ies'} into your other buckets, as if you'd just said ${used.length === 1 ? 'it' : 'them'}.${unsure ? ` ${unsure} ${unsure === 1 ? 'wasn\'t' : 'weren\'t'} clear, so ${unsure === 1 ? 'it goes' : 'they go'} to ${esc(gi.label)}.` : ''} Change any of them, then tap Move.</div>
+      ${[...groups.entries()].map(([k, list]) => { const [bid, sb] = k.split('|'); const bi = bucketInfo(bid); return `<div class="between cap" style="margin-top:4px"><span class="row" style="gap:6px"><span class="dot" style="background:${bi.color}"></span>${esc(bi.label)}${sb ? ' · ' + esc(sb) : ''}</span><span>${list.length}</span></div>
+        <div class="list">${list.map(x => { const m = moves.get(x.id); return `<div class="field" style="flex-direction:column;align-items:stretch;gap:6px"><div class="between" style="gap:8px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.title || x.sub || e.label)}</span><span class="num">${money(x.amount)}</span></div>
+          <div class="row" style="gap:8px"><span class="small muted" style="flex-shrink:0">${esc(dayLabel(x.date))}${m.sure ? '' : ' · not sure'}</span><select data-bdm="${esc(x.id)}" class="setin" style="flex:1;min-width:0;min-height:38px;padding:4px 8px;font-size:13px">${opts(m)}</select></div></div>`; }).join('')}</div>`; }).join('')}
+      <button class="btn danger" data-act="bdelmove">Move ${used.length} and delete ${esc(e.label)}</button>
+      <div class="small muted">Or move all ${used.length} to one bucket:</div>
+      <div class="chips">${BUCKETS.filter(b => b.id !== e.id).map(b => `<button class="chip" data-act="bdelto" data-to="${b.id}"><span class="dot" style="background:${b.color}"></span> ${esc(b.label)}</button>`).join('')}</div>
+      <button class="btn ghost" data-act="bdelback">Cancel</button>
+    </div>`;
+  }
+  function deleteBucket(to, moves) {
+    const e = bEdit || (bDel && bucketById(bDel.id) && { id: bDel.id }); if (!e || e.id === 'misc') return;
+    to = bucketById(to) && to !== e.id ? to : 'misc';
+    const snap = { buckets: JSON.parse(JSON.stringify(BUCKETS)), redirects: Object.assign({}, settings.redirects), budgets: Object.assign({}, settings.budgets), learn: JSON.parse(JSON.stringify(learn)), entries: [] };
     let moved = 0;
-    for (const x of entries) if (x.bucket === e.id) { x.bucket = to; x.sub = null; enqueue({ op: 'upsert', id: x.id, entry: x }); moved++; }
+    for (const x of entries) if (x.bucket === e.id) {
+      snap.entries.push(JSON.parse(JSON.stringify(x)));
+      const m = moves && moves.get(x.id);
+      x.bucket = m && bucketById(m.bucket) ? m.bucket : to; x.sub = m && bucketById(m.bucket) ? m.sub || null : null;
+      enqueue({ op: 'upsert', id: x.id, entry: x }); moved++;
+    }
     settings.redirects = Object.assign({}, settings.redirects); settings.redirects[e.id] = to;
     for (const k in settings.redirects) if (settings.redirects[k] === e.id) settings.redirects[k] = to;
     window.XT.setRedirects(settings.redirects);
     for (const k in learn) if (learn[k].bucket === e.id) delete learn[k];
+    const label = bucketInfo(e.id).label;
     const i = BUCKETS.findIndex(b => b.id === e.id); if (i >= 0) BUCKETS.splice(i, 1);
     if (settings.budgets) delete settings.budgets[e.id];
-    saveBuckets(); bEdit = null; openSettings('buckets'); render(); sync(false);
-    toast(moved ? `Deleted · ${moved} entr${moved === 1 ? 'y' : 'ies'} moved to ${bucketInfo(to).label}` : 'Bucket deleted');
+    saveBuckets(); bEdit = null; bDel = null; closePicker(); openSettings('buckets'); render(); sync(false);
+    setUndo(() => {
+      window.XT.setBuckets(snap.buckets); settings.redirects = snap.redirects; window.XT.setRedirects(snap.redirects); settings.budgets = snap.budgets; learn = snap.learn;
+      for (const o of snap.entries) { const x = entries.find(y => y.id === o.id); if (x) { x.bucket = o.bucket; x.sub = o.sub; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
+      saveBuckets(); if (layer && layer.kind === 'settings') openSettings('buckets');
+    });
+    toast(moved ? `${label} deleted · ${moved} entr${moved === 1 ? 'y' : 'ies'} moved` : `${label} deleted · its things go to ${bucketInfo(to).label}`, true);
+  }
+
+
+  /* ================= 1.17: one Travel bucket ================= */
+  // What moving to the Travel bucket would change on this phone. Nothing is changed until you say yes.
+  const FT_SUB = { Cab: 'Cabs & trains', Train: 'Cabs & trains', Flight: 'Flights', Accommodation: 'Stay', Food: 'Food', Visa: 'Visa & fees', Misc: 'Misc' };
+  const TRIP_SUB = { Travel: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' };
+  function travelSubFor(text) {
+    const det = window.XT.detect(String(text || '').toLowerCase());
+    if (det.has('flight')) return 'Flights';
+    if (det.has('stay')) return 'Stay';
+    if (det.has('visa')) return 'Visa & fees';
+    if (det.has('train') && !/\b(local train|metro|mrt)\b/i.test(text)) return 'Cabs & trains';
+    if (det.has('trip')) return 'Misc';
+    return null;
+  }
+  function travelPlan() {
+    if (bucketById('travel')) return null;
+    const ft = bucketById('famtravel'); const per = bucketById('personal');
+    const perTravel = per && per.subs.includes('Travel');
+    if (!ft && !perTravel) return null;
+    const moves = []; // [entry id, new bucket, new sub, why]
+    for (const e of entries) {
+      if (e.type !== 'expense' && e.type !== 'refund') continue;
+      if (e.bucket === 'famtravel') moves.push([e.id, 'travel', FT_SUB[e.sub] || (window.XT.TRAVEL_SUBS.includes(e.sub) ? e.sub : 'Misc'), 'fam']);
+      else if (e.bucket === 'personal' && e.trip && (e.sub == null || TRIP_SUB[e.sub])) moves.push([e.id, 'travel', e.sub == null ? 'Misc' : TRIP_SUB[e.sub], 'trip']);
+      else if (e.bucket === 'personal' && e.sub === 'Travel') {
+        const ts = travelSubFor([e.title, e.raw, e.note].join(' '));
+        moves.push(ts ? [e.id, 'travel', ts, 'long'] : [e.id, 'personal', 'Commute', 'commute']);
+      }
+    }
+    const n = k => moves.filter(m => m[3] === k).length;
+    return { moves, fam: n('fam'), trip: n('trip'), long: n('long'), commute: n('commute'), ft: !!ft, ftLabel: ft ? ft.label : '', perTravel };
+  }
+  function applyTravelPlan(plan) {
+    const snap = { at: Date.now(), buckets: JSON.parse(JSON.stringify(BUCKETS)), budgets: Object.assign({}, settings.budgets), redirects: Object.assign({}, settings.redirects), learn: JSON.parse(JSON.stringify(learn)), corrections: (settings.corrections || []).slice(), entries: [] };
+    const tv = JSON.parse(JSON.stringify(window.XT.TRAVEL_BUCKET));
+    const ft = bucketById('famtravel');
+    if (ft) {
+      if (ft.words) tv.words = ft.words;
+      for (const x of ft.subs) if (!FT_SUB[x] && !tv.subs.includes(x)) tv.subs.splice(tv.subs.length - 1, 0, x);
+      tv.color = ft.color || tv.color;
+    }
+    const per = bucketById('personal');
+    if (per && per.subs.includes('Travel')) {
+      per.subs = per.subs.map(x => x === 'Travel' ? 'Commute' : x);
+      per.aliases = Object.assign({}, per.aliases); for (const k in per.aliases) if (per.aliases[k] === 'Travel') per.aliases[k] = 'Commute'; per.aliases.Travel = 'Commute';
+      if (per.subWords && per.subWords.Travel) { per.subWords.Commute = per.subWords.Travel; delete per.subWords.Travel; }
+    }
+    const fi = BUCKETS.findIndex(b => b.id === 'famtravel');
+    if (fi >= 0) BUCKETS.splice(fi, 1, tv);
+    else { const pi = BUCKETS.findIndex(b => b.id === 'personal'); BUCKETS.splice(pi < 0 ? 0 : pi + 1, 0, tv); }
+    // entries
+    const byId = new Map(entries.map(e => [e.id, e]));
+    for (const [id, b, sub] of plan.moves) {
+      const e = byId.get(id); if (!e) continue;
+      snap.entries.push({ old: JSON.parse(JSON.stringify(e)), to: [b, sub] });
+      e.bucket = b; e.sub = sub; enqueue({ op: 'upsert', id: e.id, entry: e });
+    }
+    // budgets, redirects, learned words and corrections follow
+    settings.budgets = Object.assign({}, settings.budgets);
+    if (settings.budgets.famtravel) { settings.budgets.travel = (settings.budgets.travel || 0) + settings.budgets.famtravel; delete settings.budgets.famtravel; }
+    settings.redirects = Object.assign({}, settings.redirects);
+    for (const k in settings.redirects) if (settings.redirects[k] === 'famtravel') settings.redirects[k] = 'travel';
+    if (ft) settings.redirects.famtravel = 'travel';
+    window.XT.setRedirects(settings.redirects);
+    const remap = (b, sub) => b === 'famtravel' ? ['travel', FT_SUB[sub] || 'Misc'] : b === 'personal' && sub === 'Travel' ? ['personal', 'Commute'] : [b, sub];
+    for (const k in learn) { const [b, sub] = remap(learn[k].bucket, learn[k].sub); learn[k].bucket = b; learn[k].sub = sub; }
+    settings.corrections = (settings.corrections || []).map(c => { const [b, sub] = remap(c.b, c.s); return Object.assign({}, c, { b, s: sub }); });
+    try { localStorage.setItem('xt_undo117', JSON.stringify(snap)); } catch (_) {}
+    settings.travel117 = 'moved';
+    saveBuckets(); render(); sync(false);
+  }
+  function undoTravelPlan() {
+    let snap = null; try { snap = JSON.parse(localStorage.getItem('xt_undo117')); } catch (_) {}
+    if (!snap || !Array.isArray(snap.buckets)) return false;
+    window.XT.setBuckets(snap.buckets);
+    settings.budgets = snap.budgets || {}; settings.redirects = snap.redirects || {}; window.XT.setRedirects(settings.redirects);
+    learn = snap.learn || {}; settings.corrections = snap.corrections || [];
+    // put back what was moved, unless you've changed that entry since
+    for (const m of snap.entries || []) { const e = entries.find(x => x.id === m.old.id); if (e && e.bucket === m.to[0] && (e.sub || null) === (m.to[1] || null)) { e.bucket = m.old.bucket; e.sub = m.old.sub; enqueue({ op: 'upsert', id: e.id, entry: e }); } }
+    // anything logged into Travel since goes to the nearest old bucket
+    for (const e of entries) if (e.bucket === 'travel') { const ft = bucketById('famtravel') && e.trip && (tripById(e.trip) || {}).who === 'family'; e.bucket = ft ? 'famtravel' : 'personal'; e.sub = ft ? 'Misc' : 'Travel'; enqueue({ op: 'upsert', id: e.id, entry: e }); }
+    try { localStorage.removeItem('xt_undo117'); } catch (_) {}
+    settings.travel117 = 'kept';
+    saveBuckets(); render(); sync(false);
+    return true;
+  }
+  function planLines(p) {
+    const L = [];
+    if (p.ft) L.push([`${esc(p.ftLabel)} becomes Travel`, p.fam ? `${p.fam} entr${p.fam === 1 ? 'y moves' : 'ies move'} with it` : 'nothing to move']);
+    if (p.trip) L.push(['Trip spending from Personal', `${p.trip} entr${p.trip === 1 ? 'y moves' : 'ies move'} to Travel`]);
+    if (p.long) L.push(['Flights, stays and visas from Personal', `${p.long} entr${p.long === 1 ? 'y moves' : 'ies move'} to Travel`]);
+    if (p.perTravel) L.push(['Personal · Travel is renamed Commute', p.commute ? `${p.commute} cab and metro entr${p.commute === 1 ? 'y stays' : 'ies stay'} in Personal` : 'for cabs and the metro at home']);
+    return L.map(([a, b]) => `<div class="field" style="flex-direction:column;align-items:flex-start;gap:2px"><span>${a}</span><span class="small muted">${b}</span></div>`).join('');
+  }
+  const WHATS_NEW = [
+    ['✈', 'One Travel bucket for every trip', 'Solo, with friends or with family. Flights, stays, food and rides on a trip all land in Travel.'],
+    ['÷', 'Split costs on a trip', '“Dinner 4000 split 4 ways” or “Rahul paid 1000 for the cab, split 3 ways”. Only your share counts as spending.'],
+    ['✓', 'Settle up, and see who owes what', 'Each trip shows who owes whom. Tap a person in People to see every expense behind it.'],
+    ['↓', 'Import from Splitwise', 'Bring a Splitwise group in, with a check before anything is saved.'],
+    ['◔', 'Tap a bucket in Stats', 'See every expense in it. Travel shows your trips, what you spent on, and who you went with.'],
+    ['★', 'Icons for buckets', 'Pick one when you make or edit a bucket.'],
+    ['↶', 'Undo right where you deleted', 'A small strip, for 3 seconds.']
+  ];
+  function openWhatsNew() {
+    const p = travelPlan();
+    layer = { kind: 'whatsnew' };
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
+      <div class="list">${WHATS_NEW.map(([i, t, d]) => `<div class="field" style="align-items:flex-start;gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span><span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span></span></div>`).join('')}</div>
+      ${p ? `<div class="cap">Your buckets</div>
+        <div class="small muted" style="line-height:1.5;margin-top:-6px">New phones now start with one Travel bucket. Here is what would change on yours:</div>
+        <div class="list">${planLines(p)}</div>
+        <div class="small muted" style="line-height:1.5">Totals and budgets stay the same${p.ft && (settings.budgets || {}).famtravel ? `, and your ${esc(p.ftLabel)} budget moves to Travel` : ''}. You can undo this in Settings → Buckets.</div>
+        <button class="btn" data-act="wnmove">Update my buckets</button>
+        <button class="btn ghost" data-act="wnkeep">Keep them as they are</button>`
+      : `<button class="btn" data-act="wnok">Got it</button>`}
+    </div>`;
+  }
+  function maybeWhatsNew() {
+    if (settings.seen117 || !settings.setupDone || layer) return;
+    openWhatsNew();
   }
 
   /* ================= first-run setup ================= */
@@ -1623,7 +2303,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -1712,7 +2392,16 @@
     settings.monthBudget = c.monthBudget && Number(c.monthBudget.amount) > 0 ? { amount: Number(c.monthBudget.amount), family: !!c.monthBudget.family, invest: !!c.monthBudget.invest } : (settings.monthBudget ? Object.assign({}, settings.monthBudget, { amount: 0 }) : null);
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
     settings.setupAt = Number(c.setupAt) || 0;
+    mergeTrips(c.trips);
     persist();
+  }
+  // trips ended on the other phone (with who went and the group) show up here too
+  function mergeTrips(list) {
+    if (!Array.isArray(list)) return;
+    const have = new Set((settings.trips || []).map(t => t.id)); if (settings.trip) have.add(settings.trip.id);
+    const gone = new Set(settings.tripsGone || []);
+    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [] }));
+    if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   }
   function adoptRemote(j) {
     const c = j.ctx || {};
@@ -1735,7 +2424,8 @@
     const t = (v, n) => v == null ? null : String(v).slice(0, n);
     return { id: String(e.id).slice(0, 60), date: e.date, type: e.type, amount: e.amount, currency: /^[A-Z]{3}$/.test(e.currency || '') ? e.currency : HOME(), origAmount: typeof e.origAmount === 'number' ? e.origAmount : null, rate: typeof e.rate === 'number' ? e.rate : null,
       trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
-      createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null };
+      createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null,
+      splitN: Number.isInteger(e.splitN) && e.splitN >= 2 && e.splitN <= 30 ? e.splitN : null, paidBy: t(e.paidBy, 60), splitOrig: typeof e.splitOrig === 'number' ? e.splitOrig : null };
   }
   // compare two copies of an entry, ignoring when they were first saved
   const entryKey = e => { const c = cleanEntry(e); delete c.createdAt; return JSON.stringify(c); };
@@ -1746,6 +2436,7 @@
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
+    else if (j.ctx) { const before = (settings.trips || []).length; mergeTrips(j.ctx.trips); if ((settings.trips || []).length !== before) changed++; }
     const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
     const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
     // anything waiting to be sent from this phone is newer than the sheet's copy
@@ -1856,6 +2547,8 @@
   /* ================= misc ui ================= */
   let toastTimer = null;
   function toast(msg, withUndo) {
+    if (withUndo && undoFn && undoSpot) { const t0 = $('#toast'); if (t0) t0.style.display = 'none'; if (showStrip(msg)) return; }
+    undoSpot = null;
     let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
     t.textContent = msg; t.style.display = 'block';
     if (withUndo && undoFn) { const b = document.createElement('button'); b.className = 'toastbtn'; b.dataset.act = 'undo'; b.textContent = 'Undo'; t.appendChild(b); }
@@ -1871,6 +2564,12 @@
     }
     const a = el.dataset.act;
     switch (a) {
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${p.moves.filter(m => m[1] === 'travel').length} entries now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; persist(); closeLayer(); render(); break;
+      case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
+      case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
+      case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
       case 'tab': closeLayer(); ui.view = el.dataset.v; ui.actDay = null; render(); window.scrollTo(0, 0); break;
       case 'capture': closeLayer(); openCapture('', { mode: el.dataset.m || 'speak' }); break;
       case 'logmode': { const m = el.dataset.m; if (layer && layer.kind === 'capture' && layer.mode === m) break; if (m === 'type') openManual(true); else { closePicker(); openCapture('', { mode: m }); } break; }
@@ -1920,7 +2619,20 @@
       }
       case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
       case 'tripl': { const p = $('#tripEndPick'); if (p) tripForm.end = p.value; tripForm.len = el.dataset.l; openTrip(); break; }
-      case 'tripw': tripForm.withFamily = el.dataset.w === '1'; openTrip(); break;
+      case 'tripw': { const pl = $('#tripPlace'); if (pl) tripForm.place = pl.value; tripForm.who = el.dataset.w === '1' ? 'family' : el.dataset.w === 'f' ? 'friends' : 'solo'; tripForm.withFamily = tripForm.who === 'family'; openTrip(); break; }
+      case 'tripkind': ui.tripKind = el.dataset.k || null; if (layer && layer.kind === 'tripview') openTripView(layer.id); break;
+      case 'tripsetwho': { const t = activeTrip(); if (!t) break; t.who = el.dataset.w; t.withFamily = t.who === 'family'; t.group = t.group || []; settings.ctxAt = 0; persist(); openTripView(t.id); render(); if (t.who === 'friends' && !t.group.length) openGroupSheet(t.id); break; }
+      case 'tripgroup': openGroupSheet(el.dataset.id); break;
+      case 'gpdone': { const id = gp && gp.sheetTrip; const i = $('#gpName'); if (i && i.value.trim() && gp) { const r = gpAdd(i.value); if (r === 'dupe') { openGroupSheet(id); break; } }
+        gp = null; settings.ctxAt = 0; persist(); closePicker(); if (layer && layer.kind === 'tripview') openTripView(layer.id); render(); sync(false); break; }
+      case 'gpadd': { if (!gp) break; const pl = $('#tripPlace'); if (pl && tripForm) tripForm.place = pl.value; const r = gpAdd(($('#gpName') || {}).value); persist(); gpRefresh(); if (r === 'added' || r === 'in') { const i = $('#gpName'); if (i) i.focus(); } break; }
+      case 'gpsame': if (gp && gp.dupe) { gp.list.push(gp.dupe.name); gp.dupe = null; persist(); gpRefresh(); } break;
+      case 'gpother': if (gp && gp.dupe) { gp.dupe.other = true; gpRefresh(); const i = $('#gpName2'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } break;
+      case 'gpadd2': { if (!gp || !gp.dupe) break; const i = $('#gpName2'); const v = String((i || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+        if (!v || knownPeople().concat(gp.list).some(p => personKey(p) === personKey(v))) { if (i) { i.style.borderColor = 'var(--warn)'; i.focus(); } toast(v ? `You already have someone called ${v}` : 'Type a name'); break; }
+        gp.list.push(v.charAt(0).toUpperCase() + v.slice(1)); gp.dupe = null; persist(); gpRefresh(); break; }
+      case 'gptoggle': { if (!gp) break; const pl = $('#tripPlace'); if (pl && tripForm) tripForm.place = pl.value; const v = el.dataset.v; const i = gp.list.findIndex(x => personKey(x) === personKey(v)); if (i >= 0) gp.list.splice(i, 1); else gp.list.push(v); persist(); gpRefresh(); break; }
+      case 'gpmore': if (gp) { gp.more = true; gpRefresh(); } break;
       case 'tripstart': startTrip(); break;
       case 'tripend': endTrip(); break;
       case 'tripsnooze': { const t = activeTrip(); if (t) { const d = new Date(); d.setDate(d.getDate() + 1); t.askAfter = ymd(d); t.sawAway = t.sawAway && tz() !== settings.homeTz; persist(); render(); } break; }
@@ -1962,7 +2674,7 @@
       }
       case 'manual': openManual(false); break;
       case 'again': { const sc = draft && draft.fromScan; closeLayer(); openCapture('', { mode: sc ? 'scan' : 'speak' }); break; }
-      case 'close': closeLayer(); render(); break;
+      case 'close': { const wasReview = layer && layer.kind === 'review'; const from = layer && layer.from; closeLayer(); render(); if (wasReview) backToList(); else if (from) { layer = from; refreshLayer(); } else reviewFrom = null; break; }
       case 'settings': closePicker(); openSettings(''); break;
       case 'month': {
         const n = Number(el.dataset.n); const next = shiftMonth(ui.month, n);
@@ -1974,7 +2686,10 @@
       case 'filter': ui.actFilter = el.dataset.f; render(); break;
       case 'day': ui.actDay = el.dataset.d && el.dataset.d !== ui.actDay ? el.dataset.d : null; render(); break;
       case 'speriod': ui.statsPeriod = el.dataset.p; if (el.dataset.p === 'year') ui.statsYear = Number(ui.month.slice(0, 4)); render(); break;
-      case 'sbucket': ui.statsBucket = ui.statsBucket === el.dataset.b ? null : el.dataset.b; render(); break;
+      case 'sbucket': ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); break;
+      case 'bvsub': ui.bvSub = ui.bvSub === el.dataset.k ? null : (el.dataset.k || null); openBucketView(layer.id); break;
+      case 'bvtab': ui.bvTab = el.dataset.t; ui.bvSub = null; openBucketView(layer.id); break;
+      case 'bvnav': { if (ui.statsPeriod === 'year') { const y = ui.statsYear + Number(el.dataset.n); if (y <= new Date().getFullYear()) ui.statsYear = y; } else { const m = shiftMonth(ui.month, Number(el.dataset.n)); if (m <= todayYmd().slice(0, 7)) ui.month = m; } ui.bvSub = null; openBucketView(layer.id); render(); break; }
       case 'person': openPerson(el.dataset.k); break;
       case 'repay': {
         const p = loanBook()[el.dataset.k]; if (!p) break;
@@ -1982,7 +2697,7 @@
         draft = { type: theyOwe ? 'repaid_to_me' : 'repaid_by_me', amount: Math.abs(p.net), currency: HOME(), rate: 1, date: todayYmd(), bucket: 'loans', sub: null, person: p.name, note: '', raw: '', split: null };
         parsedCat = null; editingId = null; openReview(); break;
       }
-      case 'edit': editEntry(el.dataset.id); break;
+      case 'edit': reviewFrom = layer && ['tripview', 'bview', 'person'].includes(layer.kind) ? Object.assign({}, layer) : null; editEntry(el.dataset.id); break;
       case 'dtype': changeType(el.dataset.t); break;
       case 'cur': {
         readFields();
@@ -1994,6 +2709,18 @@
       }
       case 'addsplit': readFields(); draft.split = { person: '', share: draft.amount ? round2(draft.amount / 2) : null }; openReview(); break;
       case 'nosplit': readFields(); draft.split = null; openReview(); break;
+      case 'addsplitn': { readFields(); draft.split = null; const t = activeTrip(); const g = draft.tripTag !== false && t ? (t.group || []) : []; draft.splitN = { n: g.length ? g.length + 1 : 2, payer: 'me', names: g.slice() }; openReview(); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); break; }
+      case 'spremove': { const d = splitDraft(); if (!d) break; if (layer && layer.kind === 'review') readFields(); d.splitN = null; splitRedraw(); break; }
+      case 'spn': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const n = Math.max(2, Math.min(30, (sp.n || (sp.names.length + 1 || 2) - 0) + (sp.n ? Number(el.dataset.d) : 0)));
+        sp.n = n; if (sp.payer === 'me' && sp.names.length > n - 1) sp.names = sp.names.slice(0, n - 1); splitRedraw(); break; }
+      case 'sppayer': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; sp.payer = el.dataset.v; if (sp.payer !== 'me') sp.names = sp.names.filter(x => personKey(x) !== personKey(sp.payer)); splitRedraw(); break; }
+      case 'spname': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const v = el.dataset.v; const i = sp.names.findIndex(x => personKey(x) === personKey(v));
+        if (i >= 0) sp.names.splice(i, 1); else { sp.names.push(v); if (sp.n && sp.names.length > sp.n - 1) sp.n = sp.names.length + 1; if (!sp.n) sp.n = sp.names.length + 1; } splitRedraw(); break; }
+      case 'spadd': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const raw = String(($('#spName') || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!raw) { toast('Type a name'); break; }
+        const name = knownPeople().find(x => personKey(x) === personKey(raw)) || raw.charAt(0).toUpperCase() + raw.slice(1);
+        if (sp.payer === 'me') { if (!sp.names.some(x => personKey(x) === personKey(name))) { sp.names.push(name); if (!sp.n || sp.names.length > sp.n - 1) sp.n = sp.names.length + 1; } }
+        else { sp.payer = name; if (!sp.n) sp.n = 2; }
+        splitRedraw(); break; }
       case 'picker': pickOpen = null; openPicker(); break;
       case 'closepicker': closePicker(); break;
       case 'pickb': {
@@ -2015,7 +2742,7 @@
       }
       case 'rmsrc': settings.incomeSources = settings.incomeSources.filter(s => s !== el.dataset.s); touchSetup(); persist(); openSettings(); sync(false); break;
       case 'save': saveDraft(); break;
-      case 'delete': { const id = editingId; closeLayer(); deleteWithUndo(id); draft = null; editingId = null; break; }
+      case 'delete': { const id = editingId; closeLayer(); backToList(); deleteWithUndo(id); draft = null; editingId = null; break; }
       case 'triptoggle': {
         const d = layer && layer.kind === 'capture' ? quickDraft : draft; if (!d) break;
         if (layer.kind === 'review') readFields();
@@ -2023,8 +2750,18 @@
         if (layer.kind === 'capture') renderQuick(d); else openReview();
         break;
       }
-      case 'undo': runUndo(); { const t = $('#toast'); if (t) t.style.display = 'none'; } break;
+      case 'undo': strip = null; clearTimeout(stripTimer); document.querySelectorAll('.undoC').forEach(x => x.remove()); runUndo(); { const t = $('#toast'); if (t) t.style.display = 'none'; } break;
       case 'swdel': deleteWithUndo(el.dataset.id); break;
+      case 'settle': openSettle(el.dataset.t, el.dataset.p); break;
+      case 'swopen': swx = { trip: el.dataset.id, step: 1, map: {} }; openSplitwise(1); break;
+      case 'swclose': { const tid = swx && swx.trip; swx = null; closeLayer(); if (tid) openTripView(tid); break; }
+      case 'swback': if (swx) { swx.error = null; openSplitwise(swx.step === 4 ? 3 : swx.step - 1); } break;
+      case 'swme': { swx.me = Number(el.dataset.j); const pool = knownPeople(); const grp = (tripById(swx.trip) || {}).group || [];
+        swx.data.members.forEach((m, j) => { if (j === swx.me) return; const first = m.split(/\s+/)[0].toLowerCase(); const hit = grp.find(p => personKey(p) === personKey(m)) || pool.find(p => personKey(p) === personKey(m)) || grp.find(p => p.split(/\s+/)[0].toLowerCase() === first) || pool.find(p => p.split(/\s+/)[0].toLowerCase() === first); swx.map[j] = hit || ''; });
+        openSplitwise(3); break; }
+      case 'swcheck': openSplitwise(4); break;
+      case 'swdo': swImport(); break;
+      case 'settledo': doSettle(el.dataset.t, el.dataset.p, el.dataset.v === 'part'); break;
       case 'swbucket': { const id = el.dataset.id; closeSwipes(); editEntry(id); const e = entries.find(x => x.id === id); if (e && (e.type === 'expense' || e.type === 'refund')) { pickOpen = null; openPicker(); } break; }
       case 'sync': sync(true); break;
       case 'gemon': {
@@ -2094,7 +2831,9 @@
       case 'addbackdefaults': {
         // brings back Sterling's original buckets and sub-buckets you're missing; keeps your names, colours and extras
         let added = 0;
-        window.XT.DEFAULT_BUCKETS.forEach((d, i) => {
+        // the Travel bucket stands in for Fam Travel, unless you chose to keep the old set
+        const oldSet = bucketById('famtravel') || settings.travel117 === 'kept';
+        window.XT.DEFAULT_BUCKETS.map(d => d.id === 'famtravel' && !oldSet ? window.XT.TRAVEL_BUCKET : d).forEach((d, i) => {
           const have = bucketById(d.id);
           if (!have) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(d))); if (settings.redirects) delete settings.redirects[d.id]; added++; return; }
           for (const s of d.subs) if (!have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
@@ -2108,7 +2847,11 @@
       case 'addsub': { readBucketForm(); const v = ($('#newSub').value || '').trim(); if (v && !bEdit.subs.some(x => x.name.toLowerCase() === v.toLowerCase())) bEdit.subs.push({ old: null, name: v.charAt(0).toUpperCase() + v.slice(1) }); openBucketEditor(bEdit.id); const ns = $('#newSub'); if (ns) ns.focus(); break; }
       case 'rmsub': readBucketForm(); bEdit.subs.splice(Number(el.dataset.i), 1); openBucketEditor(bEdit.id); break;
       case 'bsave': saveBucketEdit(); break;
-      case 'bdelete': readBucketForm(); openBucketEditor('keep', true); break;
+      case 'bdelete': readBucketForm(); openBucketDelete(); break;
+      case 'bicon': readBucketForm(); bEdit.icon = el.dataset.i; openBucketEditor(bEdit.id); break;
+      case 'bdelok': deleteBucket(el.dataset.to || bDel.guess); break;
+      case 'bdelmove': deleteBucket(bDel.guess, bDel.moves); break;
+      case 'bdelback': bDel = null; closePicker(); openBucketEditor('keep'); break;
       case 'bdelcancel': openBucketEditor('keep', false); break;
       case 'bdelto': deleteBucket(el.dataset.to); break;
       case 'bsuggest': {
@@ -2153,13 +2896,26 @@
     if (t.id === 's_name') { settings.name = t.value.trim(); persist(); }
     if (t.id === 'b_name') { const p = $('#bPrevName'); if (p) p.textContent = t.value.trim() || 'Name'; }
     if (t.id === 'actSearch') { ui.actQ = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('#actSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
+    if (t.id === 'gpName' && gp) { gp.typed = t.value; return; }
+    if (t.id === 'tripPlace' && tripForm) { tripForm.place = t.value; return; }
     if (t.id === 'tripSearch' && tripForm) { tripForm.q = t.value; const l = $('#tripList'); if (l) l.innerHTML = tripListHtml(tripForm); return; }
     if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'f_date') { const l = $('#f_dateLbl'); if (l) l.textContent = niceDay(ev.target.value); }
     const t = ev.target;
-    if (t.id === 'tripEnd') { const tr = activeTrip(); if (tr) { tr.end = t.value || null; tr.askAfter = null; persist(); openTrip(); } return; }
+    if (t.id === 'swFile' && t.files && t.files[0] && swx) {
+      const f = t.files[0];
+      if (f.size > 2e6) { swx.error = 'That file is too big for a Splitwise export.'; openSplitwise(1); return; }
+      const res = readSplitwise(await f.text());
+      if (res.error) { swx.error = res.error; openSplitwise(1); return; }
+      if (!res.rows.length) { swx.error = 'There are no expenses in this file.'; openSplitwise(1); return; }
+      swx.data = res; swx.error = null; swx.me = null; openSplitwise(2); return;
+    }
+    if (t.dataset && t.dataset.swmap && swx) { swx.map[Number(t.dataset.swmap)] = t.value; return; }
+    if (t.dataset && t.dataset.swdupe && swx && swx.plan) { const x = swx.plan.dupes[Number(t.dataset.swdupe)]; if (x) x.item.link = t.checked; return; }
+    if (t.dataset && t.dataset.bdm && bDel) { const [bid, sb] = t.value.split('|'); const m = bDel.moves.get(t.dataset.bdm); if (m) { m.bucket = bid; m.sub = sb || null; m.sure = true; } return; }
+    if (t.id === 'tripEnd') { const tr = activeTrip(); if (tr) { tr.end = t.value || null; tr.askAfter = null; persist(); openTripView(tr.id); } return; }
 
     if (t.id === 'homeCountry') {
       const c = countryById(t.value); if (!c) return;
@@ -2206,6 +2962,8 @@
     if (ev.key === 'Enter' && ev.target.id === 'mb_amt') { ev.preventDefault(); const b = document.querySelector('[data-act="mbsave"]'); if (b) b.click(); return; }
     if (ev.key === 'Enter' && ev.target.id === 'lim_amt') { ev.preventDefault(); const b = document.querySelector('[data-act="limsave"]'); if (b) b.click(); return; }
     if (ev.key === 'Enter' && ev.target.id === 'say' && !ev.shiftKey) { ev.preventDefault(); showQuickPreview(); }
+    if (ev.key === 'Enter' && ev.target.id === 'spName') { ev.preventDefault(); const b = document.querySelector('[data-act=spadd]'); if (b) b.click(); }
+    if (ev.key === 'Enter' && (ev.target.id === 'gpName' || ev.target.id === 'gpName2')) { ev.preventDefault(); const b = document.querySelector(ev.target.id === 'gpName' ? '[data-act=gpadd]' : '[data-act=gpadd2]'); if (b) b.click(); }
   });
   window.addEventListener('online', () => sync(false));
   let hiddenAt = 0;
@@ -2264,7 +3022,9 @@
   }, true);
 
   try { localStorage.removeItem('xt_miclog'); sessionStorage.removeItem('xt_resume'); } catch (_) {} // left over from the old built-in mic
-  checkTz(); refreshRate(); sync(false);
+  checkTz(); refreshRate();
+  // after the first sync, so a phone whose other phone already moved to Travel just sees what's new
+  Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(maybeWhatsNew, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
   if ('serviceWorker' in navigator) { let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || (layer && layer.kind === 'capture')) return; reloaded = true; location.reload(); }); }

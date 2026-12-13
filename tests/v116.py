@@ -5,6 +5,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 # "forget learned words" asks first, and two phones staying in sync through one sheet (edits, deletes, buckets, budgets).
 import subprocess, time, json
 from playwright.sync_api import sync_playwright
+import _pre117
 
 fails = []
 def check(name, ok):
@@ -85,20 +86,17 @@ try:
     pg.click('[data-act=tab][data-v=stats] >> nth=-1'); pg.wait_for_timeout(150)
     check('7 bucket rows have arrows and the hint is gone', pg.locator('.legend button svg').count() >= 2 and 'Tap a bucket to see' not in pg.inner_text('#app'))
     pg.click('#app [data-act=tripopen][data-id=t_jp]'); pg.wait_for_timeout(100)
-    check('7 a trip in Stats opens', pg.is_visible('#pickerSheet >> text=See its expenses') and '₹10,000' in pg.inner_text('#pickerSheet'))
-    # 8: see its expenses
-    pg.click('#pickerSheet [data-act=tripsee]'); pg.wait_for_timeout(150)
-    act = pg.inner_text('#app')
-    check('8 “See its expenses” filters Activity to the trip', 'Ramen and train' in act and 'Sushi' in act and 'Swiggy dinner' not in act and '2 entries · ₹10,000' in act)
-    pg.click('#app [data-act=tripclear]'); pg.wait_for_timeout(100)
-    check('8 ✕ clears the trip filter', 'Swiggy dinner' in pg.inner_text('#app'))
+    # 1.17: a trip opens its own screen, with its expenses on it
+    lt = pg.inner_text('#layer')
+    check('7 a trip in Stats opens, with its expenses', '₹10,000' in lt and 'Ramen and train' in lt and 'Sushi' in lt and 'Swiggy dinner' not in lt)
+    pg.click('#layer [data-act=close]'); pg.wait_for_timeout(100)
     # 8: rename, from Settings › Money & travel
     open_settings(pg); pg.click('.overlay [data-act=setsec][data-s=money]'); pg.wait_for_timeout(100)
     check('10 rates read “Rates from today”', 'Rates from today' in pg.inner_text('.overlay'))
-    pg.click('.overlay [data-act=tripopen][data-id=t_jp]'); pg.click('#pickerSheet [data-act=triprename]'); pg.fill('#tripName', 'Tokyo test'); pg.click('[data-act=tripnamesave]'); pg.wait_for_timeout(100)
+    pg.click('.overlay [data-act=tripopen][data-id=t_jp]'); pg.click('#layer [data-act=triprename]'); pg.fill('#tripName', 'Tokyo test'); pg.click('[data-act=tripnamesave]'); pg.wait_for_timeout(100)
     check('8 rename', pg.evaluate("__ledger.settings.trips[0].name") == 'Tokyo test' and 'Tokyo test' in pg.inner_text('.overlay'))
     # 8: delete, keep expenses, then Undo
-    pg.click('#pickerSheet [data-act=tripdel]'); pg.wait_for_timeout(100)
+    pg.click('#layer [data-act=tripdel]'); pg.wait_for_timeout(100)
     sh = pg.inner_text('#pickerSheet')
     check('8 delete asks with two choices, keep first', 'keep its expenses' in sh and 'Delete the trip and its 2 expenses' in sh and sh.index('keep its expenses') < sh.index('and its 2 expenses'))
     pg.click('[data-act=tripdokeep]'); pg.wait_for_timeout(150)
@@ -110,7 +108,7 @@ try:
     # 8: delete with expenses, second confirmation, then Undo
     open_settings(pg) if not pg.is_visible('.overlay') else None
     if not pg.is_visible('.overlay [data-act=tripopen]'): pg.click('.overlay [data-act=setsec][data-s=money]')
-    pg.click('.overlay [data-act=tripopen][data-id=t_jp]'); pg.click('#pickerSheet [data-act=tripdel]'); pg.click('[data-act=tripdelall]'); pg.wait_for_timeout(100)
+    pg.click('.overlay [data-act=tripopen][data-id=t_jp]'); pg.click('#layer [data-act=tripdel]'); pg.click('[data-act=tripdelall]'); pg.wait_for_timeout(100)
     check('8 second, red confirmation lists what goes', 'Delete 2 expenses for good?' in pg.inner_text('#pickerSheet') and 'Ramen and train' in pg.inner_text('#pickerSheet'))
     pg.click('[data-act=tripdoall]'); pg.wait_for_timeout(150)
     check('8 delete all: trip and its 2 expenses gone', len(pg.evaluate('__ledger.entries')) == 3 and not pg.evaluate('__ledger.settings.trips'))

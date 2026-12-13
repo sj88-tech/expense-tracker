@@ -4,6 +4,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 # A brand-new phone must see setup, even after the reload when the offline helper installs (bug fixed in 1.14.1).
 import subprocess, time, json
 from playwright.sync_api import sync_playwright
+import _pre117
 
 fails = []
 def check(name, ok):

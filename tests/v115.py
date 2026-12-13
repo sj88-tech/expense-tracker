@@ -5,6 +5,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 # 1.15: Gemini on the phone (no sheet), daily backup, setup built from your answers, add-a-person / medical offers, restore on a new phone.
 import subprocess, time, json
 from playwright.sync_api import sync_playwright
+import _pre117
 
 fails = []
 def check(name, ok):

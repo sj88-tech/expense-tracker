@@ -4,6 +4,7 @@ TMP = tempfile.gettempdir()
 sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
+import _pre117
 srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 def er(route): return route.fulfill(status=200,body=json.dumps({'result':'success','rates':{'INR':1,'USD':0.0118,'GEL':0.032,'ISK':1.63,'KES':1.52}}),headers={'Access-Control-Allow-Origin':'*'})
 try:

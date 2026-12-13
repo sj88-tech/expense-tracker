@@ -14,6 +14,11 @@
     { id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }
   ];
   const clone = x => JSON.parse(JSON.stringify(x));
+  // 1.17: one Travel bucket for every trip (who you went with is part of the trip, not the bucket).
+  // The aliases let older sub-bucket names (Fam Travel's "Flight", Personal's "Travel" on a trip) land in the right place.
+  const TRAVEL_SUBS = ['Flights', 'Stay', 'Cabs & trains', 'Food', 'Shopping', 'Activities & experiences', 'Visa & fees', 'Misc'];
+  const TRAVEL_BUCKET = { id: 'travel', label: 'Travel', color: '#8FB3D9', icon: 'plane', subs: TRAVEL_SUBS.slice(),
+    aliases: { Flight: 'Flights', Accommodation: 'Stay', Cab: 'Cabs & trains', Train: 'Cabs & trains', Visa: 'Visa & fees', Entertainment: 'Activities & experiences', Travel: 'Cabs & trains', Others: 'Misc' } };
   // The live bucket list. Starts as the defaults; the app swaps in the user's own list with setBuckets().
   const BUCKETS = clone(DEFAULT_BUCKETS);
   const DEFAULT_SUBS = new Set(DEFAULT_BUCKETS.reduce((a, b) => a.concat(b.subs.map(x => b.id + '|' + x)), []));
@@ -32,18 +37,20 @@
       if (c.words) c.words = txt(c.words, 2000);
       if (c.subWords && typeof c.subWords === 'object') { const o = {}; for (const k of c.subs) if (c.subWords[k]) o[k] = txt(c.subWords[k], 600); c.subWords = o; } else delete c.subWords;
       if (c.aliases && typeof c.aliases !== 'object') delete c.aliases;
+      if (c.icon != null) { c.icon = String(c.icon).replace(/[^a-z]/g, '').slice(0, 12); if (!c.icon) delete c.icon; }
       BUCKETS.push(c);
     });
     if (!BUCKETS.some(b => b.id === 'misc')) BUCKETS.push({ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] });
   }
   const STARTER_BUCKETS = function (family) {
-    const list = clone(DEFAULT_BUCKETS).filter(b => b.id !== 'mommed' && b.id !== 'dadmed');
+    const list = clone(DEFAULT_BUCKETS).filter(b => b.id !== 'mommed' && b.id !== 'dadmed' && b.id !== 'famtravel');
     const fam = list.find(b => b.id === 'family');
     fam.subs = (family || []).concat(['Health Insurance', 'Others']); // one sub-bucket per person you named in setup
-    const ft = list.find(b => b.id === 'famtravel'); ft.label = 'Family Travel';
+    const per = list.find(b => b.id === 'personal'); per.subs = per.subs.map(x => x === 'Travel' ? 'Commute' : x); per.aliases = { Travel: 'Commute' };
+    list.splice(1, 0, clone(TRAVEL_BUCKET));
     const gifts = list.find(b => b.id === 'gifts'); gifts.subs = ['Family', 'Friends', 'Others'];
     const biz = list.find(b => b.id === 'business'); biz.label = 'Work';
-    return (family && family.length) ? list : list.filter(b => b.id !== 'family' && b.id !== 'famtravel');
+    return (family && family.length) ? list : list.filter(b => b.id !== 'family');
   };
   const INVEST_SUBS = ['SIPs/Stocks', 'Physical Gold'];
 
@@ -441,7 +448,7 @@
     let [bid, sub] = pair;
     let b = bucketById(bid);
     // a default bucket the user removed: fall back to the nearest one they still have
-    const FALLBACK = { mommed: [['family', 'Others'], ['personal', 'Health']], dadmed: [['family', 'Others'], ['personal', 'Health']], famtravel: [['personal', 'Travel']], gifts: [['personal', 'Shopping']], business: [['personal', 'Misc']] };
+    const FALLBACK = { mommed: [['family', 'Others'], ['personal', 'Health']], dadmed: [['family', 'Others'], ['personal', 'Health']], famtravel: [['travel', 'Misc'], ['personal', 'Travel']], travel: [['famtravel', 'Misc'], ['personal', 'Travel']], gifts: [['personal', 'Shopping']], business: [['personal', 'Misc']] };
     if (!b && REDIRECT[bid] && bucketById(REDIRECT[bid])) { const to = REDIRECT[bid]; const f = (FALLBACK[bid] || []).find(x => x[0] === to); sub = f ? f[1] : null; bid = to; b = bucketById(bid); }
     if (!b && FALLBACK[bid]) { for (const f of FALLBACK[bid]) if (bucketById(f[0])) { bid = f[0]; sub = f[1]; b = bucketById(bid); break; } }
     if (!b) return ['misc', null, false];
@@ -501,7 +508,7 @@
         const mb = BUCKETS.find(b => b.label.toLowerCase() === name + "'s medical");
         if (mb) r = keep([mb.id, null, true]);
         else { r = keep(['family', fp.sub, true]); r.offerMed = fp.name; }
-      } else if (rawA[0] === 'famtravel' || (rawA[0] === 'family' && rawA[1] === 'Health Insurance')) {
+      } else if (rawA[0] === 'famtravel' || rawA[0] === 'travel' || (rawA[0] === 'family' && rawA[1] === 'Health Insurance')) {
         // a family trip or insurance: keep
       } else if (shared && rawA[0] !== 'misc' && rawA[0] !== 'family') {
         // something you did together ("dinner with Rohan"): it's your own spending
@@ -539,9 +546,18 @@
     const dt = detect(t);
     TS.sort((a, b) => (dt.has(a[0]) ? dt.get(a[0]) : 99) - (dt.has(b[0]) ? dt.get(b[0]) : 99));
     const travelSub = TS.length ? TS[0][1] : null;
+    // with a Travel bucket, trips (with anyone) and long-distance travel go there; a cab or the metro at home is a commute
+    const TV = !!bucketById('travel');
     if (famTrip || (has('fam') && travelSub)) {
       const sub = travelSub || (has('food') || has('foodApp') ? 'Food' : 'Misc');
-      return ['famtravel', sub];
+      return [TV ? 'travel' : 'famtravel', sub];
+    }
+    if (TV && !has('home') && (has('trip') || (travelSub && travelSub !== 'Cab')) && !(travelSub === 'Train' && /\blocal train|\bmetro\b|\bmrt\b/.test(t))) {
+      if (travelSub) return ['travel', travelSub];
+      if (!has('grocery') && (has('food') || has('foodApp'))) return ['travel', 'Food'];
+      if (has('shopping')) return ['travel', 'Shopping'];
+      if (has('ent')) return ['travel', 'Activities & experiences'];
+      return ['travel', 'Misc'];
     }
     if (has('grocery')) return ['household', 'Grocery'];
     if (has('foodApp')) return [has('home') ? 'household' : 'personal', 'Food'];
@@ -626,11 +642,40 @@
     const date = ymd(parseDate(tt, today));
     const d = { type, amount, currency, date, bucket: null, sub: null, person: null, note: '', raw: String(raw || '').trim(), split: null, confident: true };
 
+    // group splits (1.17): "dinner 4000 split 4 ways", "split between 3", "split with priya and anu",
+    // "rahul paid 1000 for the cab, split 3 ways", "cab 900 split" (asks how many)
+    const NW = '(\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)';
+    const NUMW = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+    const toN = w => /^\d+$/.test(w) ? Number(w) : NUMW[w];
+    const waysM = tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:in(?:to)?\\s+)?' + NW + '\\s*(?:ways?|people|of us)?(?![\\d.,]*\\s*(?:k|rs|rupees|₹))\\b'))
+      || tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:between|among(?:st)?)\\s+' + NW + '(?:\\s+(?:people|of us))?\\b'))
+      || tt.match(new RegExp('\\b' + NW + '\\s+ways\\b'));
+    const namesM = tt.match(/\bsplit(?: it| the bill| equally)*\s+(?:with|between|among(?:st)?)\s+([a-z]+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)[a-z]+)+)/);
+    const NOTNAME = /^(i|we|me|already|have|has|just|was|is|are|amount|bill|total|she|he|they|who|you|everyone|all|each|someone|people|us|it|that|this|ways|way)$/;
+    const payerM = tt.match(/\bpaid by ([a-z]+)\b/) || tt.match(/(?:^|[,.;]\s*|\band\s+)([a-z]+) paid\b/);
+    const bareSplit = /\bsplit\b/.test(tt) && !/\bsplit(?: it)?(?: with| between)?\s+[a-z]+/.test(tt.replace(/\bsplit\s+(?:it\s+)?(?:\d|ways?)/, ''));
+    let payer = null;
+    if (payerM && !NOTNAME.test(payerM[1]) && !STOP.has(payerM[1])) payer = payerM[1];
+    const capName = w => { const o = d.raw.match(new RegExp('\\b' + w + '\\b', 'i')); const x = o ? o[0] : w; return x.charAt(0).toUpperCase() + x.slice(1); };
+    if ((type === 'expense' || payer) && (waysM || namesM || (bareSplit && /\bsplit\b/.test(tt)))) {
+      let names = namesM ? namesM[1].split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(w => w && !NOTNAME.test(w) && !STOP.has(w)).map(capName) : [];
+      const payerName = payer ? capName(payer) : 'me';
+      if (payer) names = names.filter(x => x.toLowerCase() !== payer);
+      let n = waysM ? toN(waysM[1]) : (names.length ? names.length + 1 + (payer ? 1 : 0) : null);
+      if (n != null && (n < 2 || n > 30)) n = null;
+      if (n != null || names.length || payer || bareSplit) {
+        type = 'expense'; d.type = 'expense';
+        const cleaned = tt.replace(waysM ? waysM[0] : '§', ' ');
+        const am = parseAmount(cleaned, { currency: ctx.currency, dollar: ctx.dollar });
+        if (am.amount) { d.amount = am.amount; d.currency = am.currency; }
+        d.splitN = { n, payer: payerName, names };
+      }
+    }
     // split: "dinner 3000 split with priya" / "priya owes half" / "priya owes me 1200"
     const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/);
     const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
     const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*)/);
-    if (type === 'expense' && (splitWith || owesHalf || owesAmt)) {
+    if (type === 'expense' && !d.splitN && (splitWith || owesHalf || owesAmt)) {
       const who = (splitWith && splitWith[1]) || (owesHalf && owesHalf[1]) || (owesAmt && owesAmt[1]);
       if (who && !STOP.has(who)) {
         const orig = d.raw.match(new RegExp('\\b' + who + '\\b', 'i'));
@@ -668,7 +713,7 @@
             const bk = bucketById(lb[0]);
             b = lb[0];                                               // you've moved this word before: your choice wins
             // work out the sub-bucket as if the sentence had said the context word for that bucket
-            const BIAS = { famtravel: ' family trip', household: ' home', business: ' work' };
+            const BIAS = { famtravel: ' family trip', travel: ' trip', household: ' home', business: ' work' };
             const again = BIAS[b] ? settle(rawClassify(tt + BIAS[b])) : null;
             if (again && again[0] === b && again[1]) sb = again[1];
             else sb = bk && rule[1] && bk.subs.includes(rule[1]) ? rule[1] : lb[1];
@@ -676,8 +721,15 @@
           ok = true;
         }
       }
+      // on any trip, with a Travel bucket: everyday rides, food, outings and shopping there are part of the trip
+      const TMAP = { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' };
+      const tv = bucketById('travel');
+      if (tv && ctx.onTrip && currency === (ctx.currency || currency) && !learned && !isHomey(tt, b, ctx.homePack, ctx.tripPack) && b === 'personal' && (sb == null || TMAP[sb])) {
+        const want = sb == null ? 'Misc' : TMAP[sb];
+        b = 'travel'; sb = tv.subs.includes(want) ? want : (tv.aliases && tv.aliases[want] && tv.subs.includes(tv.aliases[want]) ? tv.aliases[want] : (tv.subs.find(x => x.toLowerCase() === 'misc') || null));
+      }
       // on a family trip, everyday travel, food and outings count as family travel
-      if (ctx.familyTrip && currency === (ctx.currency || currency) && !learned && !isHomey(tt, b, ctx.homePack, ctx.tripPack) && b === 'personal' && ['Travel', 'Food', 'Entertainment', 'Shopping', 'Misc', null].includes(sb || null)) {
+      else if (ctx.familyTrip && currency === (ctx.currency || currency) && !learned && !isHomey(tt, b, ctx.homePack, ctx.tripPack) && b === 'personal' && ['Travel', 'Food', 'Entertainment', 'Shopping', 'Misc', null].includes(sb || null)) {
         const ft = classifyExpense(tt + ' family trip');
         if (ft[2] && ft[0] !== 'personal' && ft[0] !== 'misc' && bucketById(ft[0])) { b = ft[0]; sb = ft[1]; }
       }
@@ -797,6 +849,32 @@
     return [e.id, e.date, e.date.slice(0, 7), TYPES[e.type] ? TYPES[e.type].label : e.type, label, e.sub || '', e.amount, e.currency || 'INR', e.origAmount || '', e.person || '', e.title || '', e.note || '', f.spend, f.income, f.invest, f.owed, new Date(e.createdAt || Date.now()).toISOString(), JSON.stringify(e)];
   }
   // A parsed draft -> one or two finished entries (two when a split creates a loan)
+  // n equal shares, exact to the paisa: whoever paid covers the leftover paisa
+  function splitShares(total, n) {
+    const p = Math.round(total * 100); const base = Math.floor(p / n);
+    return { base: base / 100, payerPart: (p - base * (n - 1)) / 100 };
+  }
+  // a group split -> your expense (your share only) plus who owes whom, all tagged to the same group id
+  function splitEntries(d, e, r, home, idFn, now) {
+    const sp = d.splitN; if (!sp || !sp.n || sp.n < 2 || !(d.amount > 0)) return null;
+    const conv = v => Math.round(v * r * 100) / 100;
+    const { base, payerPart } = splitShares(d.amount, sp.n);
+    const group = idFn(); const foreign = d.currency !== home;
+    const loan = (type, person, amt, orig, i) => ({ id: idFn(), date: e.date, type, amount: amt, currency: d.currency, origAmount: foreign ? orig : null, rate: e.rate, bucket: 'loans', sub: null, person, title: 'Split: ' + (e.title || ''), note: '', createdAt: now + 1 + i, group, splitTotal: null, trip: e.trip || null });
+    e.group = group; e.splitTotal = conv(d.amount); e.splitN = sp.n;
+    if (sp.payer && sp.payer !== 'me') {
+      e.amount = conv(base); e.origAmount = foreign ? base : null; e.paidBy = sp.payer;
+      return [e, loan('borrowed', sp.payer, conv(base), base, 0)];
+    }
+    const names = (sp.names || []).slice(0, sp.n - 1);
+    const out = [e];
+    names.forEach((p, i) => out.push(loan('lent', p, conv(base), base, i)));
+    // the loans are converted one by one; your share is what's left, so everything adds up to the bill exactly
+    e.amount = Math.round((e.splitTotal - out.slice(1).reduce((x, l) => x + l.amount, 0) - (sp.n - 1 - names.length) * conv(base)) * 100) / 100;
+    e.origAmount = foreign ? payerPart : null;
+    if (names.length < sp.n - 1) e.note = (e.note ? e.note + ' ' : '') + `Split ${sp.n} ways. Add who owes you in the app.`;
+    return out;
+  }
   function draftToEntries(d, rate, idFn) {
     const home = arguments[3] || 'INR';
     const r = d.currency !== home ? (rate || 85) : 1;
@@ -804,6 +882,7 @@
     const now = Date.now();
     const e = { id: idFn(), date: d.date, type: d.type, amount: inr, currency: d.currency, origAmount: d.currency !== home ? d.amount : null, rate: d.currency !== home ? r : null,
       bucket: d.bucket, sub: d.sub || null, person: ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].includes(d.type) ? d.person : null, title: d.title || '', note: d.note || '', createdAt: now, group: null, splitTotal: null };
+    if (d.splitN && d.type === 'expense') { const sp = splitEntries(d, e, r, home, idFn, now); if (sp) return sp; }
     const out = [e];
     if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
       const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
@@ -832,13 +911,13 @@
       'You turn one spoken or typed personal-finance note into a structured entry for the Sterling expense tracker.',
       'Today is ' + c.today + '. Home currency: ' + (c.home || 'INR') + '. Amounts said without a currency are in ' + (c.local || c.home || 'INR') + '. The user may speak English, Hindi, Hinglish or Singlish.',
       (c.trip ? 'tripRelated: true if this was spent as part of the trip (food, rides, stays, tickets, shopping there); false for things back home such as bills, subscriptions, online orders from home-country apps, rent or money for family. Amounts for home things are usually in ' + (c.home || 'INR') + '.' : 'tripRelated: null.'),
-      (c.trip ? 'The user is travelling in ' + c.trip.country + (c.trip.withFamily ? ' with family: everyday travel, food, outings and shopping on this trip belong to the family travel bucket if one exists.' : '.') : ''),
+      (c.trip ? 'The user is travelling in ' + c.trip.country + (c.trip.withFamily ? ' with family' : '') + ': everyday travel, food, outings and shopping on this trip belong to the "travel" bucket if one exists' + (c.trip.withFamily ? ', otherwise to the family travel bucket' : '') + '.' : ''),
       'Types: expense (money spent), income (money earned, sources: ' + (c.incomeSources || []).join(', ') + '), lent (user gave a loan to someone), borrowed (user took a loan), repaid_to_me (someone returned money they owed the user), repaid_by_me (user returned borrowed money), investment (SIPs, stocks, gold), refund (money back from a purchase).',
       'Money given to a family member for their upkeep is an expense (family allowance), not a loan, unless the user says it is a loan.',
       'For expense and refund, pick bucket (use the id) and sub (exact sub-bucket text, or null) ONLY from this list:',
       lines.join('\n'),
       'For income use bucket "income" with sub = the source name. For investment use bucket "investments". For loans use bucket "loans" and set person.',
-      'Medical costs for a parent go to that parent\'s medical bucket if one exists. Things for a family trip go to the family travel bucket. Choose the closest bucket; use "misc" only if nothing fits.',
+      'Medical costs for a parent go to that parent\'s medical bucket if one exists. If there is a "travel" bucket, flights, stays, visas, long-distance trains and anything spent as part of a trip go there (a cab or metro ride at home is not travel). Otherwise things for a family trip go to the family travel bucket. Choose the closest bucket; use "misc" only if nothing fits.',
       'title: 2 to 5 words, clean, Title-case first word, like "Cab · Ladakh trip", "Test reports for Mom", "Given to Mom". No amounts.',
       'note: only if the user gave extra detail worth keeping, as one clean sentence in English; otherwise null.',
       'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
@@ -873,5 +952,5 @@
   }
   const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, system: aiSystem, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
 
-  g.XT = { AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,6 +4,7 @@ TMP = tempfile.gettempdir()
 sys.stdout.reconfigure(encoding='utf-8')
 import subprocess,time,json
 from playwright.sync_api import sync_playwright
+import _pre117
 srv=subprocess.Popen([sys.executable,'-m','http.server','8765','-d',APP],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
 def er(route): return route.fulfill(status=200,body=json.dumps({'result':'success','rates':{'INR':1,'USD':0.0118,'SGD':0.0159}}),headers={'Access-Control-Allow-Origin':'*'})
 try:
@@ -33,7 +34,7 @@ try:
     pg.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);const mk=(t,X)=>new TouchEvent(t,{bubbles:true,touches:t==='touchend'?[]:[new Touch({identifier:1,target:el,clientX:X,clientY:y})],changedTouches:[new Touch({identifier:1,target:el,clientX:X,clientY:y})]});el.dispatchEvent(mk('touchstart',x));el.dispatchEvent(mk('touchmove',x-60));el.dispatchEvent(mk('touchmove',x-150));el.dispatchEvent(mk('touchend',x-150));}""",[bb['x']+bb['width']-40,bb['y']+bb['height']/2])
     pg.wait_for_timeout(300); print('swipe open:', pg.evaluate("document.querySelectorAll('.swipe.open').length")); pg.screenshot(path='t5_swipe.png')
     pg.click('.swipe.open [data-act=swdel]'); pg.wait_for_timeout(200); print('after swipe delete:', pg.evaluate('__ledger.entries.length'), '| toast:', pg.inner_text('#toast'))
-    pg.click('#toast [data-act=undo]'); pg.wait_for_timeout(200); print('after undo:', pg.evaluate('__ledger.entries.length'))
+    pg.click('[data-act=undo] >> visible=true'); pg.wait_for_timeout(200); print('after undo:', pg.evaluate('__ledger.entries.length'))
     pg.fill('#actSearch','nyk'); pg.wait_for_timeout(500); print('search:', pg.inner_text('#app').split('\n')[3:8])
     pg.click('[data-act=tab][data-v=home]'); pg.wait_for_timeout(200)
     pg.click('[data-act=tripend]'); pg.wait_for_timeout(200); print('trip ended:', pg.evaluate("JSON.parse(localStorage.xt_settings).trip"))
