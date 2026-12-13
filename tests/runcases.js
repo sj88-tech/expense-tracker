@@ -68,3 +68,4 @@ XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Rohan', 'Priya Didi']));
 { const L = {}; XT.learnFrom('sent Rohan 2000', 'family', 'Rohan', L); if (L.rohan) { fail++; console.log('FAIL learned a family name'); } }
 XT.setBuckets(XT.DEFAULT_BUCKETS);
 console.log(fail ? `${fail} total failures` : 'starter-bucket checks passed');
+if (fail) process.exitCode = 1;

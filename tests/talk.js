@@ -9,8 +9,8 @@ const KIND = { spending: 'expense', income: 'income', refund: 'refund', lent: 'l
 const CUR = { '₹': 'INR', 'S$': 'SGD', MYR: 'MYR', THB: 'THB', USD: 'USD', AED: 'AED' };
 // Too subtle for rules: Gemini reads these ("the rest on stationery", "after today's coffee of 150 that she paid")
 const GEMINI = { E13: 1, H3: 1, H10: 1, J5: 1, K2: 1 };
-// Wait on the "plus" rule: different things said with "plus" become their own entries
-const LATER = { B3: 1 };
+// Nothing waits on another rule now (B3, different things said with "plus", is right since the plus rule)
+const LATER = {};
 const only = process.argv.slice(2);
 let pass = 0, fail = 0, none = 0, left = 0; const out = [];
 for (const line of fs.readFileSync(__dirname + '/talk.txt', 'utf8').split(/\r?\n/)) {
@@ -43,5 +43,5 @@ for (const line of fs.readFileSync(__dirname + '/talk.txt', 'utf8').split(/\r?\n
   fail++; out.push(`FAIL ${id} ${bad.join('; ')}\n     "${note}"\n     got ${read}`);
 }
 out.forEach(x => console.log(x));
-console.log(`talk ${pass}/${pass + fail + left} right${left ? `, ${left} left to Gemini or the plus rule` : ''}${none ? `, ${none} plans shown as they are` : ''}${fail ? `, ${fail} failures` : ''}`);
+console.log(`talk ${pass}/${pass + fail + left} right${left ? `, ${left} left to Gemini` : ''}${none ? `, ${none} plans shown as they are` : ''}${fail ? `, ${fail} failures` : ''}`);
 process.exitCode = fail ? 1 : 0;

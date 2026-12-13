@@ -283,8 +283,8 @@
     internet: { g: 'internet', in: '', sg: '' },
     electricity: { g: 'electricity|electric bill|power bill|light bill|electricity bill|utilities|utility bill', in: 'bijli|*bescom|*msedcl|tata power|*adani electricity|*bses|*tneb|*cesc|*torrent power|*uppcl', sg: 'sp services|sp group|*geneco|*senoko|*keppel electric' },
     grocery: {
-      g: 'grocery|groceries|grocer|supermarket|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
-      in: '*blinkit|*zepto|*instamart|swiggy instamart|*bigbasket|big basket|*dmart|d mart|d-mart|*jiomart|reliance fresh|reliance smart|more supermarket|*spencers|nature\'s basket|natures basket|kirana|sabzi|sabji|doodh|anda|atta|dal|ration|bb daily|*country delight|*milkbasket|flipkart minutes|*star bazaar|*ratnadeep',
+      g: 'grocery|groceries|grocer|supermarket|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|curd|apples|bananas|oranges|grapes|tomatoes|onions|potatoes|carrots|cucumbers|lemons|lentils|pulses|oats|yogurt|yoghurt|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
+      in: '*blinkit|*zepto|*instamart|swiggy instamart|*bigbasket|big basket|*dmart|d mart|d-mart|*jiomart|reliance fresh|reliance smart|more supermarket|*spencers|nature\'s basket|natures basket|kirana|sabzi|sabji|doodh|anda|atta|dal|ration|kela|kele|chawal|cheeni|namak|makhan|pyaz|pyaaz|tamatar|ghee|bb daily|*country delight|*milkbasket|flipkart minutes|*star bazaar|*ratnadeep',
       sg: '*fairprice|ntuc fairprice|ntuc|cold storage|*giant|*sheng siong|*redmart|don don donki|*donki|*mustafa|prime supermarket|wet market|*finest|*little farms'
     },
     food: {
@@ -863,7 +863,7 @@
         while (isW(seq[j], /^(a|an|the)$/)) j++;
         if (o.op === '+') {
           if (isW(seq[j], M_FEE)) { while (isW(seq[j], M_FEE)) j++; if (isW(seq[j], 'of')) j++; }
-          else { const k0 = j; while (isW(seq[j], /./) && !M_STOP.test(seq[j].v) && !M_DISC.test(seq[j].v) && !M_SUF[seq[j].v] && j - k0 < 3) j++; if (j > k0) kept.push([seq[k0].s, seq[j - 1].e]); }
+          else { const k0 = j; while (isW(seq[j], /./) && !M_STOP.test(seq[j].v) && !M_DISC.test(seq[j].v) && !M_SUF[seq[j].v] && j - k0 < 3) j++; if (j > k0) { if (seq.splitNamed) { j = save; break; } kept.push([seq[k0].s, seq[j - 1].e]); } }
         } else if (isW(seq[j], M_DISC)) { while (isW(seq[j], M_DISC)) j++; if (isW(seq[j], 'of')) j++; }
         const r = term();
         const ra = r && plain(r), la = plain(l);
@@ -912,10 +912,11 @@
     return mark.mkPre ? mark.mk + (/[a-z.]$/i.test(mark.mk) ? ' ' : '') + n : n + ' ' + mark.mk;
   }
   // every sum, product and "each" in a note; returns the groups found and the note with each group written as its total
-  function mathScan(raw) {
+  function mathScan(raw, splitNamed) {
     raw = String(raw || '');
     const seq = mRead(raw); if (!seq) return null;
     seq.noInto = /\b(split|divide|divided|share|shared|cut)\b/i.test(raw); // "split 600 into 3" is not 1800
+    seq.splitNamed = !!splitNamed; // 1.18: when cutting a note into entries, "coffee 200 plus cab 300" is two things said with plus
     const groups = [];
     const dashes = seq.filter(t => isS(t, ['-', '–', '—']) && t.sp && seq[seq.indexOf(t) - 1] && seq[seq.indexOf(t) - 1].sp).length;
     const take = (j0, j1) => { for (let k = j0; k <= j1; k++) seq[k].used = 1; };
@@ -1084,7 +1085,7 @@
   const M_SEP = /^(and|aur|also|then|phir|fir|afterwards|later|so|along)$/;
   const M_SHARE = /^(at|in|from|via|during|using|through|yesterday|today|tonight|kal|aaj|last|this)$/;
   function splitParts(raw, scan) {
-    const S = scan || mathScan(raw); if (!S) return null;
+    const S = scan || mathScan(raw, true); if (!S) return null;
     const { seq, groups } = S;
     const units = groups.map(g => ({ j0: g.j0, j1: g.j1, s: g.s, e: g.e, v: g.v, cur: g.cur, mark: null, g }));
     seq.forEach((t, j) => { if (t.k === 'A' && !t.used && !t.nm) units.push({ j0: j, j1: j, s: t.s, e: t.e, v: t.v, cur: t.cur, mark: t.mk ? t : null }); });
@@ -1092,7 +1093,7 @@
     if (units.length < 2) return null;
     if (isW(seq[units[0].j0 - 1], /^(between|from)$/)) return null; // "between 300 and 400" is a range
     const cuts = []; let words = 0;
-    const isSep = t => isW(t, M_SEP) || isS(t, [',', '&', ';', '.', '!', '?']);
+    const isSep = t => isW(t, M_SEP) || isW(t, 'plus') || isS(t, [',', '&', ';', '.', '!', '?', '+']);
     for (let u = 0; u < units.length - 1; u++) {
       let k = units[u].j1 + 1; const stop = units[u + 1].j0;
       // right after the amount: cut there ("coffee 300 and cake and cookies 200"); otherwise at the last one ("300 at Marks and Spencer and 200 at Zara")
@@ -1120,7 +1121,7 @@
     }
     else { for (let k = last.u.j1 + 2; k <= last.b; k++) if (isW(seq[k], /^(back|wapas|vapas)$/)) break; else if (isW(seq[k], M_SHARE) || (isW(seq[k], 'on') && isW(seq[k + 1], /^(mon|tues|wednes|thurs|fri|satur|sun)day$/))) { tailFrom = k; break; } }
     const tail = tailFrom >= 0 ? raw.slice(seq[tailFrom].s, last.e).trim() : '';
-    if (!words && !segs.every((sg, i) => own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b))) return null; // "300, 200" alone: not sure
+    if (!words && !segs.every((sg, i) => own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b) || (i === K && K >= 2 && /\b(total|totals|in all|altogether|overall|kul)\b/i.test(raw.slice(sg.s, sg.e))))) return null; // "300, 200" alone: not sure
     const markOf = u => {
       if (u.mark) return u.mark;
       if (!u.g) return null;
@@ -1146,6 +1147,62 @@
     return out;
   }
   // a note can hold several entries: "coffee 300 and cake 200 at Costa" -> two. Anything unclear stays one entry.
+
+  // 1.18: amounts said together that land in the same bucket and sub-bucket are one entry ("Swiggy 450 + Zomato 320",
+  // "milk 60, bread 45, eggs 90"); different things stay apart ("coffee 200 plus cab 300"). Another day, person, currency,
+  // a trip or a split always stays apart. The pieces are kept on the entry (d.pieces) for "Make it N entries".
+  let BRANDS = null;
+  function isBrand(w) {
+    if (!BRANDS) { BRANDS = new Set(); for (const c in LEX) for (const r in LEX[c]) for (const t of String(LEX[c][r] || '').split('|')) if (t[0] === '*' && !t.includes(' ')) BRANDS.add(norm(t.slice(1)).trim()); }
+    return BRANDS.has(norm(String(w || '')).trim());
+  }
+  function groupKey(d) {
+    if (!d || d.off || (d.part && d.part.skip) || d.type !== 'expense' || d.splitN || d.split || d.person || !(d.amount > 0) || !d.bucket || d.bucket === 'misc') return null;
+    return [d.bucket || '', d.sub || '', d.currency || '', d.date || '', d.tripTag ? 1 : 0, d.away ? d.away.id : ''].join('|');
+  }
+  // later items in a joined title read as said: "Milk, bread & eggs", but brands and names keep their capitals ("Swiggy + Zomato")
+  function caseAsSaid(t, src) {
+    t = String(t || '').trim(); if (!t) return t;
+    const w = t.split(' ')[0], m = new RegExp('(^|[^A-Za-z])(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![A-Za-z])', 'i').exec(src);
+    const said = m ? m[2] : '', start = m ? /(^|[.!?]\s*)$/.test(src.slice(0, m.index + m[1].length)) : true;
+    return isBrand(w) || (said && /^[A-Z]/.test(said) && !start) ? t : t[0].toLowerCase() + t.slice(1);
+  }
+  function groupTitle(ds, raw) {
+    const src = String(raw || ''), hs = ds.map(d => String(d.title || '').split(' · '));
+    const ctx = hs.every(h => h.slice(1).join(' · ') === hs[0].slice(1).join(' · ')) ? hs[0].slice(1).join(' · ') : '';
+    const names = [];
+    hs.forEach((h, k) => {
+      let t = String(h[0] || '').trim(); if (!t) return;
+      if (k > 0) t = caseAsSaid(t, src);
+      if (!names.some(x => x.toLowerCase() === t.toLowerCase())) names.push(t);
+    });
+    if (!names.length) return String(ds[0].title || '');
+    const plus = names.length === 2 && /\+|\bplus\b/i.test(src);
+    let t = names.length === 1 ? names[0] : plus ? names.join(' + ') : names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1];
+    if (t.length > 40 && names.length > 2) t = names.slice(0, 2).join(', ') + ' & ' + (names.length - 2) + ' more';
+    if (ctx && (t + ' · ' + ctx).length <= 48) t += ' · ' + ctx;
+    return t.slice(0, 48);
+  }
+  function groupMany(list, raw) {
+    const out = [], at = new Map();
+    (list || []).forEach(d => {
+      const k = groupKey(d);
+      if (k === null || !at.has(k)) { if (k !== null) at.set(k, out.length); out.push(d); return; }
+      const i = at.get(k);
+      if (!out[i].pieces) out[i] = Object.assign({}, out[i], { pieces: [out[i]] });
+      out[i].pieces.push(d);
+    });
+    return out.map(g => {
+      if (!g.pieces) return g;
+      const ps = g.pieces;
+      g.amount = mRound(ps.reduce((a, d) => a + d.amount, 0));
+      g.math = ps.map(d => d.math || mFmt(d.amount)).join(' + ');
+      g.title = groupTitle(ps, raw); g.titleEdited = false; g.titleFor = g.type; // the editor keeps this title unless the kind changes
+      if (!g.note) g.note = ps.map((d, k) => { const h = String(d.title || '').split(' · ')[0] || 'Item'; return (k ? caseAsSaid(h, String(raw || '')) : h) + ' ' + mFmt(d.amount); }).join(', ').slice(0, 300);
+      g.part = Object.assign({}, g.part || {}, { text: ps.map(d => d.part ? d.part.text : '').filter(Boolean).join(', ') });
+      return g;
+    });
+  }
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     if (one.splitN || one.split) return [one];
@@ -1375,6 +1432,7 @@
     if (g.fee && !(d.type === 'expense' || d.type === 'refund')) return parseText1(raw, ctx); // "salary 50000 and 5000 tax": tax is taken out of pay, a tip isn't lent
     d.math = g.math;
     d.raw = String(raw || '').trim();
+    d.title = describe(d.raw, d).title; // "dinner 3000 plus 300 tip" reads "Dinner + tip"
     return d;
   }
   function parseText1(raw, ctx) {
@@ -1608,6 +1666,7 @@
   function describe(raw, d) {
     d = d || {};
     if (d.part && d.part.text && raw === d.raw) raw = d.part.text; // one of several entries from one note: its own words
+    const raw0 = String(raw || '');
     if (d.amount != null) { let sc = null; try { sc = mathScan(String(raw || '')); } catch (_) { sc = null; } if (sc && sc.groups.some(g => Math.abs(g.v - d.amount) < 0.005)) raw = sc.text; } // "300 + 200 coffee": the sum isn't a word
     const ws = words(raw);
     const low = ws.map(w => w.toLowerCase());
@@ -1670,7 +1729,7 @@
       }
       title = cap(head.join(' '));
       // "dinner 3000 plus 300 tip" reads "Dinner + tip"
-      if (title && d.math) { const fm = String(raw).toLowerCase().match(/\b(tip|tips|service charge|delivery fee|delivery charges?|convenience fee|platform fee|packing charges?|gst|vat|tax)\b/); if (fm && !hl.some(w => fm[1].startsWith(w))) title += ' + ' + (fm[1] === 'tips' ? 'tip' : /^(gst|vat)$/.test(fm[1]) ? fm[1].toUpperCase() : fm[1].replace(/ (fee|charges?)$/, '')); }
+      if (title && d.math) { const fm = raw0.toLowerCase().match(/\b(tip|tips|service charge|delivery fee|delivery charges?|convenience fee|platform fee|packing charges?|gst|vat|tax)\b/); if (fm && !hl.some(w => fm[1].startsWith(w))) title += ' + ' + (/^tips?$/.test(fm[1]) ? 'tip' : /^(gst|vat)$/.test(fm[1]) ? fm[1].toUpperCase() : /^delivery/.test(fm[1]) ? 'delivery' : /^(convenience|platform) fee$/.test(fm[1]) ? 'fee' : /^packing/.test(fm[1]) ? 'packing' : fm[1]); }
       if (title && ctx) title += ' · ' + ctx;
       else if (title && ctx2 && (title + ' · ' + ctx2).length <= 40) title += ' · ' + ctx2;
       if (!title) title = d.sub || (bucketById(d.bucket) || {}).label || '';
@@ -1808,7 +1867,34 @@
       schema: { type: 'OBJECT', properties: { words: { type: 'ARRAY', items: { type: 'STRING' } }, subs: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, words: { type: 'ARRAY', items: { type: 'STRING' } } } } } }, required: ['words'] }
     };
   }
-  const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, system: aiSystem, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
+  // 1.18: a note with several entries is read as a list. Joining things of the same bucket happens on the phone, as for the rules.
+  const LIST_SCHEMA = { type: 'OBJECT', properties: { entries: { type: 'ARRAY', items: AI_SCHEMA } }, required: ['entries'] };
+  function listSystem(c) {
+    return aiSystem(c).replace('into a structured entry for', 'into structured entries for') + '\n' + [
+      'The note may describe several separate payments. Return entries: one object per separate thing the money went to, in the order the user said them, each with the fields above.',
+      'One entry, not several: a sum or product for one thing ("300 + 200 at Costa", "2 coffees at 150 each", "500 with 50 off"); a tip, tax, delivery or service fee (it joins the thing before it); a correction ("300, no sorry 350" is one entry of 350).',
+      'Not an entry at all: a total or an amount said again ("so 419 in all"), money left over or a balance, a budget or limit, a plan for later, cash taken out of an ATM, an asking price that was not paid.',
+      'Different things said together are separate entries ("coffee 200 plus cab 300", "lunch 450 and dinner 800"), even when they belong in the same bucket.',
+      'Every amount must come from the user\'s words (or be their sum or product). Never invent an entry or an amount.'
+    ].join('\n');
+  }
+  // the phone checks Gemini: every amount must be a number the user said, or a sum or product of a few of them
+  function amountsOk(raw, amounts, ctx) {
+    let S = null; try { S = mathScan(normSay(String(raw || ''), ctx)); } catch (_) { S = null; }
+    if (!S) return false;
+    const nums = [];
+    S.seq.forEach(t => { if (t.k === 'A' && !t.pct && t.v > 0) nums.push(t.v); });
+    S.groups.forEach(g => nums.push(g.v));
+    const n = nums.slice(0, 12);
+    const ok = v => {
+      if (!(typeof v === 'number' && v > 0)) return false;
+      for (let m = 1; m < (1 << n.length); m++) { let x = 0; for (let i = 0; i < n.length; i++) if (m & (1 << i)) x += n[i]; if (Math.abs(x - v) < 0.011) return true; }
+      for (let i = 0; i < n.length; i++) for (let j = 0; j < n.length; j++) if (i !== j && Math.abs(n[i] * n[j] - v) < 0.011) return true;
+      return false;
+    };
+    return (amounts || []).length > 0 && amounts.every(ok);
+  }
+  const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, LIST_SCHEMA, system: aiSystem, listSystem, amountsOk, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
 
-  g.XT = { normSay, splitParts, namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseMany, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { normSay, splitParts, groupMany, namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseMany, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);

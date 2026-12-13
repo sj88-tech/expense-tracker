@@ -57,6 +57,22 @@ function many(t, amounts, x, ctx) {
   if (why.length) bad(t, why.join(', '), show(ds));
 }
 
+// what the list shows after joining the same bucket and sub-bucket (1.18 decisions 2 and 3): [text, amounts, extra checks]
+function grouped(t, amounts, x, ctx) {
+  n++; x = x || {}; ctx = ctx || (x.sg ? SG : IN);
+  if (x.sg) XT.setRegions(['sg']); else XT.setRegions(['in']);
+  const ds = XT.groupMany(XT.parseMany(t, ctx), t).filter(d => !(d.part && d.part.skip));
+  const why = [];
+  if (ds.length !== amounts.length) why.push('want ' + amounts.length + ' entries');
+  else ds.forEach((d, i) => {
+    if (!near(d.amount, amounts[i])) why.push(`#${i + 1} amount ${amounts[i]}`);
+    if (x.titles && d.title !== x.titles[i]) why.push(`#${i + 1} title ${x.titles[i]}`);
+    if (x.maths && (d.math || null) !== x.maths[i]) why.push(`#${i + 1} math ${x.maths[i]}`);
+    if (x.pieces && (d.pieces ? d.pieces.length : 1) !== x.pieces[i]) why.push(`#${i + 1} pieces ${x.pieces[i]}`);
+    if (d.pieces && d.pieces.reduce((a, p) => a + p.amount, 0) !== d.amount) why.push(`#${i + 1} pieces don't add up`);
+  });
+  if (why.length) bad(t, why.join(', '), show(ds));
+}
 /* ---- the three sentences from the report ---- */
 one('Spent INR 300 + INR 200 at Costa Coffee', 500, '300 + 200', { title: 'Costa Coffee', cur: 'INR' });
 one('Spent INR (300 + 200) at Costa Coffee', 500, '300 + 200', { title: 'Costa Coffee', cur: 'INR' });
@@ -74,8 +90,8 @@ one('₹300 + ₹200 coffee', 500, '300 + 200', { title: 'Coffee' });
 one('300 + 200 coffee', 500, '300 + 200', { title: 'Coffee' });
 one('coffee 300+200', 500, '300 + 200', { title: 'Coffee' });
 one('coffee 300 plus 200', 500, '300 + 200', { title: 'Coffee' });
-one('coffee 300 plus cake 200 at costa', 500, '300 + 200', { title: 'Coffee & cake' });
-one('coffee 300 + cake 200 + tea 100', 600, '300 + 200 + 100', { title: 'Coffee & cake' });
+grouped('coffee 300 plus cake 200 at costa', [500], { titles: ['Coffee + cake'], maths: ['300 + 200'] }); // two food things said with plus: one entry (1.18 decision)
+grouped('coffee 300 + cake 200 + tea 100', [600], { titles: ['Coffee, cake & tea'], maths: ['300 + 200 + 100'] });
 one('300 rupees + 200 rupees for lunch', 500, '300 + 200', { title: 'Lunch', cur: 'INR' });
 one('Rs. 300 + Rs. 200 lunch', 500, '300 + 200', { title: 'Lunch' });
 one('rs 300 + rs 200 lunch', 500, '300 + 200');
@@ -150,16 +166,16 @@ one('2 kopi at 1.8 each', 3.6, '2 × 1.8', { sg: true, cur: 'SGD' });
 one('kopi 1.8 x 2', 3.6, '1.8 × 2', { sg: true });
 
 /* ---- tips, taxes, fees ---- */
-one('dinner 3000 with 300 tip', 3300, '3000 + 300', { title: 'Dinner' });
-one('dinner 3000 plus 300 tip', 3300, '3000 + 300', { title: 'Dinner' });
-one('dinner 3000 + tip 300', 3300, '3000 + 300', { title: 'Dinner' });
-one('dinner 3000 tip 300', 3300, '3000 + 300', { title: 'Dinner' });
-one('dinner 3000 + 10% tip', 3300, '3000 + 10%', { title: 'Dinner' });
+one('dinner 3000 with 300 tip', 3300, '3000 + 300', { title: 'Dinner + tip' });
+one('dinner 3000 plus 300 tip', 3300, '3000 + 300', { title: 'Dinner + tip' });
+one('dinner 3000 + tip 300', 3300, '3000 + 300', { title: 'Dinner + tip' });
+one('dinner 3000 tip 300', 3300, '3000 + 300', { title: 'Dinner + tip' });
+one('dinner 3000 + 10% tip', 3300, '3000 + 10%', { title: 'Dinner + tip' });
 one('500 plus 18% gst for the course', 590, '500 + 18%');
 one('course 500 + gst 18%', 590, '500 + 18%');
 one('laptop 50000 with 18% gst', 59000, '50000 + 18%');
-one('swiggy 400 + 40 delivery fee', 440, '400 + 40', { title: 'Swiggy' });
-one('swiggy 400 with 40 delivery charges', 440, '400 + 40', { title: 'Swiggy' });
+one('swiggy 400 + 40 delivery fee', 440, '400 + 40', { title: 'Swiggy + delivery' });
+one('swiggy 400 with 40 delivery charges', 440, '400 + 40', { title: 'Swiggy + delivery' });
 one('dinner 3000 including 300 tip', 3000, null);
 one('dinner 3000 incl 18% gst', 3000, null);
 one('dinner 3000 with 300 tip included', 3000, null);
@@ -230,7 +246,8 @@ many('coffee 300 and also cake 200', [300, 200], { titles: ['Coffee', 'Cake'] })
 many('coffee 300 & cake 200', [300, 200], { titles: ['Coffee', 'Cake'] });
 many('coffee 2 x 150 and cake 200', [300, 200], { maths: ['2 × 150', null], titles: ['Coffee', 'Cake'] });
 many('2 coffees at 150 each and a cake for 200', [300, 200], { maths: ['2 × 150', null] });
-many('coffee 300 plus cake 200 and tea 100', [500, 100], { maths: ['300 + 200', null], titles: ['Coffee & cake', 'Tea'] });
+many('coffee 300 plus cake 200 and tea 100', [300, 200, 100], { titles: ['Coffee', 'Cake', 'Tea'] });
+grouped('coffee 300 plus cake 200 and tea 100', [600], { titles: ['Coffee, cake & tea'] });
 many('INR 300 and 200 at costa', [300, 200], { sg: true, curs: ['INR', 'INR'] });
 many('300 and 200 rupees at costa', [300, 200], { sg: true, curs: ['INR', 'INR'] });
 many('SGD 5 and INR 300 for snacks', [5, 300], { sg: true, curs: ['SGD', 'INR'] });
@@ -240,7 +257,7 @@ many('300 on monday and 200 on tuesday for lunch', [300, 200], { dates: ['2026-1
 many('yesterday coffee 300 and cake 200', [300, 200], { dates: ['2026-12-11', '2026-12-11'] });
 many('coffee 300 and cake 200 yesterday', [300, 200], { dates: ['2026-12-11', '2026-12-11'] });
 many('paid 500 and got 50 cashback', [500, 50], { types: ['expense', 'refund'] });
-one('dinner 3000 and 300 tip', 3300, '3000 + 300', { title: 'Dinner' }); // add-ons join the item before them, even after "and" (design doc)
+one('dinner 3000 and 300 tip', 3300, '3000 + 300', { title: 'Dinner + tip' }); // add-ons join the item before them, even after "and" (design doc)
 many('sent mom 5000 and dad 3000', [5000, 3000], { buckets: ['family', 'family'], subs: ['Mom Allowance', 'Dad Allowance'] });
 many('300 for petrol and 2000 for the electricity bill', [300, 2000], { subs: ['Travel', 'Electricity'] });
 many('refund 300 and 200 from amazon', [300, 200], { types: ['refund', 'refund'] });
@@ -259,8 +276,8 @@ one('3 samosas @ 20', 60, '3 × 20', { title: 'Samosas' });
 one('500 + 50 convenience fee movie tickets', 550, '500 + 50');
 one('movie 2 tickets x 350', 700, '2 × 350');
 one('₹350 x 2 movie tickets', 700, '350 × 2', { cur: 'INR' });
-one('20% tip on 3000 dinner', 3600, '3000 + 20%', { title: 'Dinner' });
-one('300 tip on 3000 dinner', 3300, '3000 + 300', { title: 'Dinner' });
+one('20% tip on 3000 dinner', 3600, '3000 + 20%', { title: 'Dinner + tip' });
+one('300 tip on 3000 dinner', 3300, '3000 + 300', { title: 'Dinner + tip' });
 one('grab 12.50 + 2 tip', 14.5, '12.5 + 2', { sg: true, cur: 'SGD' });
 one('taxi 25 x 2', 50, '25 × 2', { sg: true });
 /* ---- more that must stay as they were ---- */
@@ -283,7 +300,7 @@ one('half of 600 dinner', 600, null);
 many('spent 300 at marks and spencer and 200 at zara', [300, 200], { titles: ['Marks and spencer', 'Zara'] });
 many('coffee 300 and cake and cookies 200', [300, 200], { titles: ['Coffee', 'Cake and cookies'] });
 many('lunch 300 and 200 more', [300, 200], { titles: ['Lunch', 'Lunch'] });
-many('uber 250 + 30 tip and lunch 400', [280, 400], { maths: ['250 + 30', null], titles: ['Uber', 'Lunch'] });
+many('uber 250 + 30 tip and lunch 400', [280, 400], { maths: ['250 + 30', null], titles: ['Uber + tip', 'Lunch'] });
 many('bought milk 60, bread 40 and eggs 90', [60, 40, 90], { titles: ['Milk', 'Bread', 'Eggs'] });
 many('rent 25000, electricity 2000', [25000, 2000], { titles: ['Rent', 'Electricity'] });
 many('petrol 2000 and 500 parking', [2000, 500], { titles: ['Petrol', 'Parking'] });
@@ -312,18 +329,18 @@ many('rent 25 thousand and electricity 2000', [25000, 2000], { titles: ['Rent', 
 many('uber 1k and 500 lunch', [1000, 500], { titles: ['Uber', 'Lunch'] });
 
 /* ---- 1.18: tips, GST, tax and fees after "and" / "aur" join the item before them; titles stop before a reason ---- */
-one('zomato 400 and 50 tip', 450, '400 + 50', { title: 'Zomato' });
-one('zomato 400 aur 50 tip', 450, '400 + 50', { title: 'Zomato' });
-one('coffee 200 and service charge 20', 220, '200 + 20', { title: 'Coffee' });
-one('electricity 2000 and 18% gst', 2360, '2000 + 18%', { title: 'Electricity' });
-one('uber 230 and tip 20', 250, '230 + 20', { title: 'Uber' });
-many('swiggy 450 and 40 delivery fee and uber 180', [490, 180], { titles: ['Swiggy', 'Uber'] });
+one('zomato 400 and 50 tip', 450, '400 + 50', { title: 'Zomato + tip' });
+one('zomato 400 aur 50 tip', 450, '400 + 50', { title: 'Zomato + tip' });
+one('coffee 200 and service charge 20', 220, '200 + 20', { title: 'Coffee + service charge' });
+one('electricity 2000 and 18% gst', 2360, '2000 + 18%', { title: 'Electricity + GST' });
+one('uber 230 and tip 20', 250, '230 + 20', { title: 'Uber + tip' });
+many('swiggy 450 and 40 delivery fee and uber 180', [490, 180], { titles: ['Swiggy + delivery', 'Uber'] });
 many('rent 20000 and maintenance 3000', [20000, 3000], { titles: ['Rent', 'Maintenance'] });
 one('Spent INR 300 plus INR 300 at Costa Coffee because I was charged twice', 600, '300 + 300', { title: 'Costa Coffee' });
 one('costa coffee 350 coz they charged me twice', 700, '350 × 2', { title: 'Costa coffee' });
 
 /* ---- 1.18: money coming back is never an add-on ("500 tax refund", "200 gst back") ---- */
-one('hotel 8000 and 1440 tax', 9440, '8000 + 1440', { title: 'Hotel' });
+one('hotel 8000 and 1440 tax', 9440, '8000 + 1440', { title: 'Hotel + tax' });
 many('shopping 2000 and 500 tax refund', [2000, 500], { titles: ['Shopping', 'Tax refund'], types: ['expense', 'refund'] });
 one('bill 1000 and 200 gst back', 1000, null); // as in 1.17: the first amount, never 1,200
 one('amazon 1500 and 40 delivery charges returned', 1500, null);
@@ -390,7 +407,26 @@ one('php course 5000', 5000, null, { cur: 'INR' }); // a word, not pesos
 one('lunch 500 php', 500, null, { cur: 'PHP', title: 'Lunch' });
 one('dinner 30 sgd', 30, null, { cur: 'SGD', title: 'Dinner', sg: true });
 
+/* ---- 1.18 decisions 2 and 3: the same bucket and sub-bucket said together is one entry; different things stay apart ---- */
+grouped('coffee 200 plus cab 300', [200, 300], { titles: ['Coffee', 'Cab'] }); // two different things said with plus
+grouped('Swiggy 450 + Zomato 320', [770], { titles: ['Swiggy + Zomato'], maths: ['450 + 320'], pieces: [2] });
+grouped('swiggy 450 and zomato 320', [770], { titles: ['Swiggy & Zomato'] }); // brand names keep their capitals
+grouped('milk 60, bread 45, eggs 90', [195], { titles: ['Milk, bread & eggs'], maths: ['60 + 45 + 90'], pieces: [3] });
+grouped('milk 60, bread 45, eggs 90, total 195', [195], { titles: ['Milk, bread & eggs'] }); // the total isn't more spending
+grouped('300 plus 200 INR at Costa Coffee', [500]); // a plain sum stays one entry
+grouped('Spent INR 300 + INR 200 at Costa Coffee', [500], { maths: ['300 + 200'] });
+grouped('dinner 3000 plus 300 tip plus cab 250', [3300, 250], { titles: ['Dinner + tip', 'Cab'] }); // the tip joins dinner; the cab is its own
+grouped('lunch 450 yesterday and dinner 800 today', [450, 800]); // another day stays apart
+grouped('lunch 450 and dinner 800 yesterday', [1250], { titles: ['Lunch & dinner'] }); // a day said once is for both
+grouped('coffee 300 and cake 200 at Costa', [500], { titles: ['Coffee & cake · at Costa'] });
+grouped('milk 60 and cab 200 and bread 45', [105, 200], { titles: ['Milk & bread', 'Cab'] }); // joined where the first one was
+grouped('Rahul paid 600 for lunch and coffee 200', [600]); // someone else paying: never joined or cut
+grouped('lunch 300 with Priya split equally and coffee 50', [300]); // a split stays one entry
+grouped('milk 60, bread 45, curd 40, apples 180, bananas 50', [375], { titles: ['Milk, bread, curd, apples & bananas'], pieces: [5] }); // fruit and curd are groceries too
+grouped('kela 40, chawal 120 and namak 20', [180], { pieces: [3] }); // Hindi staples
+grouped('zorblax 100 and quintar 200', [100, 200]); // two things Sterling doesn't know are never joined
 /* ---- what the Gemini instructions say about sums ---- */
 n++; if (!/300 \+ 200/.test(XT.AI.system({ buckets: [], today: '2026-12-12' }))) bad('Gemini instructions', 'should mention totals', '');
 
 console.log(fail ? `${n - fail}/${n} passed, ${fail} failures` : `${n}/${n} passed`);
+if (fail) process.exitCode = 1;

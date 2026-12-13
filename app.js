@@ -108,6 +108,7 @@
   const LOAN_TYPES = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
 
   const ICON = {
+    pen: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
     cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
     gear: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
     mic: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
@@ -1343,6 +1344,7 @@
     const mode = opts.mode || 'speak';
     if (mode === 'type') { openManual(true); return; }
     layer = { kind: 'capture', mode, saved: opts.saved || '' }; quickDraft = null; quickMany = null;
+    if (!(mode === 'scan' && opts.keep && scanJobs.length)) dropScans();
     if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); }
     const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
     const body = mode === 'scan' ? scanBody(opts.problem) : `
@@ -1357,6 +1359,7 @@
       ${savedCard}
       ${body}
     </div>`;
+    if (mode === 'scan' && opts.keep && scanJobs.length) { scanList(); return; }
     if (mode !== 'speak') return;
     setCapUI();
     if (opts.keep && opts.keep.length > 1) { quickMany = opts.keep; renderQuick(quickDraft = opts.keep[0]); }
@@ -1391,9 +1394,9 @@
       <button class="btn ghost" data-act="setsec" data-s="gemini">Open Gemini settings</button>`;
     return `<div id="scanArea" class="col" style="gap:12px">
       ${problem ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(problem)}</div>` : ''}
-      <div class="card"><div style="font-weight:600;color:var(--bright)">Snap a bill, receipt or screenshot</div><div class="small muted" style="margin-top:4px;line-height:1.5">Gemini reads the amount, shop and date, and picks the bucket. You check it, then save.</div></div>
+      <div class="card"><div style="font-weight:600;color:var(--bright)">Snap a bill, receipt or screenshot</div><div class="small muted" style="margin-top:4px;line-height:1.5">Gemini reads the amount, shop and date, and picks the bucket. You check it, then save. You can choose up to 10 photos at once.</div></div>
       <label class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px">${ICON.cam}Take photo<input type="file" id="scanCam" accept="image/*" capture="environment" style="display:none"></label>
-      <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Choose from Photos<input type="file" id="scanPick" accept="image/*" style="display:none"></label>
+      <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Choose from Photos<input type="file" id="scanPick" accept="image/*" multiple style="display:none"></label>
       <div class="small muted" style="text-align:center;line-height:1.5">The photo goes to Gemini through your own sheet script and isn’t saved anywhere.</div>
     </div>
     <div id="quickPreview"></div>`;
@@ -1416,26 +1419,110 @@
       im.src = url;
     });
   }
-  async function readReceipt(file) {
-    if (!file || scanBusy) return;
+  // 1.18: several bill photos. Each is read on its own (2 at a time through the sheet script, 3 with the phone key) and
+  // the rows fill in as they finish. Repeats and non-bills are flagged, never dropped silently, with strict rules:
+  // the same photo (the identical picture) is a repeat; the same shop, amount and day "looks like a repeat"; anything else isn't.
+  // Photos are never kept: only a short fingerprint of each saved photo stays on this phone, to spot the same photo again.
+  const SCAN_MAX = 10, SCANNED = 'xt_scanned';
+  let scanJobs = [], scanSeq = 0, scanRunning = 0, scanStop = null;
+  async function photoHash(file) {
+    try { const h = await crypto.subtle.digest('SHA-256', await file.arrayBuffer()); return Array.from(new Uint8Array(h).slice(0, 12), x => x.toString(16).padStart(2, '0')).join(''); }
+    catch (_) { return 'f' + file.size + '-' + (file.lastModified || 0) + '-' + String(file.name || '').slice(-40); }
+  }
+  function scannedList() { try { const v = JSON.parse(localStorage.getItem(SCANNED) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } }
+  function rememberScan(hash, id) { if (!hash || !id) return; try { localStorage.setItem(SCANNED, JSON.stringify(scannedList().filter(x => x[0] !== hash).concat([[hash, id]]).slice(-300))); } catch (_) {} }
+  function savedFromPhoto(hash) { const x = hash && scannedList().find(y => y[0] === hash); return (x && entries.find(e => e.id === x[1])) || null; }
+  // the same shop: a shared word that names the place ("DMart", "Toit"), not one that describes it ("dinner", "groceries", "store")
+  const SHOP_GENERIC = new Set('the and with from for pvt ltd private limited india store stores shop shopping restaurant cafe bill invoice receipt tax retail company inc llp food foods services service enterprises traders mart super market supermarket dinner lunch breakfast brunch snacks snack groceries grocery coffee tea order orders tip tips cab taxi ride fuel petrol diesel medicine medicines pharmacy delivery payment paid upi purchase items item total new centre center hotel kitchen bar house express online plus refund fee fees charges charge recharge subscription monthly'.split(' '));
+  const shopWords = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !SHOP_GENERIC.has(w));
+  const sameShop = (a, b) => { const A = shopWords(a); if (!A.length) return false; const B = shopWords(b); return A.some(w => B.includes(w)); };
+  // the same money, in the bill's own currency (a split counts by the whole bill)
+  const sameMoney = (e, d) => {
+    if (d.amount == null || (e.currency || HOME()) !== d.currency) return false;
+    const v = e.currency && e.currency !== HOME() ? [e.origAmount, e.splitOrig] : [e.amount, e.splitTotal, e.splitOrig];
+    return v.some(x => typeof x === 'number' && Math.abs(x - d.amount) < 0.005);
+  };
+  // "looks like a repeat": an entry you already have with the same shop, the same amount and the same day
+  function repeatOf(d, shop) {
+    if (!d || d.amount == null || !d.date) return null;
+    const names = [shop, d.title].filter(Boolean);
+    return entries.find(e => e.date === d.date && e.type === d.type && (e.type === 'expense' || e.type === 'refund') && sameMoney(e, d) && names.some(n => sameShop(n, e.title))) || null;
+  }
+  const sameBill = (x, y) => !!(x.d && y.d && x.d.date === y.d.date && x.d.currency === y.d.currency && x.d.amount != null && y.d.amount != null && Math.abs(x.d.amount - y.d.amount) < 0.005 && sameShop(x.shop || x.d.title, y.shop || y.d.title));
+  const entryMoney = e => e.currency && e.currency !== HOME() && e.origAmount != null ? fmtCur(e.currency, e.origAmount) : money2(typeof e.splitTotal === 'number' ? e.splitTotal : e.amount);
+  function dropScans() { scanJobs.forEach(j => { if (j.url) try { URL.revokeObjectURL(j.url); } catch (_) {} }); scanJobs = []; scanStop = null; scanSeq = 0; }
+  function scanThumb(f) { try { return URL.createObjectURL(f); } catch (_) { return ''; } }
+  function scanProblem(e) {
+    return e === 'image' ? 'Couldn’t open that photo. Try another one.'
+      : e === 'blocked' ? 'Your Gemini key is locked to a different website. In Google Cloud, add sj88-tech.github.io/* to its website list.'
+      : e === 'key' ? 'Google didn’t accept your Gemini key. Check it in Settings → Gemini.'
+      : e === 'limit' ? 'Google says your Gemini key is out of quota. Check billing in AI Studio.'
+      : e === 'notbill' ? 'That doesn’t look like a bill or receipt. Try again with the total in the photo.'
+      : e === 'old' ? 'Your sheet script needs the latest version before it can read bills.'
+      : e === 'offline' ? 'You’re offline. Scanning needs the internet.'
+      : 'Couldn’t read that one. Try again with the whole bill in the photo, or use Type.';
+  }
+  async function addScans(files) {
+    files = Array.from(files || []); if (!files.length || scanBusy) return;
+    const room = SCAN_MAX - scanJobs.length;
+    if (room <= 0) { snack('Up to 10 photos at a time. Save these first.', 'warn'); return; }
+    if (files.length > room) { snack(`Took the first ${room}: up to 10 photos at a time`, 'warn'); files = files.slice(0, room); }
+    const fresh = []; let twice = 0;
+    for (const f of files) {
+      const hash = await photoHash(f);
+      if (scanJobs.concat(fresh).some(j => j.hash === hash)) { twice++; continue; } // the same file picked twice: skipped straight away
+      fresh.push({ n: 0, file: f, hash, state: 'wait', url: '' });
+    }
+    if (twice) snack(twice === 1 ? 'That photo is already here' : `${twice} of those photos are already here`);
+    if (!fresh.length || !layer || layer.kind !== 'capture' || layer.mode !== 'scan') return;
+    const single = !scanJobs.length && fresh.length === 1;
+    for (const j of fresh) {
+      j.n = ++scanSeq; if (!single) j.url = scanThumb(j.file);
+      const old = savedFromPhoto(j.hash); if (old) { j.state = 'same'; j.d = draftFromEntry(old, j); } // the same photo you saved before: no need to read it again
+    }
+    if (single) { const j = fresh[0]; scanJobs = [j]; return j.state === 'same' ? showScanJob(j) : readOne(j); }
+    scanJobs.forEach(j => { // a single card already on screen becomes photo 1; an unanswered repeat question becomes a left-out row
+      if (!j.url) j.url = scanThumb(j.file);
+      if (j.d && j.d.repeat) { j.d.repeat = null; if (j.state === 'same') { j.d.off = true; j.d.offWhy = 'Already saved from this photo'; } else scanFlag(j); }
+    });
+    scanJobs = scanJobs.concat(fresh);
+    scanList(); pumpScans();
+  }
+  function draftFromEntry(e, j) {
+    const foreign = !!(e.currency && e.currency !== HOME() && e.origAmount != null);
+    return { type: e.type === 'refund' ? 'refund' : 'expense', amount: foreign ? e.origAmount : (typeof e.splitTotal === 'number' ? e.splitTotal : e.amount), currency: foreign ? e.currency : HOME(), rate: foreign ? (e.rate || rateFor(e.currency) || null) : 1,
+      date: e.date, bucket: e.bucket, sub: e.sub || null, person: null, note: e.note || '', raw: '', split: null, warnBucket: false, title: e.title || 'Bill', titleEdited: true,
+      fromQuick: true, fromScan: true, tripTouched: true, tripTag: !!e.trip, tripId: e.trip || null, suggested: { bucket: e.bucket, sub: e.sub || null },
+      scanHash: j.hash, scanN: j.n, off: true, offWhy: 'Already saved from this photo', repeatOf: e.id };
+  }
+  // read one photo; the answer lands on the job (done, notbill or fail)
+  async function readScan(j) {
+    j.state = 'read'; j.err = null;
+    let img = null, r = null;
+    try { img = await shrinkImage(j.file); } catch (_) {}
+    if (!img) { j.state = 'fail'; j.err = 'image'; return; }
+    for (let k = 0; k < 2; k++) {
+      try { r = await aiRequest({ scan: img, ctx: aiContext() }, 45000); } catch (_) { r = null; }
+      if (!(r && r.error === 'limit' && scanJobs.length > 1 && k === 0)) break;
+      await new Promise(res => setTimeout(res, 4000)); // Google asked us to slow down: wait a moment and try once more
+    }
+    if (r && r.ok && r.entry) { j.state = 'done'; j.shop = String(r.entry.shop || '').slice(0, 60); j.d = scanDraft(r.entry); j.d.scanHash = j.hash; j.d.scanN = j.n; return; }
+    j.state = r && r.error === 'notbill' ? 'notbill' : 'fail';
+    j.err = r ? (r.ok && r.entry === undefined ? 'old' : r.error || 'failed') : (navigator.onLine === false ? 'offline' : 'failed');
+  }
+  // one photo: as before, a single card
+  async function readOne(j) {
     scanBusy = true;
     const area = $('#scanArea');
     if (area) area.innerHTML = `<div class="card" style="text-align:center;padding:30px 18px"><div class="spin" aria-hidden="true"></div><div style="font-weight:600;color:var(--bright);margin-top:14px">Reading your receipt…</div><div class="small muted" style="margin-top:4px">Finding the total, the shop and a bucket</div></div>`;
-    let img = null; let j = null;
-    try { img = await shrinkImage(file); } catch (_) {}
-    if (img) { try { j = await aiRequest({ scan: img, ctx: aiContext() }, 45000); } catch (_) { j = null; } }
+    await readScan(j);
     scanBusy = false;
-    if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan') return;
-    if (!img) return openCapture('', { mode: 'scan', problem: 'Couldn’t open that photo. Try another one.' });
-    if (j && j.ok && j.entry) return showScanResult(j.entry);
-    if (j && j.error === 'nokey') { if (!gemKey()) { settings.aiOn = false; persist(); } return openCapture('', { mode: 'scan' }); }
-    if (j && (j.error === 'key' || j.error === 'blocked')) return openCapture('', { mode: 'scan', problem: j.error === 'blocked' ? 'Your Gemini key is locked to a different website. In Google Cloud, add sj88-tech.github.io/* to its website list.' : 'Google didn’t accept your Gemini key. Check it in Settings › Gemini.' });
-    if (j && j.error === 'limit') return openCapture('', { mode: 'scan', problem: 'Google says your Gemini key is out of quota. Check billing in AI Studio.' });
-    if (j && j.error === 'notbill') return openCapture('', { mode: 'scan', problem: 'That doesn’t look like a bill or receipt. Try again with the total in the photo.' });
-    if (j && j.ok && j.entry === undefined) return openCapture('', { mode: 'scan', problem: 'Your sheet script needs the latest version before it can read bills.' });
-    openCapture('', { mode: 'scan', problem: navigator.onLine === false ? 'You’re offline. Scanning needs the internet.' : 'Couldn’t read that one. Try again with the whole bill in the photo, or use Type.' });
+    if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan' || !scanJobs.includes(j)) return;
+    if (j.state === 'done') return showScanJob(j);
+    if (j.err === 'nokey') { if (!gemKey()) { settings.aiOn = false; persist(); } return openCapture('', { mode: 'scan' }); }
+    openCapture('', { mode: 'scan', problem: scanProblem(j.state === 'notbill' ? 'notbill' : j.err) });
   }
-  function showScanResult(a) {
+  function scanDraft(a) {
     const cur = a.currency && /^[A-Z]{3}$/.test(a.currency) ? a.currency : parseCtx().currency;
     const d = { type: 'expense', amount: null, currency: cur, rate: cur === HOME() ? 1 : (rateFor(cur) || null), date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false,
       fromQuick: true, fromScan: true, tripTouched: true, tripTag: !!activeTrip() && cur !== HOME() };
@@ -1444,12 +1531,60 @@
     const items = Array.isArray(a.items) ? a.items.map(x => String(x).trim()).filter(Boolean).slice(0, 30) : [];
     if (!d.note && items.length) d.note = items.join(', ').slice(0, 300);
     if (!d.title) d.title = String(a.shop || 'Bill').slice(0, 48);
-    d.titleEdited = true; d.warnAmount = d.amount == null;
+    d.titleEdited = true; d.warnAmount = d.amount == null; d.scanItems = items.length;
     d.suggested = { bucket: d.bucket, sub: d.sub || null };
     wantRate(d);
-    quickDraft = d; parsedCat = null;
-    const area = $('#scanArea'); if (area) area.innerHTML = `<div class="small muted" style="text-align:center">Read from your photo${items.length ? ` · ${items.length} item${items.length === 1 ? '' : 's'}` : ''}</div>`;
+    return d;
+  }
+  const scanMore = () => scanJobs.length < SCAN_MAX ? `<label class="mone" style="justify-content:center;width:100%">${ICON.cam}<span style="margin-left:6px">Add another photo</span><input type="file" id="scanMore" accept="image/*" multiple style="display:none"></label>` : '';
+  function showScanJob(j) {
+    const d = j.d; quickDraft = d; quickMany = null; parsedCat = null;
+    if (j.state === 'same') { d.off = false; d.offWhy = null; const e = entries.find(x => x.id === d.repeatOf); d.repeat = e ? { same: true, e } : null; }
+    else { const e = repeatOf(d, j.shop); d.repeat = e ? { e } : null; }
+    const area = $('#scanArea');
+    if (area) area.innerHTML = `<div class="small muted" style="text-align:center">${j.state === 'same' ? 'You saved this photo before' : `Read from your photo${d.scanItems ? ` · ${d.scanItems} item${d.scanItems === 1 ? '' : 's'}` : ''}`}</div>${scanMore()}`;
     renderQuick(d);
+  }
+  function pumpScans() {
+    const max = gemKey() ? 3 : 2;
+    while (scanRunning < max && !scanStop) {
+      const j = scanJobs.find(x => x.state === 'wait'); if (!j) break;
+      scanRunning++; j.state = 'read';
+      readScan(j).then(() => {
+        scanRunning--;
+        if (!scanJobs.includes(j)) { pumpScans(); return; }
+        if (j.state === 'done') scanFlag(j);
+        // a problem with the key or the script stops the rest, said once at the top
+        if (['nokey', 'key', 'blocked', 'old'].includes(j.err)) {
+          scanStop = j.err; if (j.err === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); }
+          scanJobs.forEach(x => { if (x.state === 'wait') { x.state = 'fail'; x.err = j.err; } });
+        }
+        scanList(); pumpScans();
+      });
+    }
+  }
+  // flags, strict: the same bill twice in this batch (the later photo is left out), or one you already logged
+  function scanFlag(j) {
+    const d = j.d; if (!d) return;
+    for (const x of scanJobs) {
+      if (x === j || x.state !== 'done' || !sameBill(x, j)) continue;
+      const later = x.n > j.n ? x : j, first = later === x ? j : x;
+      if (!later.d.offWhy) { later.d.off = true; later.d.offWhy = `Same bill as photo ${first.n}`; }
+    }
+    if (d.offWhy) return;
+    const e = repeatOf(d, j.shop);
+    if (e) { const w = sinceLabel(e.date); d.off = true; d.offWhy = `Looks like a repeat: you logged it ${/^(today|yesterday)$/.test(w) ? w : 'on ' + w}`; d.repeatOf = e.id; }
+  }
+  function scanList() {
+    if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan') return;
+    const list = scanJobs.map(j => j.d || j.ph || (j.ph = { ph: true, scanN: j.n, off: true, type: 'expense', amount: null, currency: HOME(), title: '', date: todayYmd() }));
+    list.forEach((d, i) => { d.scanN = scanJobs[i].n; if (!d.ph) d.part = { i, n: list.length, text: '' }; });
+    quickMany = list; quickDraft = list.find(d => !d.ph) || list[0];
+    const busy = scanJobs.filter(j => j.state === 'wait' || j.state === 'read').length;
+    const area = $('#scanArea');
+    if (area) area.innerHTML = `<div class="small muted" style="text-align:center">${busy ? `<span class="spin" aria-hidden="true"></span>Reading ${busy} of ${plural(scanJobs.length, 'photo', 'photos')}…` : `Read from ${plural(scanJobs.length, 'photo', 'photos')}`}</div>
+      ${scanStop ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(scanProblem(scanStop))}</div>` : ''}${busy ? '' : scanMore()}`;
+    renderQuick(quickDraft);
   }
   function stopListening() { /* the built-in mic is gone; kept so older calls stay harmless */ }
   const draftCtx = () => Object.assign({ today: new Date(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx());
@@ -1479,7 +1614,14 @@
     if (list.length < 2) return [buildDraft(text)];
     parsedCat = null;
     // a total or a balance said with them starts out left out ("coffee 300 and cake 200, total 500"): Put back if it was spending
-    return list.slice(0, 12).map(d => { d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, text); });
+    const ds = list.slice(0, 12).map(d => { d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, text); });
+    // the same bucket and sub-bucket said together is one entry ("milk 60, bread 45, eggs 90"); "Make it 3 entries" brings the pieces back
+    let g = X.groupMany ? X.groupMany(ds, text) : ds;
+    const on = g.filter(d => !d.off); if (on.length === 1 && on[0].pieces && g.length > 1) g = on; // "..., total 195": the parts already add up to it
+    // a joined entry is a new draft: it looks up its own rate (the lookup started for a piece would never reach it)
+    g.forEach((d, i) => { if (d.pieces) { d.mathOf = d.amount; if (!(d.rate > 0)) { d.rateLook = null; wantRate(d); } } if (d.part) d.part = Object.assign({}, d.part, { i, n: g.length }); });
+    if (g.length === 1) parsedCat = g[0].parsedCat || null;
+    return g;
   }
   // is this draft on the check card right now (alone, or as one row of a list)?
   const onCard = d => !!(layer && layer.kind === 'capture' && (quickDraft === d || (quickMany && quickMany.includes(d))));
@@ -1532,7 +1674,7 @@
     if (!text) { quickDraft = null; quickMany = null; qp.innerHTML = ''; setCapUI(); return; }
     const list = buildDrafts(text); quickMany = list.length > 1 ? list : null;
     renderQuick(quickDraft = list[0]);
-    if (quickMany) clearTimeout(aiTimer);
+    if (quickMany) { clearTimeout(aiTimer); if (aiReady()) { const L = quickMany; aiTimer = setTimeout(() => aiListCheck(L, text), 900); } }
     else if (aiReady()) { quickDraft.aiPending = true; renderQuick(quickDraft); clearTimeout(aiTimer); const d = quickDraft; aiTimer = setTimeout(() => aiCheck(d), 900); }
   }
   /* ---------- Gemini: checks each entry through your own Google Sheet script ---------- */
@@ -1588,8 +1730,11 @@
       const sp = A.suggestPrompt(body.suggestWords); r = await geminiFetch(key, sp.system, sp.user, sp.schema, ms);
       if (r.ok && r.data) { const subWords = {}; (r.data.subs || []).forEach(x => { if (x && x.name) subWords[x.name] = (x.words || []).slice(0, 15); }); return { ok: true, words: (r.data.words || []).slice(0, 30), subWords }; }
     } else if (body.ai !== undefined) {
-      r = await geminiFetch(key, A.system(body.ctx || {}), String(body.ai).slice(0, 600), A.SCHEMA, ms);
+      r = await geminiFetch(key, A.system(body.ctx || {}), String(body.ai).slice(0, 1500), A.SCHEMA, ms);
       if (r.ok) return { ok: true, entry: r.data, model: r.model };
+    } else if (body.aiList !== undefined && A.listSystem) {
+      r = await geminiFetch(key, A.listSystem(body.ctx || {}), String(body.aiList).slice(0, 1500), A.LIST_SCHEMA, ms);
+      if (r.ok) return { ok: true, entries: (r.data && r.data.entries) || [], model: r.model };
     } else return { ok: false, error: 'failed' };
     if (r.error === 'offline') throw new Error('offline');
     return r.ok ? { ok: true, model: r.model } : { ok: false, error: r.error };
@@ -1615,10 +1760,67 @@
     try { j = await aiRequest({ ai: text, ctx: aiContext() }, 9000); } catch (_) { j = null; }
     if (me !== aiSeq) return;
     d.aiPending = false;
-    if (j && j.ok && j.entry) aiMerge(d, j.entry);
+    if (j && j.ok && j.entry) {
+      const e = j.entry, A = window.XT.AI;
+      if (typeof e.amount === 'number' && e.amount > 0 && d.amount != null && Math.abs(e.amount - d.amount) > 0.005 && (!e.currency || e.currency === d.currency) && A.amountsOk && A.amountsOk(text, [e.amount], draftCtx())) d.ask = { amount: e.amount, title: String(e.title || '').trim().slice(0, 48) };
+      // while the money is still in question, the card keeps the title that matches its amount ("Taxi + tip"); Gemini's comes with its amount
+      const t0 = d.title, a0 = d.aiTitle; aiMerge(d, e); if (d.ask) { d.title = t0; d.aiTitle = a0; }
+    }
     else if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); }
     if (layer && layer.kind === 'capture' && quickDraft === d) renderQuick(d);
     else if (layer && layer.kind === 'review' && draft === d && !editingId) openReview();
+  }
+  // 1.18: a note with several entries. When Gemini counts the same money, its titles and buckets slip in quietly, row by row;
+  // when it counts the money differently, a plain "What did you mean?" asks at the top. Gemini isn't named there.
+  async function aiListCheck(list, text) {
+    const me = ++aiSeq; let j = null;
+    try { j = await aiRequest({ aiList: text, ctx: aiContext() }, 12000); } catch (_) { j = null; }
+    if (me !== aiSeq || quickMany !== list || !(layer && layer.kind === 'capture')) return;
+    if (!j || !j.ok || !Array.isArray(j.entries)) { if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); } return; }
+    const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12);
+    if (!es.length || !X.AI.amountsOk(text, es.map(e => e.amount), draftCtx())) return; // an amount that isn't in your words: ignore Gemini
+    const gd = es.map((e, i) => {
+      const d = buildDraft(text); d.amount = e.amount; d.math = null; d.mathOf = null; d.warnAmount = false; d.pieces = null; d.ask = null;
+      // each entry is sorted by its own words first ("Cab to office"), not by the whole note; Gemini's bucket then applies as usual
+      const own = X.classifyExpense(String(e.title || '').toLowerCase()); if (own && own[0] && (d.type === 'expense' || d.type === 'refund')) { d.bucket = own[0]; d.sub = own[1] || null; }
+      if (e.currency && /^[A-Z]{3}$/.test(e.currency) && e.currency !== d.currency) { d.currency = e.currency; d.rate = d.currency === HOME() ? 1 : rateFor(d.currency) || null; }
+      d.title = ''; d.titleEdited = false; aiMerge(d, e); d.ai = false; d.raw = text; d.part = { i, n: es.length, text: String(e.title || '') };
+      return d;
+    });
+    const theirs = X.groupMany(gd, text); theirs.forEach((d, i) => { if (d.pieces) d.mathOf = d.amount; d.part = Object.assign({}, d.part || {}, { i, n: theirs.length }); });
+    const mine = list.filter(d => !d.off);
+    const key = ds => ds.map(d => d.currency + ':' + Math.round(d.amount * 100)).sort().join(',');
+    if (key(mine) === key(theirs)) {
+      const left = gd.slice();
+      for (const d of mine) {
+        if (d.pieces || d.inMany || d.titleEdited) continue;
+        const k = left.findIndex(x => x.currency === d.currency && Math.abs(x.amount - d.amount) < 0.005); if (k < 0) continue;
+        const e = es[gd.indexOf(left[k])]; left.splice(k, 1);
+        if (e && e.type === d.type) { aiMerge(d, e); d.ai = false; }
+      }
+    } else list.ask = { theirs };
+    renderQuick(quickDraft);
+  }
+  // the "What did you mean?" box: the reading on the card, and the other one
+  function askBox(list) {
+    const a = list && list.ask; if (!a) return '';
+    const on = ds => ds.filter(d => !d.off);
+    const amt = d => d.currency !== HOME() ? fmtCur(d.currency, d.amount) : money(d.amount);
+    const head = ds => { const v = on(ds).map(inHome); return plural(on(ds).length, 'entry', 'entries') + (v.length && v.every(x => x != null) ? ' · ' + money2(v.reduce((x, y) => x + y, 0)) : ''); };
+    const line = ds => on(ds).slice(0, 3).map(d => esc(String(d.title || '').split(' · ')[0] || 'Entry') + ' ' + amt(d)).join(' · ') + (on(ds).length > 3 ? ' · …' : '');
+    return `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div>
+      <button class="askopt on" data-act="askkeep" aria-pressed="true"><b>${head(list)}</b><span>${line(list)}</span></button>
+      <button class="askopt" data-act="asktheirs" aria-pressed="false"><b>${head(a.theirs)}</b><span>${line(a.theirs)}</span></button></div>`;
+  }
+  function askAnswer(theirs) {
+    if (quickMany && quickMany.ask) {
+      const t = quickMany.ask.theirs; quickMany.ask = null;
+      if (theirs) { t.forEach(d => { if (!(d.rate > 0)) { d.rateLook = null; wantRate(d); } }); if (t.length > 1) { quickMany = t; quickDraft = t[0]; } else { quickMany = null; quickDraft = t[0]; } }
+      renderQuick(quickDraft); return;
+    }
+    const d = quickDraft; if (!d || !d.ask) return;
+    if (theirs) { d.amount = d.ask.amount; d.math = null; d.mathOf = null; d.warnAmount = false; if (d.ask.title && !d.titleEdited) { d.title = d.ask.title; d.aiTitle = d.type; } }
+    d.ask = null; renderQuick(d);
   }
   function aiMerge(d, a) {
     if (a.type && TYPES[a.type]) d.type = a.type;
@@ -1643,7 +1845,7 @@
     } else {
       d.bucket = 'loans'; d.sub = null; if (a.person) { d.person = String(a.person).trim().replace(/^./, c => c.toUpperCase()); d.warnPerson = false; } d.choices = null; d.missing = null;
     }
-    if (!d.titleEdited && a.title) d.title = String(a.title).trim().slice(0, 48);
+    if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
     if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
     if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
     if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.tripTouched && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
@@ -1733,7 +1935,11 @@
     else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
     const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
     const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok) || (d.currency !== HOME() && !(d.rate > 0) && d.rateLook !== 'busy');
-    qp.innerHTML = `<div class="card" style="padding:16px">
+    const askAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v), myTitle = String(d.title || '').split(' · ')[0];
+    const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
+    const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
+    const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${ask1}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -1746,6 +1952,7 @@
         ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
       ${tripChip(d)}${awayLine(d)}
+      ${d.pieces ? `<button class="mone" data-act="groupsplit" style="justify-content:center;width:100%;margin-top:6px">Make it ${d.pieces.length} entries</button>` : ''}
       ${d.splitN && !(splitState(d) || {}).ok ? splitEditor(d) : ''}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
       ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
@@ -1775,21 +1982,29 @@
     const on = list.filter(d => !d.off);
     const tots = on.map(inHome); const known = on.length && tots.every(v => v != null);
     const needs = on.filter(d => manyNeed(d)).length;
+    const sj = d => d.scanN ? scanJobs.find(j => j.n === d.scanN) : null;
+    const thumb = j => j && j.url ? `<img class="sthumb" src="${j.url}" alt="">` : '';
     const rows = list.map((d, i) => {
+      if (d.ph) {
+        const j = sj(d) || {};
+        const st = j.state === 'notbill' ? 'Not a bill, so it won’t be saved' : j.state === 'fail' ? (j.err === 'offline' ? 'You’re offline' : j.err === 'limit' ? 'Google asked us to slow down' : j.err === 'image' ? 'Couldn’t open this photo' : 'Couldn’t read it') : 'Reading…';
+        const act = j.state === 'fail' ? `<button class="btn ghost" data-act="scanretry" data-n="${j.n}">Retry</button>` : j.state === 'notbill' ? `<button class="btn ghost" data-act="scanrm" data-n="${j.n}">Remove</button>` : '<span class="spin" aria-hidden="true" style="margin-right:10px"></span>';
+        return `<div class="mrow off scanrow">${thumb(j)}<span class="grow"><span class="t">Photo ${j.n}</span><span class="s"${j.state === 'notbill' || j.state === 'fail' ? ' style="color:var(--warn)"' : ''}>${st}</span></span>${act}</div>`;
+      }
       const amt = d.amount == null ? '<span style="color:var(--warn)">—</span>' : d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? `<span class="muted"> ≈ ${money(d.amount * d.rate)}</span>` : ''}` : money(d.amount);
-      if (d.off) return `<div class="mrow off"><span class="grow small muted">Left out · ${esc(d.part && d.part.skip === 'total' ? 'Total' : d.part && d.part.skip === 'balance' ? 'Balance' : d.title || 'Entry ' + (i + 1))} · ${amt}</span><button class="btn ghost" data-act="manyput" data-i="${i}">Put back</button></div>`;
+      if (d.off) return `<div class="mrow off">${thumb(sj(d))}<span class="grow small muted">Left out · ${esc(d.part && d.part.skip === 'total' ? 'Total' : d.part && d.part.skip === 'balance' ? 'Balance' : d.title || 'Entry ' + (i + 1))} · ${amt}${d.offWhy ? `<span class="s" style="color:var(--warn)">${esc(d.offWhy)}</span>` : ''}</span><button class="btn ghost" data-act="manyput" data-i="${i}">Put back</button></div>`;
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
-      return `<div class="mrow${need ? ' need' : ''}"><button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
+      return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
           <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
-          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>`;
+          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>`;
     }).join('');
     const lead = on.find(d => d.away) || {};
-    qp.innerHTML = `<div class="card manycard">
+    qp.innerHTML = `<div class="card manycard">${askBox(list)}
       <div class="between"><div class="num" style="font-size:22px;font-weight:500;color:var(--bright)">${plural(on.length, 'entry', 'entries')}${known ? ' · ' + money2(tots.reduce((a, v) => a + v, 0)) : ''}</div></div>
       <div class="list mlist">${rows}</div>
       ${awayLine(lead)}
-      <button class="mone" data-act="manyone">Make it one entry</button>
+      ${list.some(d => d.fromScan || d.ph) ? '' : '<button class="mone" data-act="manyone">Make it one entry</button>'}
       <button class="btn" data-act="quicksave" style="min-height:46px;font-size:15px"${on.length ? '' : ' disabled'}>${needs ? `Fix ${needs === 1 ? 'it' : needs} & save` : `Save ${on.length === 1 ? 'it' : 'all ' + on.length}`}</button>
     </div>`;
     setCapUI();
@@ -1801,8 +2016,8 @@
   }
   function manyBack() {
     if (layer && layer.kind === 'review') readFields();
-    const list = quickMany; const text = (draft && draft.raw) || ''; draft = null; editingId = null;
-    closeLayer(); openCapture(text, { mode: 'speak', keep: list });
+    const list = quickMany; const text = (draft && draft.raw) || ''; const sc = !!(draft && draft.fromScan); draft = null; editingId = null;
+    closeLayer(); openCapture(sc ? '' : text, { mode: sc ? 'scan' : 'speak', keep: list });
   }
   // "Make it one entry": one entry for the whole sum, the pieces kept in the note
   function joinMany() {
@@ -1816,6 +2031,18 @@
     one.warnAmount = false; one.joined = true; quickMany = null; quickDraft = one; wantRate(one);
     renderQuick(one);
   }
+  // 1.18: "Make it N entries": a joined entry goes back to the pieces it was made from
+  function splitGroup() {
+    const inReview = !!(layer && layer.kind === 'review');
+    if (inReview) readFields();
+    const d = inReview ? draft : quickDraft; if (!d || !d.pieces) return;
+    const ps = d.pieces.map(x => { x.off = false; x.inMany = false; return x; });
+    const list = quickMany && quickMany.includes(d) ? quickMany.slice(0, quickMany.indexOf(d)).concat(ps, quickMany.slice(quickMany.indexOf(d) + 1)) : ps;
+    list.forEach((x, i) => { x.part = Object.assign({}, x.part || {}, { i, n: list.length }); });
+    clearTimeout(aiTimer); aiSeq++;
+    if (inReview) { const text = d.raw || ''; draft = null; editingId = null; closeLayer(); openCapture(text, { mode: 'speak', keep: list }); return; }
+    quickMany = list; renderQuick(quickDraft = list[0]);
+  }
   // Save all: check every row first (the first one that needs something opens), then save them together, one Undo
   function saveMany() {
     const list = (quickMany || []).filter(d => !d.off); if (!list.length) return;
@@ -1826,13 +2053,15 @@
     }
     const made = []; const firsts = [];
     for (const d of list) { const r = draftEntries(d, null); made.push(...r.out); firsts.push(r.e); }
+    list.forEach((d, i) => { if (d.scanHash && firsts[i]) rememberScan(d.scanHash, firsts[i].id); });
+    const fromScan = list.some(d => d.fromScan);
     for (const x of made) upsert(x);
     setUndo(() => { made.forEach(x => removeEntry(x.id)); });
     const total = firsts.reduce((a, e) => a + e.amount, 0);
     const go = (quickDraft && quickDraft.awayGo) || null; const lead = list.find(d => d.away);
     persist(); closeLayer(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
-    openCapture('', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: 'speak' });
+    openCapture('', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak' });
     if (lead) { const ids = firsts.filter(e => e.type === 'expense' || e.type === 'refund').map(e => e.id); if (ids.length) afterAway(Object.assign({ date: firsts[0].date }, lead.away), ids, go); }
   }
   function quickSave() {
@@ -1868,7 +2097,9 @@
   function openReview() {
     layer = { kind: 'review' }; deleteArmed = false;
     const d = draft;
-    if (d.raw && !d.titleEdited) d.title = window.XT.describe(d.raw, d).title; const st = STATUS[d.type]; // a row of a list: describe() reads its own words
+    // a row of a list: describe() reads its own words. A joined entry's title, or one Gemini wrote, stays unless the kind changed
+    const keepTitle = (d.pieces && d.titleFor === d.type) || (d.aiTitle && d.aiTitle === d.type);
+    if (d.raw && !d.titleEdited && !keepTitle) d.title = window.XT.describe(d.raw, d).title; const st = STATUS[d.type];
     const typeChips = Object.keys(TYPES).map(k => `<button class="${d.type === k ? 'on' : ''}" data-act="dtype" data-t="${k}">${TYPES[k].label}</button>`).join('');
     const pl = people();
     let fields = '';
@@ -1896,7 +2127,7 @@
     const usd = d.currency !== HOME();
     const head = d.manual && d.fromLog && !editingId
       ? `<div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap">Log something</span><span style="width:44px"></span></div>${logTabs('type')}`
-      : `<div class="between"><button class="iconbtn" data-act="${d.inMany ? 'manyback' : editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.inMany && quickMany ? (on => `Entry ${on.indexOf(d) + 1} of ${on.length}`)(quickMany.filter(x => !x.off)) : d.manual ? 'Add entry' : d.fromScan ? 'Check the bill' : 'Review'}</h1><span style="width:44px"></span></div>`;
+      : `<div class="between"><button class="iconbtn" data-act="${d.inMany ? 'manyback' : editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.inMany && quickMany ? (on => `${d.fromScan ? 'Bill' : 'Entry'} ${on.indexOf(d) + 1} of ${on.length}`)(quickMany.filter(x => !x.off)) : d.manual ? 'Add entry' : d.fromScan ? 'Check the bill' : 'Review'}</h1><span style="width:44px"></span></div>`;
     $('#layer').innerHTML = `<div class="overlay">
       ${head}
       ${d.raw && !editingId ? `<div class="small muted" style="text-align:center;font-style:italic">You said: “${esc(d.raw)}”</div>` : ''}
@@ -1913,6 +2144,7 @@
       ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Sterling learns from your fixes.</div>'}
       <div style="flex:1"></div>
       ${d.inMany ? '<button class="btn" data-act="manyback">Done</button>' : `<button class="btn" data-act="save">${editingId ? 'Save changes' : 'Save entry'}</button>`}
+      ${d.pieces && !editingId ? `<button class="btn ghost" data-act="groupsplit">Make it ${d.pieces.length} entries</button>` : ''}
       ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : d.manual || d.inMany ? '' : d.fromScan ? '<button class="btn ghost" data-act="again">Scan again</button>' : '<button class="btn ghost" data-act="again">Record again</button>'}
     </div>`;
     updateDerived();
@@ -2017,6 +2249,7 @@
     if (d.inMany) { manyBack(); return; } // a row of a list is saved with the list
     const bad = draftProblem(d); if (bad) { fieldError(bad[0], bad[1]); return; }
     const { out, e, oldLinked } = draftEntries(d, editingId);
+    if (isNew && d.scanHash) rememberScan(d.scanHash, e.id);
     const before = out.map(x => { const o = entries.find(y => y.id === x.id); return o ? JSON.parse(JSON.stringify(o)) : null; });
     const gone = oldLinked.map(x => JSON.parse(JSON.stringify(x)));
     for (const x of gone) removeEntry(x.id);
@@ -3086,6 +3319,13 @@
       case 'manyback': manyBack(); break;
       case 'manyoff': case 'manyput': { const d = quickMany && quickMany[Number(el.dataset.i)]; if (d) { d.off = el.dataset.act === 'manyoff'; renderQuick(quickDraft); } break; }
       case 'manyone': joinMany(); break;
+      case 'groupsplit': splitGroup(); break;
+      case 'askkeep': askAnswer(false); break;
+      case 'scanretry': { const j = scanJobs.find(x => x.n === Number(el.dataset.n)); if (j) { const was = scanStop; scanJobs.forEach(x => { if (x === j || (was && x.state === 'fail' && x.err === was)) { x.state = 'wait'; x.err = null; } }); scanStop = null; scanList(); pumpScans(); } break; }
+      case 'scanrm': { const n = Number(el.dataset.n); scanJobs = scanJobs.filter(x => { if (x.n !== n) return true; if (x.url) try { URL.revokeObjectURL(x.url); } catch (_) {} return false; }); if (scanJobs.length) scanList(); else openCapture('', { mode: 'scan' }); break; }
+      case 'scanskip': openCapture('', { mode: 'scan' }); snack('Not saved'); break;
+      case 'scannew': if (quickDraft) { quickDraft.repeat = null; renderQuick(quickDraft); } break;
+      case 'asktheirs': askAnswer(true); break;
       case 'quickedit': if (!quickDraft) { const b = $('#say'); if (!b || !b.value.trim()) break; quickDraft = buildDraft(b.value.trim()); } draft = quickDraft; editingId = null; openReview(); break;
       case 'toreview': toReview(); break;
       case 'qlaunch': settings.quickLaunch = !settings.quickLaunch; persist(); openSettings(); break;
@@ -3095,7 +3335,7 @@
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${plural(entries.length, 'entry', 'entries')} and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).concat([GK, GM, 'xt_seen']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        try { Object.values(K).concat([GK, GM, 'xt_seen', 'xt_scanned']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
@@ -3142,7 +3382,7 @@
         const d = quickDraft || draft; if (!d || !d.choices) break;
         const c = d.choices[Number(el.dataset.i)]; d.bucket = c.bucket; d.sub = c.sub; d.choices = null; d.warnBucket = false; d.confident = true;
         if (d.raw) { learnFrom(d.raw, c.bucket, c.sub, learn); settings.ctxAt = 0; persist(); }
-        if (d.raw && !d.titleEdited) { const ds = window.XT.describe(d.raw, d); d.title = ds.title; }
+        if (d.raw && !d.titleEdited && !((d.pieces && d.titleFor === d.type) || (d.aiTitle && d.aiTitle === d.type))) { const ds = window.XT.describe(d.raw, d); d.title = ds.title; }
         if (quickDraft === d) renderQuick(d); else openReview();
         break;
       }
@@ -3174,7 +3414,7 @@
       }
       case 'manual': openManual(false); break;
       case 'again': { const sc = draft && draft.fromScan; closeLayer(); openCapture('', { mode: sc ? 'scan' : 'speak' }); break; }
-      case 'close': { const wasReview = layer && layer.kind === 'review'; const from = layer && layer.from; closeLayer(); render(); if (wasReview) backToList(); else if (from) { layer = from; refreshLayer(); } else reviewFrom = null; break; }
+      case 'close': { const wasReview = layer && layer.kind === 'review'; const from = layer && layer.from; if (layer && layer.kind === 'capture') dropScans(); closeLayer(); render(); if (wasReview) backToList(); else if (from) { layer = from; refreshLayer(); } else reviewFrom = null; break; }
       case 'settings': closePicker(); openSettings(''); break;
       case 'month': {
         const n = Number(el.dataset.n); const next = shiftMonth(ui.month, n);
@@ -3481,7 +3721,7 @@
       } catch (_) { snack('That file isn’t a Sterling backup', 'warn'); }
     }
     if (t.id === 'f_sub' && draft) draft.sub = t.value;
-    if ((t.id === 'scanCam' || t.id === 'scanPick') && t.files && t.files[0]) { const file = t.files[0]; t.value = ''; readReceipt(file); }
+    if ((t.id === 'scanCam' || t.id === 'scanPick' || t.id === 'scanMore') && t.files && t.files[0]) { const fs = Array.from(t.files); t.value = ''; addScans(fs); }
   });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Enter' && ['su_fam', 'su_src', 'newSub', 'su_name', 'newSrc2'].includes(ev.target.id)) { ev.preventDefault(); const map = { su_fam: 'su_addfam', su_src: 'su_addsrc', newSub: 'addsub', su_name: 'su_next', newSrc2: 'addsrc2' }; const b = document.querySelector(`[data-act="${map[ev.target.id]}"]`); if (b) b.click(); return; }
@@ -3519,7 +3759,7 @@
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();
-  else if (params.get('say')) { startReview(params.get('say')); history.replaceState(null, '', location.pathname); }
+  else if (params.get('say')) { const say = params.get('say'); history.replaceState(null, '', location.pathname); const ds = buildDrafts(say); if (ds.length > 1 || ds[0].pieces) openCapture(say); else startReview(say); }
   else if (params.get('add') || settings.quickLaunch) { openCapture(''); if (params.get('add')) history.replaceState(null, '', location.pathname); }
   /* swipe a row left to reveal Bucket / Delete */
   function closeSwipes(except) { document.querySelectorAll('.swipe.open').forEach(w => { if (w !== except) w.classList.remove('open'); }); }

@@ -3,4 +3,4 @@ for(const l of require('fs').readFileSync(__dirname+'/hard.txt','utf8').split('\
 const [t,ty,b,sub]=l.split('|').map(x=>x.trim());const d=X.parseText(t,{people:['Rahul','Priya'],incomeSources:['Taco','Qualtivate']});
 if(d.choices)asks++;
 const ok=d.type===ty&&d.bucket===b&&(!sub||d.sub===sub);if(!ok){f++;console.log('FAIL',t.padEnd(55),'| got',d.type,d.bucket,d.sub||'',d.choices?'(asks)':'','| want',ty,b,sub||'')}}
-console.log(`hard ${n-f}/${n}, asks ${asks}`);
+console.log(`hard ${n-f}/${n}, asks ${asks}`);if(f)process.exitCode=1;

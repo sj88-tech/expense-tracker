@@ -7,4 +7,4 @@ for(const c in T){for(const r of ['g','in','sg'])for(let t of (LEX[c][r]||'').sp
  const d=X.parseText(t+' 450',{incomeSources:['Taco','Qualtivate']});const w=T[c];
  const ok=d.type==='expense'&&d.bucket===w[0]&&(!w[1]||d.sub===w[1]);
  if(!ok){f++;bad.push(`${c}:${t} -> ${d.type} ${d.bucket} ${d.sub||''}`)}}}
-console.log(bad.join('\n'));console.log(`sweep ${n-f}/${n}`);
+console.log(bad.join('\n'));console.log(`sweep ${n-f}/${n}`);if(f)process.exitCode=1;
