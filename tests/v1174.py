@@ -84,7 +84,7 @@ try:
             E('a2', ym(-8) + '-10', 'expense', 2500, 'travel', 'Flights', 'Old flight'),
             E('a3', ym(-8) + '-11', 'expense', 700, 'personal', 'Food', 'Old dinner'),
             E('a4', ym(-14) + '-05', 'expense', 900, 'household', 'Bills', 'Last year bill')]
-    seed(pg, ents, ST(buckets=nb, seen117=True))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True))
     pg.click('#tabs [data-act=tab][data-v=activity]'); pg.wait_for_timeout(200)
     check('Activity: one month pill, no round month buttons', pg.locator('#app .mpill').count() == 1 and pg.locator('#app .iconbtn[data-act=month]').count() == 0)
     check('…shows this month, › off', mid(pg) == lab(ym(0)) and pg.locator('#app .mpill .ar[data-n="1"]').is_disabled(), mid(pg))
@@ -145,7 +145,7 @@ try:
 
     # ================= trip line on the check card =================
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
     typ(pg, 'grab singapore $5')
     cd = card(pg)
     check('before Save, the card says "✈ Looks like Singapore" with Start a trip', 'Looks like Singapore' in cd and pg.locator('#quickPreview [data-act=awaygo][data-w=now]').count() == 1, cd)
@@ -170,7 +170,7 @@ try:
     check('no page errors (card 1)', not errs, errs); c.close()
 
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
     typ(pg, 'flights to singapore 45000')
     cd = card(pg)
     check('a booking: "Planning a trip to Singapore?" with Plan the trip', 'Planning a trip to Singapore?' in cd and pg.locator('#quickPreview [data-act=awaygo][data-w=later]').count() == 1, cd)

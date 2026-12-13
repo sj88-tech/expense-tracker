@@ -1434,8 +1434,9 @@
   const sameShop = (a, b) => { const A = shopWords(a); if (!A.length) return false; const B = shopWords(b); return A.some(w => B.includes(w)); };
   // the same money, in the bill's own currency (a split counts by the whole bill)
   const sameMoney = (e, d) => {
-    if (d.amount == null || (e.currency || HOME()) !== d.currency) return false;
-    const v = e.currency && e.currency !== HOME() ? [e.origAmount, e.splitOrig] : [e.amount, e.splitTotal, e.splitOrig];
+    const ec = e.currency || HOME(); // a bill that doesn't show its currency (on a trip) could be in either money
+    if (d.amount == null || !(whereWait(d) ? [d.where.trip, HOME()] : [d.currency]).includes(ec)) return false;
+    const v = ec !== HOME() ? [e.origAmount, e.splitOrig] : [e.amount, e.splitTotal, e.splitOrig];
     return v.some(x => typeof x === 'number' && Math.abs(x - d.amount) < 0.005);
   };
   // "looks like a repeat": an entry you already have with the same shop, the same amount and the same day
@@ -1529,8 +1530,39 @@
     if (!d.title) d.title = String(a.shop || 'Bill').slice(0, 48);
     d.titleEdited = true; d.warnAmount = d.amount == null; d.scanItems = items.length;
     d.suggested = { bucket: d.bucket, sub: d.sub || null };
+    whereFrom(d, a);
     wantRate(d);
     return d;
+  }
+  // 1.18: on a trip abroad, a bill that doesn't show its currency asks "Where is this bill from?": the trip (its money,
+  // tagged to the trip) or home (your money, not tagged). Nothing is picked for you and Save waits for the answer, so a
+  // guess can't slip through. A bill dated before the trip started is from home, with no question. An older sheet script
+  // doesn't say whether the currency shows, so its bills are asked about too.
+  function whereFrom(d, a) {
+    const t = activeTrip(), home = HOME();
+    if (!t || !t.currency || t.currency === home || a.currencyShown === true || (d.type !== 'expense' && d.type !== 'refund')) return;
+    if (t.start && d.date < t.start) { if (a.currencyShown === false) { d.currency = home; d.rate = 1; d.tripTag = false; } return; }
+    if (d.amount > 0) d.where = { trip: t.currency, place: t.place || t.country || '', pick: null };
+  }
+  function whereWait(d) { return !!(d && d.where && !d.where.pick); }
+  const plainAmt = v => Number(v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { maximumFractionDigits: 2 });
+  function setWhere(d, pick) {
+    if (!d || !d.where || (pick !== 'trip' && pick !== 'home')) return;
+    const c = pick === 'trip' ? d.where.trip : HOME();
+    d.where.pick = pick; d.currency = c; d.rate = c === HOME() ? 1 : rateFor(c) || null; d.rateLook = null; d.tripTag = pick === 'trip';
+    wantRate(d);
+  }
+  // the yellow box, with what each answer saves; one for each bill that needs it
+  function whereAsk(list) {
+    const rs = list.filter(d => d && d.where && !d.off && !d.ph && d.amount > 0); if (!rs.length) return '';
+    const home = HOME(), many = list.length > 1;
+    return rs.map(d => {
+      const w = d.where, r = rateFor(w.trip), n = d.scanN || 0;
+      const opt = (k, b, sub) => `<button class="askopt${w.pick === k ? ' on' : ''}" data-act="wherepick" data-w="${k}" data-n="${n}" aria-pressed="${w.pick === k}" style="flex:1;min-width:0"><b>${esc(b)}</b><span>${esc(sub)}</span></button>`;
+      return `<div class="askbox" role="group" id="where${n}" aria-label="Where is this bill from?"><div class="q">Where is this bill from?</div>
+        <div class="small" style="color:#E9DDBF;line-height:1.5">${many ? `<b>${esc(String(d.title || 'Bill').split(' · ')[0])}</b>: the bill` : 'The bill'} doesn’t show a currency.</div>
+        <div class="row" style="gap:8px">${opt('trip', w.place ? w.place + ' trip' : 'The trip', fmtCur(w.trip, d.amount) + (r > 0 ? ' ≈ ' + fmtCur(home, d.amount * r) : ''))}${opt('home', 'Home', money2(d.amount))}</div></div>`;
+    }).join('');
   }
   const scanMore = () => scanJobs.length < SCAN_MAX ? `<label class="mone" style="justify-content:center;width:100%">${ICON.cam}<span style="margin-left:6px">Add another photo</span><input type="file" id="scanMore" accept="image/*" multiple style="display:none"></label>` : '';
   function showScanJob(j) {
@@ -1644,12 +1676,13 @@
     d.tripTag = true;
   }
   function tripChip(d) {
-    const t = activeTrip(); if (!t || (d.type !== 'expense' && d.type !== 'refund')) return '';
+    const t = activeTrip(); if (!t || (d.type !== 'expense' && d.type !== 'refund') || whereWait(d)) return ''; // "Where is this bill from?" answers it
     return `<button data-act="triptoggle" class="pill" style="margin-top:10px;min-height:34px;padding:0 12px;font-size:12px;${d.tripTag ? 'border-color:#2C3E52;color:#9CC3E8;background:#111A24' : 'color:var(--muted)'}">${d.tripTag ? '✈ Part of ' + esc(t.country) + ' trip · tap to remove' : 'Not part of the trip · tap to add'}</button>`;
   }
-  // 1.18: a place abroad, no trip on and no money said ("400 for MRT Singapore trip"): the card asks
-  // "Rupees or Singapore dollars?" (your home money, set up by you, or that country's). What's picked is what's saved:
-  // starting a trip afterwards never changes it.
+  // 1.18: a place abroad and no money said ("400 for MRT Singapore trip"): the card asks "Rupees or Singapore dollars?"
+  // (your home money, set up by you, or that country's). On a trip it asks between the trip's money and the country you
+  // named ("Baht or Singapore dollars?"); each country named in a note gets its own question. What's picked is what's
+  // saved: starting a trip afterwards never changes it.
   const CUR_NAME = { INR: 'rupees', SGD: 'Singapore dollars', USD: 'US dollars', AUD: 'Australian dollars', CAD: 'Canadian dollars', NZD: 'New Zealand dollars', HKD: 'Hong Kong dollars', TWD: 'Taiwan dollars', JPY: 'yen', THB: 'baht', AED: 'dirhams', MYR: 'ringgit', IDR: 'rupiah', VND: 'dong', KRW: 'won', EUR: 'euros', GBP: 'pounds', CHF: 'Swiss francs', CNY: 'yuan', PHP: 'pesos', LKR: 'Sri Lankan rupees', NPR: 'Nepali rupees', PKR: 'Pakistani rupees', BDT: 'taka', MVR: 'rufiyaa', QAR: 'riyals', SAR: 'riyals', OMR: 'rials', KWD: 'dinars', BHD: 'dinars', TRY: 'lira', ZAR: 'rand', MOP: 'patacas', KHR: 'riel', LAK: 'kip', MMK: 'kyat', BTN: 'ngultrum' };
   const curName = (c, other) => { if (c === 'INR' && /rupees$/.test(CUR_NAME[other] || '')) return 'Indian rupees'; if (CUR_NAME[c]) return CUR_NAME[c]; try { return new Intl.DisplayNames(['en'], { type: 'currency' }).of(c) || c; } catch (_) { return c; } };
   // money nobody says with cents: "2.50" for a ride abroad is that country's money
@@ -1657,47 +1690,57 @@
   let curPickMem = null; // what you picked for that money (for half an hour, so the next note starts the same way)
   const pickedMoney = local => curPickMem && curPickMem.local === local && Date.now() - curPickMem.at < 30 * 60000 ? curPickMem.sel : null;
   function askMoney(list) {
-    if (activeTrip()) return list; // on a trip, the trip's rules decide
+    const t = activeTrip(), from = t && t.currency ? t.currency : HOME(); // the money a note is read in when it doesn't say
     const byC = {};
     for (const d of list) {
-      if (!d || (d.type !== 'expense' && d.type !== 'refund') || d.fromScan || !d.away || !d.away.id || d.away.home || d.away.curSaid || d.currency !== HOME() || !(d.amount > 0)) continue;
-      const c = countryById(d.away.id); if (!c || !c[2] || c[2] === HOME()) continue;
+      if (!d || (d.type !== 'expense' && d.type !== 'refund') || d.fromScan || !d.away || !d.away.id || d.away.curSaid || d.currency !== from || !(d.amount > 0)) continue;
+      // the same money needs no question: your home off a trip, the trip's own country (or another country with its money) on one
+      const c = countryById(d.away.id); if (!c || !c[2] || c[2] === from) continue;
       (byC[c[2]] = byC[c[2]] || []).push(d);
     }
     for (const local of Object.keys(byC)) {
-      const rs = byC[local], r = rateFor(local), u = rateFor('USD');
+      const rs = byC[local], r = rateFor(local), rf = rateFor(from), u = rateFor('USD');
       // does an amount make sense as something someone paid? (10 US cents to 20,000 US dollars)
       const fits = v => !(u > 0) || (v / u >= 0.1 && v / u <= 20000);
-      const homeOk = rs.every(d => fits(d.amount)), localOk = !(r > 0) || rs.every(d => fits(d.amount * r));
+      const fromOk = !(rf > 0) || rs.every(d => fits(d.amount * rf)), localOk = !(r > 0) || rs.every(d => fits(d.amount * r));
       rs.forEach(d => { d.away.curSaid = true; }); // settled here, on the card you can see
-      if (!localOk && homeOk) continue; // "flights to Singapore 45000": only one reading makes sense, so no question
+      if (!localOk && fromOk) continue; // "flights to Singapore 45000": only one reading makes sense, so no question
       const zc = countryById(TZ_COUNTRY[tz()] || ''), there = !!zc && zc[2] === local; // the phone is on that country's time
-      const cents = WHOLE_CUR.has(HOME()) && !WHOLE_CUR.has(local) && rs.some(d => Math.abs(d.amount % 1) > 0.001);
+      const cents = WHOLE_CUR.has(from) && !WHOLE_CUR.has(local) && rs.some(d => Math.abs(d.amount % 1) > 0.001);
       // where it starts: what the amount says (cents, or only that country's reading believable), then your last pick, then the phone's time
       const mem = pickedMoney(local);
-      const sel = cents || (!homeOk && localOk) ? local : mem === local || mem === HOME() ? mem : there ? local : HOME();
-      const ask = { local };
+      const sel = cents || (!fromOk && localOk) ? local : mem === local || mem === from ? mem : there ? local : from;
+      const ask = { local, from };
       rs.forEach(d => { d.curAsk = ask; setMoney(d, sel); });
       if (!(r > 0)) fetchRates([local]).then(ok => { if (ok && rs.some(onCard)) renderQuick(quickDraft); });
     }
     return list;
   }
-  // switch a draft (and the pieces it was joined from) between home money and that country's money
+  // switch a draft (and the pieces it was joined from) between the money it was read in and that country's money
   function setMoney(d, c) {
-    const local = d && d.curAsk && d.curAsk.local; if (!local || (c !== local && c !== HOME())) return;
+    const local = d && d.curAsk && d.curAsk.local, from = d && d.curAsk && d.curAsk.from || HOME(); if (!local || (c !== local && c !== from)) return;
     for (const x of [d].concat(d.pieces || [])) { x.currency = c; x.rate = c === HOME() ? 1 : rateFor(c) || null; x.rateLook = null; x.curAsk = d.curAsk; }
     if (c !== HOME()) wantRate(d);
   }
-  // the yellow box: "Rupees or Singapore dollars?", each with what it comes to in the other money
+  // the yellow box: "Rupees or Singapore dollars?", each with what it comes to in your home money (or, for your home
+  // money, in the other one). One box for each country the note names.
   function moneyAsk(list) {
     const rs = list.filter(d => d && d.curAsk && !d.off && !d.ph && d.amount > 0); if (!rs.length) return '';
-    const local = rs[0].curAsk.local, home = HOME(), set = rs.filter(d => d.curAsk.local === local);
-    const sel = set.every(d => d.currency === local) ? local : set.every(d => d.currency === home) ? home : null;
-    if (!sel) return ''; // changed by hand in the editor: that's the answer
-    const sum = round2(set.reduce((a, d) => a + d.amount, 0)), r = rateFor(local);
-    const opt = c => `<button class="askopt${c === sel ? ' on' : ''}" data-act="curpick" data-c="${esc(c)}" data-l="${esc(local)}" aria-pressed="${c === sel}" style="flex:1;min-width:0"><b>${c === home ? money2(sum) : esc(fmtCur(c, sum))}</b><span>${r > 0 ? '≈ ' + esc(c === home ? fmtCur(local, sum / r) : fmtCur(home, sum * r)) : esc(curName(c, c === home ? local : home))}</span></button>`;
-    const q = curName(home, local) + ' or ' + curName(local, home) + '?';
-    return `<div class="askbox" role="group" aria-label="Which money?"><div class="q">${esc(q.charAt(0).toUpperCase() + q.slice(1))}</div><div class="row" style="gap:8px">${opt(home)}${opt(local)}</div></div>`;
+    const home = HOME();
+    return [...new Set(rs.map(d => d.curAsk.local))].map(local => {
+      const set = rs.filter(d => d.curAsk.local === local), from = set[0].curAsk.from || home;
+      const sel = set.every(d => d.currency === local) ? local : set.every(d => d.currency === from) ? from : null;
+      if (!sel) return ''; // changed by hand in the editor: that's the answer
+      const sum = round2(set.reduce((a, d) => a + d.amount, 0));
+      const sub = c => {
+        const other = c === from ? local : from, rc = rateFor(c), ro = rateFor(other);
+        if (c !== home) return rc > 0 ? '≈ ' + fmtCur(home, sum * rc) : curName(c, other);
+        return ro > 0 ? '≈ ' + fmtCur(other, sum / ro) : curName(c, other);
+      };
+      const opt = c => `<button class="askopt${c === sel ? ' on' : ''}" data-act="curpick" data-c="${esc(c)}" data-l="${esc(local)}" aria-pressed="${c === sel}" style="flex:1;min-width:0"><b>${c === home ? money2(sum) : esc(fmtCur(c, sum))}</b><span>${esc(sub(c))}</span></button>`;
+      const q = curName(from, local) + ' or ' + curName(local, from) + '?';
+      return `<div class="askbox" role="group" aria-label="Which money?"><div class="q">${esc(q.charAt(0).toUpperCase() + q.slice(1))}</div><div class="row" style="gap:8px">${opt(from)}${opt(local)}</div></div>`;
+    }).join('');
   }
   // 1.17.4: Sterling noticed a place abroad: say so on the card, before Save
   function awayLine(d) {
@@ -1821,6 +1864,7 @@
   // 1.18: a note with several entries. When Gemini counts the same money, its titles and buckets slip in quietly, row by row;
   // when it counts the money differently, a plain "What did you mean?" asks at the top. Gemini isn't named there.
   async function aiListCheck(list, text) {
+    if (!gemKey() && (settings.scriptV || 0) < 118) return; // a 1.17 sheet script doesn't know this request (and would file it as a sync)
     const me = ++aiSeq; let j = null;
     try { j = await aiRequest({ aiList: text, ctx: aiContext() }, 12000); } catch (_) { j = null; }
     if (me !== aiSeq || quickMany !== list || !(layer && layer.kind === 'capture')) return;
@@ -1916,7 +1960,7 @@
     if (!c || d.away) return;
     const home = (settings.homeCountry || 'in').toLowerCase();
     const booking = d.bucket === 'travel' && ['Flights', 'Stay', 'Visa & fees'].includes(d.sub);
-    if (c[0] === home && !booking && !/\b(trip|holiday|vacation|getaway)\b/.test(raw)) return;
+    if (c[0] === home && !booking && !activeTrip() && !/\b(trip|holiday|vacation|getaway)\b/.test(raw)) return;
     d.away = { id: c[0], country: c[1], cur: c[2], place: null, how: 'gemini', booking, home: c[0] === home, curSaid: !!said || generic };
     askMoney([d]);
   }
@@ -1975,20 +2019,21 @@
     const qp = $('#quickPreview'); if (!qp) return;
     if (quickMany) { renderMany(quickMany); return; }
     const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
-    const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : (d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? ` <span class="muted small">≈ ${fmtCur(HOME(), d.amount * d.rate)}</span>` : ''}` : money(d.amount));
+    const wait = whereWait(d); // a bill that doesn't show its currency: no money sign until you say where it's from
+    const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : wait ? plainAmt(d.amount) : (d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? ` <span class="muted small">≈ ${fmtCur(HOME(), d.amount * d.rate)}</span>` : ''}` : money(d.amount));
     // 1.18: no rate yet: say so under the amount (never a made-up 1:1 figure)
-    const rateLine = d.amount != null && d.currency !== HOME() && !(d.rate > 0) ? `<div class="mathline" style="color:var(--warn)">${d.rateLook === 'busy' ? `Getting today’s ${esc(d.currency)} rate…` : `Needs the ${esc(d.currency)} rate. Fix & save asks for it.`}</div>` : '';
+    const rateLine = !wait && d.amount != null && d.currency !== HOME() && !(d.rate > 0) ? `<div class="mathline" style="color:var(--warn)">${d.rateLook === 'busy' ? `Getting today’s ${esc(d.currency)} rate…` : `Needs the ${esc(d.currency)} rate. Fix & save asks for it.`}</div>` : '';
     let what;
     if (LOAN_TYPES.includes(d.type)) what = `${TYPES[d.type].label} · ${d.person ? esc(d.person) : '<span style="color:var(--warn)">who?</span>'}`;
     else if (d.type === 'income') what = `Income · ${esc(d.sub || 'Other')}`;
     else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
     const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
-    const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok) || (d.currency !== HOME() && !(d.rate > 0) && d.rateLook !== 'busy');
+    const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok) || (!wait && d.currency !== HOME() && !(d.rate > 0) && d.rateLook !== 'busy');
     const askAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v), myTitle = String(d.title || '').split(' · ')[0];
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
     const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
     const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
-    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${ask1}${moneyAsk([d])}
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -2009,7 +2054,7 @@
       ${d.offerPerson && d.bucket !== 'family' && !d.missing && !d.choices && d.type === 'expense' ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Is <b style="color:var(--text)">${esc(d.offerPerson)}</b> someone you send money to?</div><button class="btn ghost" data-act="addperson" data-n="${esc(d.offerPerson)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerPerson)} to Family</button>` : ''}
       <div class="row" style="margin-top:14px;gap:8px">
         <button class="btn ghost" data-act="quickedit" style="flex:1">Edit</button>
-        <button class="btn" data-act="quicksave" style="flex:2;min-height:46px;font-size:15px">${needsEdit ? 'Fix & save' : 'Save'}</button>
+        <button class="btn" data-act="quicksave" style="flex:2;min-height:46px;font-size:15px${wait ? ';opacity:.5' : ''}">${needsEdit ? 'Fix & save' : 'Save'}</button>
       </div></div>`;
     setCapUI();
   }
@@ -2018,13 +2063,14 @@
   // what one row of a list still needs, in a few words ('' when it's ready)
   function manyNeed(d) {
     if (d.amount == null) return 'No amount';
+    if (whereWait(d)) return 'Trip or home?';
     if (LOAN_TYPES.includes(d.type) && !d.person) return 'Who was it with?';
     if (d.splitN && !(splitState(d) || {}).ok) return 'Finish the split';
     if (d.split && (!d.split.share || d.split.share >= d.amount)) return 'Check the split';
     if (d.currency !== HOME() && !(d.rate > 0)) return d.rateLook === 'busy' ? '' : `Needs the ${d.currency} rate`;
     return '';
   }
-  const inHome = d => d.amount == null ? null : d.currency === HOME() ? d.amount : d.rate > 0 ? d.amount * d.rate : null;
+  const inHome = d => d.amount == null || whereWait(d) ? null : d.currency === HOME() ? d.amount : d.rate > 0 ? d.amount * d.rate : null;
   // 1.18: several amounts said with "and": one list card, a row each. Tap a row to check it; x leaves it out.
   function renderMany(list) {
     const qp = $('#quickPreview'); if (!qp) return;
@@ -2040,16 +2086,16 @@
         const act = j.state === 'fail' ? `<button class="btn ghost" data-act="scanretry" data-n="${j.n}">Retry</button>` : j.state === 'notbill' ? `<button class="btn ghost" data-act="scanrm" data-n="${j.n}">Remove</button>` : '<span class="spin" aria-hidden="true" style="margin-right:10px"></span>';
         return `<div class="mrow off scanrow">${thumb(j)}<span class="grow"><span class="t">Photo ${j.n}</span><span class="s"${j.state === 'notbill' || j.state === 'fail' ? ' style="color:var(--warn)"' : ''}>${st}</span></span>${act}</div>`;
       }
-      const amt = d.amount == null ? '<span style="color:var(--warn)">—</span>' : d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? `<span class="muted"> ≈ ${money(d.amount * d.rate)}</span>` : ''}` : money(d.amount);
+      const amt = d.amount == null ? '<span style="color:var(--warn)">—</span>' : whereWait(d) ? plainAmt(d.amount) : d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? `<span class="muted"> ≈ ${money(d.amount * d.rate)}</span>` : ''}` : money(d.amount);
       if (d.off) return `<div class="mrow off">${thumb(sj(d))}<span class="grow small muted">Left out · ${esc(d.part && d.part.skip === 'total' ? 'Total' : d.part && d.part.skip === 'balance' ? 'Balance' : d.title || 'Entry ' + (i + 1))} · ${amt}${d.offWhy ? `<span class="s" style="color:var(--warn)">${esc(d.offWhy)}</span>` : ''}</span><button class="btn ghost" data-act="manyput" data-i="${i}">Put back</button></div>`;
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
-          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
+          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
           <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>`;
     }).join('');
     const lead = on.find(d => d.away) || {};
-    qp.innerHTML = `<div class="card manycard">${askBox(list)}${moneyAsk(list)}
+    qp.innerHTML = `<div class="card manycard">${askBox(list)}${whereAsk(list)}${moneyAsk(list)}
       <div class="between"><div class="num" style="font-size:22px;font-weight:500;color:var(--bright)">${plural(on.length, 'entry', 'entries')}${known ? ' · ' + money2(tots.reduce((a, v) => a + v, 0)) : ''}</div></div>
       <div class="list mlist">${rows}</div>
       ${awayLine(lead)}
@@ -2096,6 +2142,7 @@
   // Save all: check every row first (the first one that needs something opens), then save them together, one Undo
   function saveMany() {
     const list = (quickMany || []).filter(d => !d.off); if (!list.length) return;
+    const w = list.find(whereWait); if (w) { fieldError('#where' + (w.scanN || 0), 'Pick where this bill is from first'); return; }
     for (const d of list) {
       if (d.currency !== HOME() && !(d.rate > 0)) d.rate = rateFor(d.currency) || null;
       const bad = draftProblem(d);
@@ -2117,6 +2164,7 @@
   function quickSave() {
     if (quickMany) { saveMany(); return; }
     const d = quickDraft; if (!d) return;
+    if (whereWait(d)) { fieldError('#where' + (d.scanN || 0), 'Pick where this bill is from first'); return; }
     if (d.splitN && !(splitState(d) || {}).ok && d.amount != null) { fieldError('#splitBox', (splitState(d) || {}).need || 'Finish the split'); return; }
     if (d.amount != null && d.currency !== HOME() && !(d.rate > 0)) { d.rate = rateFor(d.currency) || null; if (!d.rate) { draft = d; editingId = null; openReview(); fieldError('#f_rate', `Add the ${d.currency} rate`); return; } }
     if (d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.split && (!d.split.share || d.split.share >= d.amount))) { draft = d; editingId = null; openReview(); return; }
@@ -2174,15 +2222,16 @@
            <div class="field"><span class="small muted" id="splitInfo"></span><button class="link" data-act="nosplit">Remove split</button></div></div>`
         : `<div class="row" style="gap:8px"><button class="btn ghost" data-act="addsplitn" style="flex:1">Split equally</button><button class="btn ghost" data-act="addsplit" style="flex:1">Split with one person</button></div>`;
     }
-    const usd = d.currency !== HOME();
+    const usd = d.currency !== HOME() && !whereWait(d);
     const head = d.manual && d.fromLog && !editingId
       ? `<div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap">Log something</span><span style="width:44px"></span></div>${logTabs('type')}`
       : `<div class="between"><button class="iconbtn" data-act="${d.inMany ? 'manyback' : editingId || d.manual ? 'close' : 'recapture'}" aria-label="Back">${ICON.back}</button><h1 style="font-size:16px">${editingId ? 'Edit entry' : d.inMany && quickMany ? (on => `${d.fromScan ? 'Bill' : 'Entry'} ${on.indexOf(d) + 1} of ${on.length}`)(quickMany.filter(x => !x.off)) : d.manual ? 'Add entry' : d.fromScan ? 'Check the bill' : 'Review'}</h1><span style="width:44px"></span></div>`;
     $('#layer').innerHTML = `<div class="overlay">
       ${head}
       ${d.raw && !editingId ? `<div class="small muted" style="text-align:center;font-style:italic">You said: “${esc(d.raw)}”</div>` : ''}
+      ${editingId ? '' : whereAsk([d])}
       <div style="text-align:center">
-        <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${esc(curSym(d.currency).trim())}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
+        <div class="big-amt ${d.warnAmount ? 'warnamt' : ''}"><button class="cur" data-act="cur" style="background:none;border:0;min-height:44px" aria-label="Switch currency">${esc(whereWait(d) ? '?' : curSym(d.currency).trim())}</button><input id="f_amt" inputmode="decimal" placeholder="0" value="${d.amount == null ? '' : esc(d.amount)}"></div>
         ${mathLine(d)}
         ${usd ? `<div class="small muted" style="margin-top:4px">${esc(d.currency)} ≈ <span id="inrEq" class="num"></span> at ${esc(curSym(HOME()).trim())}<input id="f_rate" inputmode="decimal" value="${esc(d.rate || '')}" placeholder="rate" style="width:72px;background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--text);text-align:center;padding:4px"> per 1 ${esc(d.currency)}</div>` : ''}
         <div style="margin-top:10px"><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
@@ -2252,6 +2301,7 @@
   // 1.18: what still needs filling in before a draft can be saved, as [field, message], or null
   function draftProblem(d) {
     if (!d.amount || d.amount <= 0) return ['#f_amt', 'Add an amount'];
+    if (whereWait(d)) return ['#where' + (d.scanN || 0), 'Pick where this bill is from first'];
     if (LOAN_TYPES.includes(d.type) && !d.person) return ['#f_person', 'Add who it was with'];
     if ((d.type === 'expense' || d.type === 'refund') && !bucketById(d.bucket)) return ['#layer [data-act=picker]', 'Pick a bucket'];
     if (d.currency && d.currency !== HOME() && !(d.rate > 0)) return ['#f_rate', `Add the ${d.currency} rate`];
@@ -2867,21 +2917,19 @@
     if (p.perTravel) L.push(['Personal · Travel is renamed Commute', p.commute ? `${p.commute} cab and metro entr${p.commute === 1 ? 'y stays' : 'ies stay'} in Personal` : 'for cabs and the metro at home']);
     return L.map(([a, b]) => `<div class="field" style="flex-direction:column;align-items:flex-start;gap:2px"><span>${a}</span><span class="small muted">${b}</span></div>`).join('');
   }
+  // 1.18: kept short, with a thank-you at the top. A phone that skipped 1.17 also gets 1.17's bucket question below it.
   const WHATS_NEW = [
-    ['✈', 'One Travel bucket for every trip', 'Solo, with friends or with family. Flights, stays, food and rides on a trip all land in Travel.'],
-    ['÷', 'Split costs on a trip', '“Dinner 4000 split 4 ways” or “Rahul paid 1000 for the cab, split 3 ways”. Only your share counts as spending.'],
-    ['✓', 'Settle up, and see who owes what', 'Each trip shows who owes whom. Tap a person in People to see every expense behind it.'],
-    ['↓', 'Import from Splitwise', 'Bring a Splitwise group in, with a check before anything is saved.'],
-    ['◔', 'Tap a bucket in Stats', 'See every expense in it. Travel shows your trips, what you spent on, and who you went with.'],
-    ['★', 'Icons for buckets', 'Pick one when you make or edit a bucket.'],
-    ['↶', 'Undo right where you deleted', 'A small strip, for 3 seconds.']
+    ['+', 'Say a few things at once', '“Coffee 200 and cab 300” makes two entries.'],
+    ['▦', 'Scan up to 10 bills in one go', ''],
+    ['¤', 'The right money, abroad too', 'Sterling asks which money you meant.']
   ];
   function openWhatsNew() {
-    const p = travelPlan();
+    const p = settings.seen117 ? null : travelPlan();
     layer = { kind: 'whatsnew' };
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
-      <div class="list">${WHATS_NEW.map(([i, t, d]) => `<div class="field" style="align-items:flex-start;gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span><span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span></span></div>`).join('')}</div>
+      <div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>
+      <div class="list">${WHATS_NEW.map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
       ${p ? `<div class="cap">Your buckets</div>
         <div class="small muted" style="line-height:1.5;margin-top:-6px">New phones now start with one Travel bucket. Here is what would change on yours:</div>
         <div class="list">${planLines(p)}</div>
@@ -2892,7 +2940,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if (settings.seen117 || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -2987,7 +3035,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -3067,6 +3115,19 @@
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
     return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
   }
+  // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
+  function sheetViews() {
+    const learned = Object.entries(learn);
+    const rows = [['Bucket', 'Colour', 'Sub-buckets', 'Monthly budget', 'Your words', 'Learned from your fixes']];
+    for (const b of BUCKETS) {
+      const mine = [b.words, ...(b.subs || []).map(x => b.subWords && b.subWords[x] ? `${x}: ${b.subWords[x]}` : '')].filter(Boolean).join(' · ');
+      const fixes = learned.filter(([, v]) => v && v.bucket === b.id).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).slice(0, 60).map(([w, v]) => v.sub ? `${w} (${v.sub})` : w).join(', ');
+      const bud = (settings.budgets || {})[b.id];
+      rows.push([b.label, b.color || '', (b.subs || []).join(', '), bud > 0 ? money(bud) : '', mine, fixes]);
+    }
+    const mb = settings.monthBudget && settings.monthBudget.amount > 0 ? ` Your monthly budget: ${money(settings.monthBudget.amount)}.` : '';
+    return { Buckets: { rows, swatch: 1, widths: [150, 64, 260, 120, 320, 320], note: `From Sterling.${mb} Change your buckets in the app: this tab is rewritten when they change.` } };
+  }
   // 1.18: the few rates a Siri entry on your sheet may need (home currency per 1 unit), so it isn't counted 1:1 either
   function sheetRates() {
     const want = [...new Set(['USD', activeTrip() && activeTrip().currency, ...entries.slice(-300).map(e => e.currency)].filter(c => c && c !== HOME()))].slice(0, 12);
@@ -3122,6 +3183,9 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
+    const v = Number(j.v) || 0, was = settings.scriptV || 0;
+    if (v !== was) { if (v >= 118 && was < 118) settings.ctxAt = 0; settings.scriptV = v; persist(); }
     if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
@@ -3172,7 +3236,7 @@
         queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
         persist();
       }
-      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx() }); settings.ctxAt = Date.now(); }
+      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); settings.ctxAt = Date.now(); }
       settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
       if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
@@ -3343,9 +3407,9 @@
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; persist(); closeLayer(); render(); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -3370,6 +3434,12 @@
       case 'manyoff': case 'manyput': { const d = quickMany && quickMany[Number(el.dataset.i)]; if (d) { d.off = el.dataset.act === 'manyoff'; renderQuick(quickDraft); } break; }
       case 'manyone': joinMany(); break;
       case 'groupsplit': splitGroup(); break;
+      case 'wherepick': {
+        if (layer && layer.kind === 'review' && draft && draft.where) { readFields(); setWhere(draft, el.dataset.w); openReview(); break; }
+        const n = Number(el.dataset.n) || 0, d = (quickMany || (quickDraft ? [quickDraft] : [])).find(x => x && x.where && (x.scanN || 0) === n);
+        if (d) { setWhere(d, el.dataset.w); renderQuick(quickDraft); }
+        break;
+      }
       case 'curpick': { const c = el.dataset.c, l = el.dataset.l; const rs = (quickMany || (quickDraft ? [quickDraft] : [])).filter(d => d.curAsk && (!l || d.curAsk.local === l)); rs.forEach(d => setMoney(d, c)); if (rs[0]) curPickMem = { local: rs[0].curAsk.local, sel: c, at: Date.now() }; if (quickDraft) renderQuick(quickDraft); break; }
       case 'askkeep': askAnswer(false); break;
       case 'scanretry': { const j = scanJobs.find(x => x.n === Number(el.dataset.n)); if (j) { const was = scanStop; scanJobs.forEach(x => { if (x === j || (was && x.state === 'fail' && x.err === was)) { x.state = 'wait'; x.err = null; } }); scanStop = null; scanList(); pumpScans(); } break; }
@@ -3505,7 +3575,8 @@
         readFields();
         const recent = entries.slice(-200).map(e => e.currency).filter(c => c && c !== HOME());
         const opts = [...new Set([HOME(), activeTrip() && activeTrip().currency, 'USD', ...recent].filter(Boolean))].slice(0, 6);
-        draft.currency = opts[(opts.indexOf(draft.currency) + 1) % opts.length]; draft.rate = rateFor(draft.currency) || null;
+        draft.currency = whereWait(draft) ? opts[0] : opts[(opts.indexOf(draft.currency) + 1) % opts.length]; draft.rate = rateFor(draft.currency) || null;
+        if (draft.where) { const w = draft.where; w.pick = draft.currency === HOME() ? 'home' : draft.currency === w.trip ? 'trip' : 'other'; if (w.pick !== 'other') draft.tripTag = w.pick === 'trip'; } // picking the money here answers it too
         openReview(); wantRate(draft); break;
       }
       case 'addsplit': readFields(); draft.split = { person: '', share: draft.amount ? round2(draft.amount / 2) : null }; openReview(); break;

@@ -71,7 +71,7 @@ try:
     # ================= your two examples =================
     c, pg, errs = phone()
     pg.goto(BASE); pg.wait_for_timeout(300); nb = pg.evaluate("XT.STARTER_BUCKETS([])")
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70, 'THB': 2.5, 'AUD': 60}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70, 'THB': 2.5, 'AUD': 60}))
     say(pg, 'grab singapore $5')
     e = last(pg); sh = sheet_text(pg)
     check('"grab singapore $5" is saved as 5 Singapore dollars', e['currency'] == 'SGD' and e['origAmount'] == 5 and e['amount'] == 350, e)
@@ -87,7 +87,7 @@ try:
     check('no page errors (example 1)', not errs, errs); c.close()
 
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
     say(pg, 'flights to singapore 45000')
     sh = sheet_text(pg); e = last(pg)
     check('"flights to singapore 45000": Travel · Flights in rupees, and "Planning a trip to Singapore?"', (e['bucket'], e['sub'], e['currency'], e['amount']) == ('travel', 'Flights', 'INR', 45000) and 'Planning a trip to Singapore?' in sh, [e, sh])
@@ -116,7 +116,7 @@ try:
 
     # ================= when a planned trip's day comes =================
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'THB': 2.5}, trips=[{'id': 't_p', 'name': 'Bangkok · Dec', 'country': 'Thailand', 'countryId': 'th', 'currency': 'THB', 'place': 'Bangkok', 'start': D(0), 'end': D(4), 'who': 'solo', 'group': [], 'planned': True}]))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'THB': 2.5}, trips=[{'id': 't_p', 'name': 'Bangkok · Dec', 'country': 'Thailand', 'countryId': 'th', 'currency': 'THB', 'place': 'Bangkok', 'start': D(0), 'end': D(4), 'who': 'solo', 'group': [], 'planned': True}]))
     txt = pg.inner_text('#app')
     check('Home: "Your Bangkok trip starts today", with Start travel mode', 'Your Bangkok trip starts today' in txt, txt[:400])
     pg.click('[data-act=tripgolater]'); pg.wait_for_timeout(100)
@@ -131,7 +131,7 @@ try:
     # ================= "Not a trip" =================
     c, pg, errs = phone()
     # 1.18: a phone has today's rates; without one, Save now asks for it instead of counting baht or dollars 1:1
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70, 'THB': 2.5, 'USD': 85}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70, 'THB': 2.5, 'USD': 85}))
     # 1.18: the card asks which money first ("Rupees or Singapore dollars?"); the trip question no longer changes it
     if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]')
     pg.fill('#say', ''); pg.fill('#say', 'grab 12'); pg.wait_for_timeout(900); cd = pg.inner_text('#quickPreview')
@@ -149,7 +149,7 @@ try:
 
     # ================= Gemini spots what the rules miss =================
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'AUD': 60, 'THB': 2.5}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'AUD': 60, 'THB': 2.5}))
     pg.evaluate("localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')"); pg.reload(); pg.wait_for_timeout(800)
     GEM['taxi in darwin 30 dollars'] = {'type': 'expense', 'amount': 30, 'currency': 'AUD', 'bucket': 'personal', 'sub': 'Commute', 'title': 'Taxi in Darwin', 'confident': True, 'country': 'au'}
     GEM['songthaew to old town 80'] = {'type': 'expense', 'amount': 80, 'currency': 'INR', 'bucket': 'personal', 'sub': 'Commute', 'title': 'Songthaew', 'confident': True, 'country': 'th'}
@@ -168,14 +168,14 @@ try:
     pg.click('[data-act=tripaskplan][data-w=now]'); pg.wait_for_timeout(200); pg.click('[data-act=tripstart]'); pg.wait_for_timeout(300)
     e = last(pg); check('…started: the ride is 80 baht in the trip', e['currency'] == 'THB' and e['origAmount'] == 80 and e['amount'] == 200 and e['trip'], e)
     c.close(); c, pg, errs2 = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata'))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata'))
     pg.evaluate("localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')"); pg.reload(); pg.wait_for_timeout(800)
     say(pg, 'coffee 200', 2500); check('Gemini says home: no question, rupees', not sheet_text(pg) and last(pg)['currency'] == 'INR')
     check('no page errors (Gemini)', not errs and not errs2, errs + errs2); c.close()
 
     # ================= time zone =================
     c, pg, errs = phone(tzid='Asia/Singapore')
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
     txt = pg.inner_text('#app')
     check('phone on Singapore time, no trip: "Travelling in Singapore?"', 'Travelling in Singapore?' in txt, txt[:300])
     check('…and home time is NOT changed to Singapore (the old bug)', J(pg, "__ledger.settings.homeTz") == 'Asia/Kolkata')
@@ -186,12 +186,12 @@ try:
     pg.click('#app [data-act=tripend]'); pg.wait_for_timeout(200)
     check('ending the trip while still in Singapore keeps India as home time, and doesn\'t ask again', J(pg, "__ledger.settings.homeTz") == 'Asia/Kolkata' and 'Travelling in' not in pg.inner_text('#app'))
     c.close(); c, pg, errs2 = phone(tzid='Asia/Bangkok')
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata'))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata'))
     pg.click('[data-act=tzno]'); pg.wait_for_timeout(100)
     check('"Not travelling" hides it', 'Travelling in' not in pg.inner_text('#app'))
     pg.reload(); pg.wait_for_timeout(800); check('…and it stays hidden after reopening', 'Travelling in' not in pg.inner_text('#app'))
     c.close(); c, pg, errs3 = phone(tzid='Asia/Calcutta')
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata'))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata'))
     check('Calcutta and Kolkata are the same time zone: no card', 'Travelling' not in pg.inner_text('#app'))
     check('no page errors (time zone)', not errs and not errs2 and not errs3, errs + errs2 + errs3); c.close()
 

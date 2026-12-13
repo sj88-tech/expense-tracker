@@ -60,7 +60,7 @@ try:
     # 1. Singapore home with rates left from the first open (looked up for INR): the user's report
     c, pg, errs = phone(); nb = None
     pg.goto(BASE); pg.wait_for_timeout(300); nb = pg.evaluate("XT.STARTER_BUCKETS([])")
-    seed(pg, [], SG(buckets=nb, seen117=True, rates={'SGD': 64.5, 'USD': 85.2, 'EUR': 92.1}, rateDate=T))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True, rates={'SGD': 64.5, 'USD': 85.2, 'EUR': 92.1}, rateDate=T))
     s = S(pg)
     check('rates from another home currency are dropped and looked up again', s.get('ratesFor') == 'SGD' and 'SGD' not in s['rates'] and near(s['rates'].get('INR'), 1 / 66, 1e-5) and near(s['rates'].get('USD'), 1.35), s.get('rates'))
     card = typein(pg, 'Spent INR 1000 at Costa Coffee')
@@ -77,7 +77,7 @@ try:
     # 2. Both rate sources down: the card says so and Save asks for the rate; nothing is counted 1:1
     NET['er'] = NET['fr'] = False
     c, pg, errs = phone()
-    seed(pg, [], SG(buckets=nb, seen117=True))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True))
     card = typein(pg, 'spent INR 500 at Costa', 1800)
     check('no rate: the card says "Needs the INR rate", no made-up S$ figure', 'Needs the INR rate' in card and '≈' not in card, card)
     check('…and the button says Fix & save', 'Fix & save' in card, card)
@@ -95,7 +95,7 @@ try:
     # 3. second source when the first is down
     NET['er'] = False; NET['fr'] = True
     c, pg, errs = phone()
-    seed(pg, [], SG(buckets=nb, seen117=True))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True))
     s = S(pg)
     check('rates come from the second source when the first is down', s.get('ratesFor') == 'SGD' and near(s['rates'].get('INR'), 1 / 66, 1e-5), s.get('rates'))
     check('no page errors (3)', not errs, errs); c.close()
@@ -107,7 +107,7 @@ try:
             E('b2', D(-2), 'expense', 15.15, 'personal', 'Food', 'Chai', origAmount=1000, rate=0.015152),
             dict(E('b3', D(-3), 'expense', 852, 'personal', 'Shopping', 'Book', origAmount=10, rate=85.2), currency='USD'),
             dict(E('b4', D(-4), 'expense', 40, 'personal', 'Food', 'Lunch'), currency='SGD')]
-    seed(pg, ents, SG(buckets=nb, seen117=True))
+    seed(pg, ents, SG(buckets=nb, seen117=True, seen118=True))
     home = pg.inner_text('#app')
     check('Home card: 2 entries saved at the wrong rate (1 INR as 1 SGD)', '2 INR & USD entries were saved at the wrong rate (1 INR as 1 SGD)' in home, home[:500])
     pg.click('#app [data-act=ratefix]'); pg.wait_for_timeout(300)
@@ -130,7 +130,7 @@ try:
     # 5. India home (Swati): her rates stay; offline keeps the old USD rate
     NET['er'] = NET['fr'] = False
     c, pg, errs = phone()
-    seed(pg, [], IN(buckets=nb, seen117=True, rates={'USD': 85.5, 'SGD': 64.1}, usdRate=85.5, rateDate=D(-1)))
+    seed(pg, [], IN(buckets=nb, seen117=True, seen118=True, rates={'USD': 85.5, 'SGD': 64.1}, usdRate=85.5, rateDate=D(-1)))
     s = S(pg)
     check('India home, offline: her rates are kept', s['rates'].get('USD') == 85.5 and s['rates'].get('SGD') == 64.1 and s.get('ratesFor') == 'INR', s.get('rates'))
     card = typein(pg, '$10 coffee')
@@ -138,7 +138,7 @@ try:
     check('no page errors (5)', not errs, errs); c.close()
     NET['er'] = NET['fr'] = True
     c, pg, errs = phone()
-    seed(pg, [], IN(buckets=nb, seen117=True, rates={'USD': 85.5}, usdRate=85.5, rateDate=D(-1)))
+    seed(pg, [], IN(buckets=nb, seen117=True, seen118=True, rates={'USD': 85.5}, usdRate=85.5, rateDate=D(-1)))
     s = S(pg)
     check('India home, online: today’s rates come in', near(s['rates'].get('USD'), 85.47) and s.get('rateDate') == T and s.get('ratesFor') == 'INR', s.get('rates'))
 
@@ -155,7 +155,7 @@ try:
 
     # 7. switching the currency on the details page never keeps the old currency's rate
     c, pg, errs = phone()
-    seed(pg, [], SG(buckets=nb, seen117=True))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True))
     pg.click('#app [data-act=capture][data-m=type]') if pg.locator('#app [data-act=capture][data-m=type]').count() else None
     pg.wait_for_timeout(300)
     if not pg.is_visible('#f_amt'): J(pg, "document.querySelector('[data-act=manual]') && document.querySelector('[data-act=manual]').click()"); pg.wait_for_timeout(300)
@@ -169,7 +169,7 @@ try:
 
     # 8. maths and "and" on the check card (India home)
     c, pg, errs = phone(360)
-    seed(pg, [], IN(buckets=nb, seen117=True))
+    seed(pg, [], IN(buckets=nb, seen117=True, seen118=True))
     card = typein(pg, 'Spent INR 300 + INR 200 at Costa Coffee')
     check('"300 + 200" is one entry of ₹500 with the working shown', '₹500' in card and '300 + 200' in card and 'Costa' in card and 'entries' not in card, card)
     pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
@@ -211,7 +211,7 @@ try:
 
     # 9. Singapore home: rupees and "and", with and without rates
     c, pg, errs = phone()
-    seed(pg, [], SG(buckets=nb, seen117=True))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True))
     card = typein(pg, 'spent INR 300 and INR 200 at Costa Coffee')
     check('SGD home: one entry of ₹500 in rupees, never S$500', '₹500' in card and 'S$' in card and 'S$500' not in card and 'Make it 2 entries' in card, card)
     pg.click('#quickPreview [data-act=groupsplit]'); pg.wait_for_timeout(300); card = pg.inner_text('#quickPreview')
@@ -222,7 +222,7 @@ try:
     check('no page errors (9)', not errs, errs); c.close()
     NET['er'] = NET['fr'] = False
     c, pg, errs = phone()
-    seed(pg, [], SG(buckets=nb, seen117=True))
+    seed(pg, [], SG(buckets=nb, seen117=True, seen118=True))
     card = typein(pg, 'spent INR 300 and INR 200 at Costa Coffee', 1800)
     check('no rate: the joined entry says "Needs the INR rate" and Fix & save', card.count('Needs the INR rate') == 1 and 'Fix & save' in card, card)
     pg.click('#quickPreview [data-act=groupsplit]'); pg.wait_for_timeout(300); card = pg.inner_text('#quickPreview')
@@ -235,7 +235,7 @@ try:
 
     # 11. a total or a balance said with the amounts is left out, never counted twice
     c, pg, errs = phone()
-    seed(pg, [], IN(buckets=nb, seen117=True))
+    seed(pg, [], IN(buckets=nb, seen117=True, seen118=True))
     card = typein(pg, 'coffee 300 and cab 200, total 500', 1200)
     check('a total said at the end is left out: 2 entries · ₹500, Save all 2', '2 entries · ₹500' in card and 'Left out · Total · ₹500' in card and 'Save all 2' in card, card)
     pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)

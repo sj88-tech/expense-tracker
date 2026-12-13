@@ -71,7 +71,7 @@ try:
     pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(BASE); pg.wait_for_timeout(300); nb = pg.evaluate("XT.STARTER_BUCKETS([])")
     old = {'id': 'old1', 'date': T, 'type': 'expense', 'amount': 350, 'currency': 'INR', 'bucket': 'personal', 'sub': 'Food', 'title': 'Coffee · at Starbucks', 'createdAt': 1700000000000}
-    pg.evaluate(SEED, [[old], {'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'buckets': nb}]); pg.reload(); pg.wait_for_timeout(900)
+    pg.evaluate(SEED, [[old], {'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'buckets': nb}]); pg.reload(); pg.wait_for_timeout(900)
     card = lambda: pg.inner_text('#quickPreview')
     def wait_read(ms=8000):
       # the photos are fingerprinted first, then read: wait for the card, then for the reading to finish

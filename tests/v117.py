@@ -150,7 +150,7 @@ try:
     seed(pg, [E('k1', '2026-10-02', 'expense', 500, 'personal', 'Food', 'Tea'),
               E('m1', '2026-09-10', 'lent', 640, 'loans', None, 'Split: Cafe', person='Rahul', trip='t_old'),
               E('m2', '2026-09-10', 'lent', 300, 'loans', None, 'Lent', person='Meera')],
-         ST(buckets=nb, seen117=True, trips=[{'id': 't_old', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-08', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
+         ST(buckets=nb, seen117=True, seen118=True, trips=[{'id': 't_old', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-08', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
     pg.click('#app [data-act=trip]'); pg.wait_for_timeout(200)
     txt = pg.inner_text('#layer')
     check('start form: your own country is offered (trips at home)', pg.locator('[data-act=tripc][data-c=in]').count() == 1, txt[:300])
@@ -291,7 +291,7 @@ try:
     c, pg, errs = phone()
     pg.goto(BASE); pg.wait_for_timeout(300); nb = pg.evaluate("XT.STARTER_BUCKETS([])")
     seed(pg, [E('c1', '2026-09-08', 'expense', 640, 'personal', 'Food', 'Cafe 1947 lunch', trip='t_man'), E('o1', '2026-09-09', 'expense', 900, 'personal', 'Shopping', 'Shawl')],
-         ST(buckets=nb, seen117=True, trips=[{'id': 't_man', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-07', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
+         ST(buckets=nb, seen117=True, seen118=True, trips=[{'id': 't_man', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-07', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
     pg.click('#tabs [data-act=tab][data-v=stats]'); pg.wait_for_timeout(150)
     pg.click('#app [data-act=tripopen][data-id=t_man]'); pg.wait_for_timeout(150)
     pg.click('#layer [data-act=swopen]'); pg.wait_for_timeout(150)
@@ -332,7 +332,7 @@ try:
     pg.click('[data-act=undo]') if pg.locator('[data-act=undo]').count() else None
     # a file whose total doesn't add up is refused
     c.close(); c, pg, errs2 = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, trips=[{'id': 't_man', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-07', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, trips=[{'id': 't_man', 'name': 'Manali · Sep 2026', 'country': 'India', 'place': 'Manali', 'currency': 'INR', 'start': '2026-09-07', 'end': '2026-09-12', 'who': 'friends', 'group': ['Rahul', 'Priya']}]))
     pg.evaluate("window.__open=1"); pg.click('#tabs [data-act=tab][data-v=stats]'); pg.wait_for_timeout(100)
     pg.evaluate("document.querySelector('[data-act=sbucket][data-b=travel]') ? 0 : 0")
     pg.evaluate("(()=>{const b=document.createElement('button');b.dataset.act='swopen';b.dataset.id='t_man';document.body.appendChild(b);b.click()})()"); pg.wait_for_timeout(150)
@@ -352,7 +352,7 @@ try:
           {'id': 't_b', 'name': 'Kerala', 'place': 'Kerala', 'country': 'India', 'currency': 'INR', 'start': m + '-04', 'end': m + '-05', 'who': 'family', 'group': []}]
     seed(pg, [E('a1', m + '-01', 'expense', 6000, 'travel', 'Flights', 'Flight to Goa', trip='t_a'), E('a2', m + '-02', 'expense', 900, 'travel', 'Food', 'Fish thali', trip='t_a'),
               E('b1', m + '-04', 'expense', 5000, 'travel', 'Stay', 'Houseboat', trip='t_b'), E('x1', m + '-05', 'expense', 1200, 'travel', 'Flights', 'Visa run'),
-              E('p1', m + '-01', 'expense', 450, 'personal', 'Food', 'Swiggy'), E('p2', m + '-01', 'expense', 300, 'personal', 'Commute', 'Uber')], ST(buckets=nb, seen117=True, trips=TR))
+              E('p1', m + '-01', 'expense', 450, 'personal', 'Food', 'Swiggy'), E('p2', m + '-01', 'expense', 300, 'personal', 'Commute', 'Uber')], ST(buckets=nb, seen117=True, seen118=True, trips=TR))
     pg.click('#tabs [data-act=tab][data-v=stats]'); pg.wait_for_timeout(150)
     txt = pg.inner_text('#app')
     check('Stats still has spent vs earned, earned − spent, invested', all(x in txt for x in ['Spent vs earned', 'Earned − spent', 'Invested']), txt[:300])
@@ -382,7 +382,7 @@ try:
     c, pg, errs = phone()
     seed(pg, [E('g1', '2026-11-02', 'expense', 1500, 'gifts', 'Friends', 'Birthday gift for Anu', raw='birthday gift for anu 1500'),
               E('g2', '2026-11-03', 'expense', 2200, 'gifts', 'Others', 'Swiggy dinner treat', raw='swiggy dinner 2200'),
-              E('g3', '2026-11-04', 'expense', 700, 'gifts', 'Others', 'Qwzx', raw='qwzx 700')], ST(buckets=nb, seen117=True))
+              E('g3', '2026-11-04', 'expense', 700, 'gifts', 'Others', 'Qwzx', raw='qwzx 700')], ST(buckets=nb, seen117=True, seen118=True))
     pg.evaluate("document.querySelector('#app [data-act=settings]').click()"); pg.wait_for_timeout(150); pg.click('[data-act=setsec][data-s=buckets]'); pg.wait_for_timeout(100)
     pg.click('[data-act=editbucket][data-b=new]'); pg.wait_for_timeout(100)
     check('24 icons to pick from', pg.locator('[data-act=bicon]').count() == 24)

@@ -72,7 +72,7 @@ try:
             E('a2', D(-1), 'refund', 799, 'personal', 'Shopping', 'Myntra refund'),
             E('a3', D(-2), 'lent', 2000, 'loans', None, 'Lent to Rahul', person='Rahul'),
             E('a4', D(-3), 'borrowed', 1500, 'loans', None, 'Borrowed from Priya', person='Priya')]
-    seed(pg, ents, ST(buckets=nb, seen117=True))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True))
     pg.click('#tabs [data-act=tab][data-v=activity]'); pg.wait_for_timeout(200)
     caps = pg.inner_text('#app')
     check('a day with only a refund shows +₹799, not "−-₹799"', '+₹799' in caps and '−-' not in caps and '--₹' not in caps, caps[:600])

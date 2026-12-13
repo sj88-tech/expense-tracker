@@ -81,7 +81,7 @@ try:
             E('e', YDAY, 'expense', 2180, 'household', 'Groceries', 'DMart', createdAt=5), E('f', YDAY, 'lent', 300, 'loans', None, 'Lent', person='Rahul', createdAt=4)]
     c, pg, errs = phone()
     pg.goto(BASE); pg.wait_for_timeout(300); nb = pg.evaluate("XT.STARTER_BUCKETS([])")
-    seed(pg, ents, ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', budgets={'personal': 5000}))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', budgets={'personal': 5000}))
 
     # ---- Home rows (A): arrow by the name, row opens the expenses, chip sets a budget ----
     check('Home rows have an arrow next to the name', pg.locator('#app .brow[data-act=bopen] .bchev').count() >= 3)

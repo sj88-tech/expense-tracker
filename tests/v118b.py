@@ -34,7 +34,7 @@ try:
       c = b.new_context(viewport={'width': w, 'height': 844}); c.route('**/*', router)
       c.add_init_script("delete window.webkitSpeechRecognition")
       pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); return c, pg, errs
-    IN = lambda **k: dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True}, **k)
+    IN = lambda **k: dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True}, **k)
     def typein(pg, text, wait=700):
       if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]')
       pg.fill('#say', ''); pg.fill('#say', text); pg.wait_for_timeout(wait)

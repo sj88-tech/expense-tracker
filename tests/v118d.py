@@ -41,7 +41,7 @@ try:
       global nb
       pg.goto(BASE); pg.wait_for_timeout(300)
       if nb is None: nb = pg.evaluate("XT.STARTER_BUCKETS([])")
-      pg.evaluate(SEED, [ents or [], dict({'setupDone': True, 'name': 'Test', 'seen117': True, 'buckets': nb}, **st)]); pg.reload(); pg.wait_for_timeout(900)
+      pg.evaluate(SEED, [ents or [], dict({'setupDone': True, 'name': 'Test', 'seen117': True, 'seen118': True, 'buckets': nb}, **st)]); pg.reload(); pg.wait_for_timeout(900)
     IN = lambda **k: dict({'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'rates': RATES_IN}, **k)
     def typein(pg, text, wait=700):
       if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]')
@@ -82,7 +82,18 @@ try:
     t = J(pg, "__ledger.settings.trip"); e = [x for x in J(pg, "__ledger.entries") if x['id'] == eid][0]
     check('…the trip starts and the entry stays ₹400 as picked (it used to turn into S$400 ≈ ₹26,000)', t and e['trip'] == t['id'] and e['currency'] == 'INR' and e['amount'] == 400 and not e.get('origAmount'), [t, e])
     cd = typein(pg, 'MRT 2.50 in Singapore')
-    check('on a trip: no question (the trip decides)', 'Rupees or' not in cd and pg.locator('#quickPreview [data-act=curpick]').count() == 0, cd)
+    check('on a Singapore trip, a Singapore note: no question (the trip\'s own money)', 'Rupees or' not in cd and pg.locator('#quickPreview [data-act=curpick]').count() == 0, cd)
+    cd = typein(pg, 'taxi in Bangkok 300')
+    check('…a Bangkok note on that trip asks "Singapore dollars or baht?", the trip\'s money to start', 'Singapore dollars or baht?' in cd and on(pg, 'SGD') and 'S$300' in cd and '≈ ₹750' in cd, cd)
+    pg.click('#quickPreview [data-act=curpick][data-c=THB]'); pg.wait_for_timeout(200); cd = card(pg)
+    check('…tap baht: ฿300 ≈ ₹750 on the card', on(pg, 'THB') and '฿300 ≈ ₹750' in cd, cd)
+    pg.click('#quickPreview [data-act=quicksave]'); pg.wait_for_timeout(500)
+    e = last(pg)
+    check('…saved as 300 baht (₹750), on the Singapore trip', e['currency'] == 'THB' and e['origAmount'] == 300 and e['amount'] == 750 and e.get('trip') == t['id'], e)
+    cd = typein(pg, 'chai in delhi 20')
+    check('…a note naming home on that trip asks "Singapore dollars or rupees?"; the phone is on India time, so rupees to start', 'Singapore dollars or rupees?' in cd and on(pg, 'INR') and '≈ ₹1,300' in cd and '≈ S$0.31' in cd, cd)
+    cd = typein(pg, 'tuk tuk bangkok 1.50')
+    check('…"tuk tuk bangkok 1.50" on that trip: ฿1.50 is too little to be a fare, so no question (S$1.50)', pg.locator('#quickPreview [data-act=curpick]').count() == 0 and 'S$1.50' in cd, cd)
     check('no page errors (1)', not errs, errs); c.close()
 
     # ================= 2. good first guesses, lists, joined entries =================
@@ -130,6 +141,14 @@ try:
     pg.click('#quickPreview [data-act=curpick][data-c=INR]'); pg.wait_for_timeout(200)
     rows = pg.locator('#quickPreview .mrow').all_inner_texts()
     check('…"Rupees" in the box only switches the rows of that country', rows[other] == before and rows[mine].split('\n')[-1].strip().startswith('₹'), [q, before, rows])
+    cd = card(pg)
+    check('…and each country gets its own question: "Rupees or baht?" and "Rupees or Singapore dollars?"', cd.count('Rupees or baht?') == 1 and cd.count('Rupees or Singapore dollars?') == 1 and pg.locator('#quickPreview .askbox').count() == 2, cd)
+    pg.click('#quickPreview [data-act=curpick][data-l=THB][data-c=THB]'); pg.wait_for_timeout(200)
+    rows = pg.locator('#quickPreview .mrow').all_inner_texts()
+    check('…baht in the first box: the taxi is ฿300, the MRT stays S$2.50', len(rows) == 2 and '฿300' in rows[0] and 'S$2.50' in rows[1], rows)
+    pg.click('#quickPreview [data-act=curpick][data-l=SGD][data-c=INR]'); pg.wait_for_timeout(200)
+    rows = pg.locator('#quickPreview .mrow').all_inner_texts()
+    check('…rupees in the second box: the MRT is in rupees (₹3 on the row), the taxi stays ฿300', len(rows) == 2 and '฿300' in rows[0] and rows[1].split('\n')[-1].strip().startswith('₹') and 'S$' not in rows[1], rows)
     pg.click('#quickPreview [data-act=manyone]'); pg.wait_for_timeout(300); cd = card(pg)
     check('…Make it one entry from rows in different money: a rupee total, no money question', 'Rupees or' not in cd and pg.locator('#quickPreview [data-act=curpick]').count() == 0 and '₹' in cd, cd)
     cd = typein(pg, 'sashimi japan trip 400')

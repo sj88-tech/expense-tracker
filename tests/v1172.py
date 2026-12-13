@@ -73,7 +73,7 @@ try:
           {'id': 't_b', 'name': 'Kerala · Aug 2026', 'place': 'Kerala', 'country': 'India', 'countryId': 'in', 'currency': 'INR', 'start': '2026-08-01', 'end': '2026-08-05', 'who': 'solo', 'group': []}]
     ents = [E('a1', '2026-11-02', 'expense', 3000, 'travel', 'Food', 'Dinner', trip='t_a', group='g1', splitN=2, splitTotal=6000), E('a2', '2026-11-02', 'lent', 3000, 'loans', None, 'Split: Dinner', person='Rahul', trip='t_a', group='g1'),
             E('b1', '2026-08-02', 'expense', 9000, 'travel', 'Stay', 'Houseboat', trip='t_b'), E('h1', TODAY, 'expense', 450, 'personal', 'Food', 'Swiggy')]
-    seed(pg, ents, ST(buckets=nb, seen117=True, trips=TR, homeTz='Asia/Kolkata'))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True, trips=TR, homeTz='Asia/Kolkata'))
 
     # ---- 1: Undo where it happened ----
     pg.click('#app [data-act=limit][data-b=personal]'); pg.wait_for_timeout(100); pg.fill('#pickerSheet input', '5000'); pg.click('[data-act=limsave]'); pg.wait_for_timeout(200)
@@ -94,7 +94,7 @@ try:
     pg.evaluate("document.querySelectorAll('.overlay').forEach(()=>0)"); c.close()
 
     c, pg, errs2 = phone()
-    seed(pg, ents, ST(buckets=nb, seen117=True, trips=TR, homeTz='Asia/Kolkata'))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True, trips=TR, homeTz='Asia/Kolkata'))
     pg.click('#tabs [data-act=tab][data-v=stats]'); pg.wait_for_timeout(150); pg.click('#app [data-act=tripopen][data-id=t_a]'); pg.wait_for_timeout(150)
     pg.click('#layer [data-act=settle]'); pg.wait_for_timeout(100)
     pg.click('#pickerSheet [data-act=settledo][data-v=part]'); pg.wait_for_timeout(100)
@@ -108,7 +108,7 @@ try:
 
     # ---- 2: a quiet strip above the tabs ----
     c, pg, errs = phone()
-    seed(pg, ents, ST(buckets=nb, seen117=True, trips=TR, homeTz='Asia/Kolkata'))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True, trips=TR, homeTz='Asia/Kolkata'))
     pg.evaluate("document.querySelector('#app [data-act=settings]').click()"); pg.wait_for_timeout(150); pg.click('[data-act=setsec][data-s=buckets]'); pg.wait_for_timeout(100)
     pg.click('[data-act=addbackdefaults]') if pg.locator('[data-act=addbackdefaults]').count() else None; pg.wait_for_timeout(200)
     t = snack(pg)
@@ -124,7 +124,7 @@ try:
 
     # ---- 3: review screen ----
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata'))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata'))
     pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(100); pg.evaluate("(()=>{const b=document.createElement('button');b.dataset.act='toreview';document.querySelector('#layer .overlay').appendChild(b);b.click()})()"); pg.wait_for_timeout(100)
     check('3 nothing said: under the Speak box, no pop-up', 'Say or type something first' in pg.inner_text('#layer') and not at_top(pg) and not pg.is_visible('#toast'), pg.inner_text('#layer')[:200])
     pg.fill('#say', 'lunch'); pg.wait_for_timeout(800); pg.click('[data-act=quickedit]'); pg.wait_for_timeout(150)
@@ -138,7 +138,7 @@ try:
 
     # ---- 4: working… on the button ----
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', sheetUrl=URL))
+    seed(pg, [], ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', sheetUrl=URL))
     pg.evaluate("document.querySelector('#app [data-act=settings]').click()"); pg.wait_for_timeout(150); pg.click('[data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
     pg.fill('#sheetUrl', 'not a link'); pg.click('[data-act=saveurl]'); pg.wait_for_timeout(100)
     check('3 a wrong link: said under the link field', 'doesn’t look like' in pg.inner_text('#layer .errline'))
@@ -157,7 +157,7 @@ try:
 
     # ---- 5: Home cards ----
     c, pg, errs = phone()
-    seed(pg, ents, ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', trip={'id': 't_s', 'name': 'Singapore · Dec 2026', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'pack': 'sg', 'start': TODAY, 'end': None, 'who': 'friends', 'group': ['Rahul'], 'place': None}, rates={'SGD': 70}))
+    seed(pg, ents, ST(buckets=nb, seen117=True, seen118=True, homeTz='Asia/Kolkata', trip={'id': 't_s', 'name': 'Singapore · Dec 2026', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'pack': 'sg', 'start': TODAY, 'end': None, 'who': 'friends', 'group': ['Rahul'], 'place': None}, rates={'SGD': 70}))
     pg.evaluate("(()=>{const e=JSON.parse(localStorage.xt_entries);e.push({id:'s1',date:'"+TODAY+"',type:'expense',amount:741,currency:'SGD',origAmount:10.59,rate:70,bucket:'travel',sub:'Food',title:'Hawker',trip:'t_s',createdAt:5},{id:'s2',date:'"+TODAY+"',type:'lent',amount:300,currency:'INR',bucket:'loans',person:'Rahul',title:'Split',trip:'t_s',createdAt:6});localStorage.xt_entries=JSON.stringify(e)})()"); pg.reload(); pg.wait_for_timeout(800)
     pg.click('#app [data-act=tripend]'); pg.wait_for_timeout(300)
     txt = pg.inner_text('#app')

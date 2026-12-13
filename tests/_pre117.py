@@ -1,8 +1,8 @@
-# Tests written before 1.17 expect the app to open straight on Home. 1.17 shows a one-time "What's new" sheet
+# Tests written before 1.17 expect the app to open straight on Home. 1.17 and 1.18 show a one-time "What's new" sheet
 # to phones that were set up before it; this marks it as already seen on every page load, before the app runs
 # (and again after any start-up script a test adds, since those can create the settings).
 from playwright.sync_api._generated import Browser, BrowserContext
-FIX = "try{const s=JSON.parse(localStorage.getItem('xt_settings')||'null');if(s&&!s.seen117){s.seen117=true;localStorage.setItem('xt_settings',JSON.stringify(s))}}catch(e){}"
+FIX = "try{const s=JSON.parse(localStorage.getItem('xt_settings')||'null');if(s&&!(s.seen117&&s.seen118)){s.seen117=true;s.seen118=true;localStorage.setItem('xt_settings',JSON.stringify(s))}}catch(e){}"
 _orig = Browser.new_context
 _add = BrowserContext.add_init_script
 def _new_context(self, *a, **k):

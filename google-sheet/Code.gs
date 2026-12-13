@@ -289,13 +289,13 @@
     internet: { g: 'internet', in: '', sg: '' },
     electricity: { g: 'electricity|electric bill|power bill|light bill|electricity bill|utilities|utility bill', in: 'bijli|*bescom|*msedcl|tata power|*adani electricity|*bses|*tneb|*cesc|*torrent power|*uppcl', sg: 'sp services|sp group|*geneco|*senoko|*keppel electric' },
     grocery: {
-      g: 'grocery|groceries|grocer|supermarket|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|curd|apples|bananas|oranges|grapes|tomatoes|onions|potatoes|carrots|cucumbers|lemons|lentils|pulses|oats|yogurt|yoghurt|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
+      g: 'grocery|groceries|grocer|supermarket|toilet roll|toilet rolls|tissue roll|tissue rolls|kitchen roll|kitchen rolls|paper towel|paper towels|curry cut|curry cuts|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|curd|apples|bananas|oranges|grapes|tomatoes|onions|potatoes|carrots|cucumbers|lemons|lentils|pulses|oats|yogurt|yoghurt|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
       in: '*blinkit|*zepto|*instamart|swiggy instamart|*bigbasket|big basket|*dmart|d mart|d-mart|*jiomart|reliance fresh|reliance smart|more supermarket|*spencers|nature\'s basket|natures basket|kirana|sabzi|sabji|doodh|anda|atta|dal|ration|kela|kele|chawal|cheeni|namak|makhan|pyaz|pyaaz|tamatar|ghee|bb daily|*country delight|*milkbasket|flipkart minutes|*star bazaar|*ratnadeep',
       sg: '*fairprice|ntuc fairprice|ntuc|cold storage|*giant|*sheng siong|*redmart|don don donki|*donki|*mustafa|prime supermarket|wet market|*finest|*little farms'
     },
     food: {
-      g: 'food|lunch|dinner|breakfast|brunch|supper|snack|snacks|coffee|tea|latte|cappuccino|espresso|cold brew|juice|smoothie|cafe|café|coffee shop|restaurant|restaurants|eatery|diner|bistro|bakery|cake|pastry|pastries|dessert|desserts|ice cream|icecream|gelato|pizza|burger|burgers|sandwich|wrap|pasta|noodles|ramen|sushi|fries|steak|salad|soup|takeaway|take away|takeout|buffet|eat|ate|eating|eating out|meal|meals|street food|boba|bubble tea|milk tea|donut|doughnut|bagel|croissant|waffle|waffles|pancakes|shawarma|kebab|kebabs|tacos|burrito|dim sum|dumplings|bbq|barbecue|hotpot|hot pot|food court|canteen|cafeteria|tiffin|chai|*starbucks|*mcdonalds|*mcdonald\'s|*kfc|*subway|*dominos|*domino\'s|*pizza hut|*burger king|*costa|*dunkin|*tim hortons|*chipotle|*krispy kreme|*baskin robbins|*taco bell|*nandos|*nando\'s|*paul|*pret',
-      in: 'samosa|vada pav|pav bhaji|dosa|idli|thali|paratha|parantha|chaat|pani puri|golgappa|momos|momo|maggi|biryani|kulfi|jalebi|lassi|dhaba|chole bhature|kathi roll|rolls|khana|nashta|mithai|sweets|*chaayos|chai point|*haldiram|*haldirams|barbeque nation|*third wave|*blue tokai|cafe coffee day|ccd|*faasos|*behrouz|wow momo|*burger singh|*bikanervala|*social|*theobroma|*naturals ice cream|*keventers',
+      g: 'food|lunch|dinner|breakfast|brunch|supper|snack|snacks|coffee|tea|latte|cappuccino|espresso|cold brew|juice|smoothie|cafe|café|coffee shop|restaurant|restaurants|eatery|diner|bistro|bakery|cake|pastry|pastries|dessert|desserts|ice cream|icecream|gelato|pizza|burger|burgers|sandwich|wrap|pasta|noodles|ramen|sushi|fries|steak|salad|soup|takeaway|take away|takeout|buffet|eat|ate|eating|eating out|meal|meals|street food|boba|bubble tea|milk tea|donut|doughnut|bagel|croissant|waffle|waffles|pancakes|shawarma|kebab|kebabs|tacos|burrito|dim sum|dumplings|omelette|omelettes|omelet|omelets|curry|curries|pie|pies|tart|tarts|egg tart|milkshake|milkshakes|milk shake|sundae|brownie|brownies|muffin|muffins|cheesecake|crepe|crepes|risotto|lasagna|quesadilla|congee|fried rice|egg fried rice|chicken fried rice|veg fried rice|chicken rice|mixed rice|rice bowl|bbq|barbecue|hotpot|hot pot|food court|canteen|cafeteria|tiffin|chai|*starbucks|*mcdonalds|*mcdonald\'s|*kfc|*subway|*dominos|*domino\'s|*pizza hut|*burger king|*costa|*dunkin|*tim hortons|*chipotle|*krispy kreme|*baskin robbins|*taco bell|*nandos|*nando\'s|*paul|*pret',
+      in: 'samosa|vada pav|pav bhaji|dosa|idli|tikka|bhurji|pulao|pulav|manchurian|chowmein|chow mein|frankie|pakora|pakoras|pakoda|pakodas|bhajji|bhajiya|naan|kulcha|halwa|kheer|cutlet|cutlets|tikki|butter chicken|dal makhani|curd rice|lemon rice|jeera rice|ghee rice|coconut rice|tomato rice|tamarind rice|sambar rice|rasam rice|dal rice|dal chawal|rajma chawal|rajma rice|kadhi chawal|kadhi rice|chole chawal|chole rice|thali|paratha|parantha|chaat|pani puri|golgappa|momos|momo|maggi|biryani|kulfi|jalebi|lassi|dhaba|chole bhature|kathi roll|rolls|khana|nashta|mithai|sweets|*chaayos|chai point|*haldiram|*haldirams|barbeque nation|*third wave|*blue tokai|cafe coffee day|ccd|*faasos|*behrouz|wow momo|*burger singh|*bikanervala|*social|*theobroma|*naturals ice cream|*keventers',
       sg: 'kopi|teh|kaya toast|hawker|hawker centre|hawker center|kopitiam|chicken rice|laksa|nasi lemak|char kway teow|bak kut teh|prata|roti prata|satay|economy rice|cai fan|mala|yong tau foo|hokkien mee|fish soup|carrot cake|zi char|*toast box|*ya kun|*old chang kee|*bengawan solo|*jollibee|*mr bean|*koi|*liho|*gong cha|*chagee|*din tai fung|*jumbo seafood|*paradise dynasty|*crystal jade'
     },
     foodApp: { g: '*uber eats|*deliveroo|*doordash|*grubhub|*foodpanda|food delivery|*dominos|*domino\'s|*mcdonalds|*kfc', in: '*swiggy|*zomato|*eatsure|*magicpin|swiggy dineout|zomato order', sg: '*grabfood|grab food|*wolt' },
@@ -340,6 +340,15 @@
     maau: /\b(maau|mau|maau maau)\b/
   };
   /* ---------- matching ---------- */
+  // 1.18: words that make a dish of the ingredient words just before them: "fruit salad", "egg roll", "paneer tikka", "cheese pizza".
+  // The whole dish is food then, not groceries (a grocery shop named elsewhere in the note still says groceries).
+  const DISH_HEADS = new Set(('salad sandwich omelette omelet curry tikka makhani masala bhurji biryani pulao pulav pizza burger soup cake cheesecake ' +
+    'pie tart shake milkshake smoothie paratha parantha dosa pav chaat kebab manchurian noodles pasta chowmein frankie momo dumpling pakora pakoda ' +
+    'bhaji bhajji bhajiya vada sundae sushi wrap bowl platter thali naan kulcha toast fritter fry halwa kheer raita tadka puff custard wedge maggi ' +
+    'roll ring porridge congee risotto lasagna stew taco burrito quesadilla crepe pancake waffle muffin brownie brownies croissant bagel donut doughnut ' +
+    'nugget finger cutlet samosa patty tikki tea coffee juice chai lassi').split(' '));
+  // grocery words that name the shop or the shopping, not something in a dish
+  const NOT_INGREDIENT = new Set('grocery groceries grocer supermarket provisions kirana ration'.split(' '));
   let REGIONS = ['in'];
   function setRegions(list) { if (Array.isArray(list) && list.length) { REGIONS = [...new Set(list.map(x => String(x).toLowerCase()))]; DET_CACHE.k = null; } }
   const norm = s => ' ' + String(s || '').toLowerCase().replace(/[’`]/g, "'").replace(/'/g, '').replace(/[-.]/g, ' ').replace(/[^a-z0-9&+₹$ ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
@@ -348,7 +357,7 @@
   function lexIndex() {
     const key = REGIONS.slice().sort().join(',');
     if (INDEXES[key]) return INDEXES[key];
-    const single = new Map(), phrases = [], fuzzy = [];
+    const single = new Map(), phrases = [], fuzzy = [], ingr = new Set();
     for (const c in LEX) {
       const parts = [LEX[c].g].concat(REGIONS.map(r => LEX[c][r] || ''));
       for (const p of parts) for (let term of p.split('|')) {
@@ -357,13 +366,13 @@
         const n = norm(term).trim(); if (!n) continue;
         if (n.includes(' ')) phrases.push([n, c]);
         else {
-          for (const k of new Set([n, stem(n)])) { if (!single.has(k)) single.set(k, new Set()); single.get(k).add(c); }
+          for (const k of new Set([n, stem(n)])) { if (!single.has(k)) single.set(k, new Set()); single.get(k).add(c); if (c === 'grocery' && !brand && !NOT_INGREDIENT.has(n)) ingr.add(k); }
           if (brand && n.length >= 5) fuzzy.push([n, c]);
         }
       }
     }
     phrases.sort((a, b) => b[0].length - a[0].length);
-    return (INDEXES[key] = { single, phrases, fuzzy });
+    return (INDEXES[key] = { single, phrases, fuzzy, ingr });
   }
   function near(a, b, max) {
     if (Math.abs(a.length - b.length) > max || a[0] !== b[0]) return false;
@@ -382,7 +391,7 @@
     if (DET_CACHE.k === k) return DET_CACHE.v;
     const ix = lexIndex();
     const toks = norm(text).trim().split(' ').filter(Boolean);
-    const used = new Array(toks.length).fill(false);
+    const used = new Array(toks.length).fill(false), pcat = new Array(toks.length).fill(null);
     const found = new Map();
     const add = (c, pos) => { if (!found.has(c) || found.get(c) > pos) found.set(c, pos); };
     const stemmed = toks.map(stem);
@@ -391,8 +400,18 @@
       for (let i = 0; i + pw.length <= toks.length; i++) {
         let ok = true;
         for (let j = 0; j < pw.length; j++) if (used[i + j] || (toks[i + j] !== pw[j] && stemmed[i + j] !== ps[j])) { ok = false; break; }
-        if (ok) { add(c, i); for (let j = 0; j < pw.length; j++) used[i + j] = true; }
+        if (ok) { add(c, i); for (let j = 0; j < pw.length; j++) { used[i + j] = true; pcat[i + j] = c; } }
       }
+    }
+    // a dish named after what's in it: the ingredient words (up to two) just before a dish word go with it, as food
+    for (let i = 1; i < toks.length; i++) {
+      const head = pcat[i] === 'food' ? pcat[i - 1] !== 'food' : !used[i] && (DISH_HEADS.has(toks[i]) || DISH_HEADS.has(stemmed[i]));
+      if (!head) continue;
+      let j = i - 1;
+      while (j >= 0 && i - j <= 2 && !used[j] && (ix.ingr.has(toks[j]) || ix.ingr.has(stemmed[j]))) j--;
+      if (j === i - 1) continue;
+      for (let k = j + 1; k <= i; k++) used[k] = true;
+      add('food', j + 1);
     }
     toks.forEach((w, i) => {
       if (used[i]) return;
@@ -1466,7 +1485,8 @@
       if (place) a = { id: place.id, country: place.country, cur: place.cur, place: place.place, how: 'place' };
       else if (viaCur) a = { id: viaCur.id, country: viaCur.name, cur: viaCur.cur, place: null, how: 'currency' };
       else if (packCountry) a = { id: packCountry.id, country: packCountry.name, cur: packCountry.cur, place: null, how: 'word' };
-      if (a && (a.id !== home || booking || tripWord)) { a.booking = booking; a.home = a.id === home; a.curSaid = !!named || /\$|\bdollars?\b|\bbucks\b/.test(tt); d.away = a; }
+      // on a trip, a place at home counts too: its money isn't the trip's
+      if (a && (a.id !== home || booking || tripWord || ctx.onTrip)) { a.booking = booking; a.home = a.id === home; a.curSaid = !!named || /\$|\bdollars?\b|\bbucks\b/.test(tt); d.away = a; }
     }
     return d;
   }
@@ -1474,7 +1494,7 @@
     ctx = ctx || {};
     const today = ctx.today || new Date();
     const people = ctx.people || [];
-    const sources = ctx.incomeSources || ['Taco', 'Qualtivate'];
+    const sources = ctx.incomeSources || ['Salary'];
     const learn = ctx.learn || {};
     const t = ' ' + String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim() + ' ';
     const tt = t.trim();
@@ -1851,17 +1871,20 @@
       (c.corrections && c.corrections.length ? 'The user corrected these before; follow their preferences:\n' + c.corrections.map(function (x) { return '- "' + x.t + '" -> ' + x.b + (x.s ? ' / ' + x.s : ''); }).join('\n') : '')
     ].join('\n');
   }
-  // Receipts: the same fields as a spoken entry, plus the shop and the items bought.
+  // Receipts: the same fields as a spoken entry, plus the shop and the items bought, and (1.18) whether the bill shows its
+  // currency: on a trip, a bill that doesn't is asked about ("Where is this bill from?") instead of guessed.
   const SCAN_SCHEMA = JSON.parse(JSON.stringify(AI_SCHEMA));
   SCAN_SCHEMA.properties.shop = { type: 'STRING', nullable: true };
   SCAN_SCHEMA.properties.items = { type: 'ARRAY', items: { type: 'STRING' } };
   SCAN_SCHEMA.properties.isBill = { type: 'BOOLEAN' };
-  SCAN_SCHEMA.required = ['type', 'bucket', 'title', 'confident', 'isBill'];
+  SCAN_SCHEMA.properties.currencyShown = { type: 'BOOLEAN' };
+  SCAN_SCHEMA.required = ['type', 'bucket', 'title', 'confident', 'isBill', 'currencyShown'];
   function scanSystem(c) {
     return aiSystem(c) + '\n' + [
       'The user sent a PHOTO of a bill, receipt, invoice or payment screenshot instead of words. Read it carefully.',
       'isBill: false if the image is not a bill, receipt, invoice or payment confirmation.',
       'type: "expense" (or "refund" if it is clearly a refund). amount: the final total actually paid (after tax, discounts and tips), not a subtotal. currency: the ISO code printed or implied by the bill.',
+      'currencyShown: true if the bill itself shows its currency: a currency symbol, code or word with the amounts (like ₹, Rs, S$, $, ฿, ¥, "baht"), or a shop address or phone number in one country. false if nothing on the bill shows it and the currency is a guess.',
       'date: the bill date as YYYY-MM-DD if printed, else null. shop: the shop or company name as printed, in normal capitalisation.',
       'title: 2 to 4 words, like "DMart groceries" or "Dinner at Toit". items: up to 12 short item names in plain English, without prices. note: null.'
     ].join('\n');
@@ -1912,6 +1935,7 @@ var XT = globalThis.XT;
 var HEAD = XT.SHEET_HEAD;
 var INR = '[>=10000000]₹##\\,##\\,##\\,##0;[>=100000]₹##\\,##\\,##0;₹##,##0';
 var BG = '#0B0C0E', CARD = '#15171A', TEXT = '#E6E8EB', MUTED = '#9AA0A6', LINE = '#2A2D32';
+var SCRIPT_V = 118; // 1.18: the app reads this, so it never sends this script something it can't handle
 
 function setup() {
   var ss = SpreadsheetApp.getActive();
@@ -2010,9 +2034,9 @@ function doGet(e) {
     var props = PropertiesService.getScriptProperties(), bl = null, cx = null;
     try { bl = JSON.parse(readBig(props, 'buckets') || 'null'); } catch (_) {}
     try { cx = JSON.parse(props.getProperty('ctx') || 'null'); } catch (_) {}
-    return json({ ok: true, entries: out, buckets: bl, ctx: cx, ai: !!aiKey() });
+    return json({ ok: true, entries: out, buckets: bl, ctx: cx, ai: !!aiKey(), v: SCRIPT_V });
   }
-  return json({ ok: true, app: 'sterling' });
+  return json({ ok: true, app: 'sterling', v: SCRIPT_V });
 }
 
 function doPost(e) {
@@ -2022,6 +2046,9 @@ function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
     if (body.say !== undefined) return json(fromShortcut(body));
+    // 1.18: only a sync (it carries ops) saves your settings. Anything this script doesn't know is turned away, so a
+    // newer app can never overwrite them by mistake.
+    if (!Array.isArray(body.ops)) return json({ ok: false, error: 'unknown' });
     if (body.ctx) {
       var props = PropertiesService.getScriptProperties();
       if (body.ctx.buckets) { writeBig(props, 'buckets', JSON.stringify(body.ctx.buckets)); delete body.ctx.buckets; }
@@ -2030,8 +2057,9 @@ function doPost(e) {
       while (str.length > 8800 && learnKeys.length) { delete body.ctx.learn[learnKeys.pop()]; str = JSON.stringify(body.ctx); }
       if (str.length <= 8800) props.setProperty('ctx', str);
     }
-    applyOps(body.ops || []);
-    return json({ ok: true, applied: (body.ops || []).length });
+    applyOps(body.ops);
+    var vr = null; if (body.views) { try { vr = writeViews(body.views); } catch (err) { vr = { error: String(err && err.message || err) }; } }
+    return json({ ok: true, applied: body.ops.length, views: vr });
   } catch (err) {
     return json({ ok: false, error: String(err && err.message || err) });
   } finally {
@@ -2067,6 +2095,49 @@ function applyOps(ops) {
   toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { log.deleteRow(r); });
 }
 
+// 1.18: tabs the app keeps up to date (Buckets for now), so a new tab later needs no new script. It writes only tabs it
+// made itself (marked inside the sheet), never Log, Dashboard, People or a tab of yours with the same name, and only text
+// and numbers: nothing it writes can become a formula.
+var VIEW_NEVER = { log: 1, dashboard: 1, people: 1 };
+function writeViews(views) {
+  var ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties(), out = {};
+  Object.keys(views || {}).slice(0, 5).forEach(function (name) {
+    var v = views[name];
+    if (!/^[A-Za-z][A-Za-z0-9 ]{0,29}$/.test(name) || VIEW_NEVER[name.toLowerCase()] || !v || !Array.isArray(v.rows) || !v.rows.length) { out[name] = 'refused'; return; }
+    var rows = v.rows.slice(0, 300).map(function (r) { return Array.isArray(r) ? r.slice(0, 12) : []; });
+    var w = Math.max.apply(null, rows.map(function (r) { return r.length; }).concat([1]));
+    var sw = typeof v.swatch === 'number' && v.swatch >= 0 && v.swatch < w ? Math.floor(v.swatch) : -1;
+    var hex = function (x) { return /^#[0-9A-Fa-f]{6}$/.test(String(x)); };
+    var cells = rows.map(function (r, i) { var o = []; for (var j = 0; j < w; j++) o.push(i > 0 && j === sw && hex(r[j]) ? '' : viewCell(r[j])); return o; });
+    var bgs = rows.map(function (r, i) { var o = []; for (var j = 0; j < w; j++) o.push(i === 0 ? CARD : j === sw && hex(r[j]) ? String(r[j]) : BG); return o; });
+    var note = v.note ? viewCell(String(v.note).slice(0, 300)) : '';
+    var widths = Array.isArray(v.widths) ? v.widths.slice(0, w).map(function (x) { return Math.max(40, Math.min(600, Number(x) || 120)); }) : [];
+    var sh = ss.getSheetByName(name);
+    if (sh && !madeHere(sh)) { out[name] = 'yours'; return; } // a tab of yours with this name: never touched
+    var sig = viewHash(JSON.stringify([cells, bgs, note, widths]));
+    if (sh && props.getProperty('view_' + name) === sig) { out[name] = 'same'; return; }
+    if (!sh) { sh = ss.insertSheet(name, ss.getNumSheets()); sh.addDeveloperMetadata('sterlingView', name); } // after your tabs
+    sh.clear();
+    sh.getRange(1, 1, Math.max(cells.length + 4, 40), Math.max(w, 8)).setBackground(BG).setFontColor(TEXT);
+    var all = sh.getRange(1, 1, cells.length, w);
+    all.setValues(cells); all.setBackgrounds(bgs); all.setWrap(true); all.setVerticalAlignment('top');
+    sh.getRange(1, 1, 1, w).setFontWeight('bold');
+    widths.forEach(function (x, j) { sh.setColumnWidth(j + 1, x); });
+    if (note) sh.getRange(cells.length + 2, 1).setValue(note).setFontColor(MUTED);
+    sh.setFrozenRows(1); sh.setHiddenGridlines(true);
+    props.setProperty('view_' + name, sig);
+    out[name] = 'written';
+  });
+  return out;
+}
+function viewCell(x) {
+  if (typeof x === 'number' && isFinite(x)) return x;
+  var t = x == null ? '' : String(x).replace(/[\u0000-\u001f]/g, ' ').slice(0, 500);
+  return /^[=+\-@]/.test(t) ? "'" + t : t; // text stays text, never a formula
+}
+function madeHere(sh) { return sh.getDeveloperMetadata().some(function (m) { return m.getKey() === 'sterlingView'; }); }
+function viewHash(str) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8)); }
+
 function rupees(n) { var s = String(Math.round(Math.abs(n))); var last3 = s.slice(-3), rest = s.slice(0, -3); return '₹' + (rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' : '') + last3; }
 
 // Called by the Siri shortcut: {say: "...", commit: false} returns a preview, commit: true saves it.
@@ -2079,7 +2150,7 @@ function fromShortcut(body) {
   var text = String(body.say || '').trim();
   if (!text) return { ok: false, summary: 'I didn’t hear anything.' };
   var home = /^[A-Z]{3}$/.test(ctx.home || '') ? ctx.home : 'INR';
-  var pctx = { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: XT.cleanLearn(ctx.learn || {}) };
+  var pctx = { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Salary'], learn: XT.cleanLearn(ctx.learn || {}) };
   if (home !== 'INR') {
     var DOL = { USD: 1, SGD: 1, AUD: 1, CAD: 1, HKD: 1, NZD: 1 };
     pctx.currency = home; pctx.dollar = DOL[home] ? home : 'USD'; pctx.homeCountry = ctx.homeCountry || 'in'; pctx.homePack = ctx.homePack || 'in';
