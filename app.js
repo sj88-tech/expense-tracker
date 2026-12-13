@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.17.4';
+  const VERSION = '1.17.5';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -66,6 +66,8 @@
   const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
   // with paise when there are any (splits: ₹333.33)
   const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const dayTot = n => n > 0.004 ? '−' + money(n) : n < -0.004 ? '+' + money(-n) : ''; // 1.17.5: a day of refunds is money back
   const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + curSym(HOME()) + v.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); };
   // how much of your home currency one unit of `c` is worth
   function rateFor(c) {
@@ -528,7 +530,7 @@
     const chips = [['all', 'All'], ['spend', 'Spend'], ['income', 'Income'], ['loans', 'Loans'], ['invest', 'Invest']].map(([k, l]) => `<button class="${ui.actFilter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${l}</button>`).join('');
     const body = Object.keys(groups).map(d => {
       const sp = groups[d].reduce((s, e) => s + effect(e).spend, 0);
-      return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${sp ? '−' + money(sp) : ''}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
+      return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${dayTot(sp)}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
     }).join('');
 
     return `<div class="col">
@@ -607,7 +609,7 @@
         ${kinds.map(([k, v]) => `<button class="legrow" data-act="tripkind" data-k="${esc(k)}" style="display:block;width:100%;padding:6px 0;${ui.tripKind && ui.tripKind !== k ? 'opacity:.45' : ''}"><span class="between small"><span>${esc(k)}</span><span class="num">${money(v)}</span></span><span class="bar" style="display:block;margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:#8FB3D9"></i></span></button>`).join('')}</div>` : ''}
       ${settleCard(t)}
       ${who === 'friends' ? `<button class="btn ghost" data-act="swopen" data-id="${esc(id)}">Import from Splitwise</button>` : ''}
-      ${list.length ? Object.keys(groups).map(day => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(day))}</span><span class="num" style="letter-spacing:0">−${money(groups[day].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${groups[day].map(entryRow).join('')}</div>`).join('')
+      ${list.length ? Object.keys(groups).map(day => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(day))}</span><span class="num" style="letter-spacing:0">${dayTot(groups[day].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${groups[day].map(entryRow).join('')}</div>`).join('')
         : `<div class="card small muted">${ui.tripKind ? 'Nothing here.' : active ? 'Nothing logged yet. Anything you say now goes into this trip.' : 'No expenses on this trip.'}</div>`}
       ${active ? `<div class="cap">While you're away</div><div class="list">
           ${t.currency !== HOME() ? `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${esc(t.currency)}</label><input data-rate="${esc(t.currency)}" inputmode="decimal" value="${esc(rateFor(t.currency) || '')}" placeholder="rate"></div>` : ''}
@@ -956,7 +958,7 @@
       <div class="between"><h1>Stats</h1><div class="seg" style="width:160px"><button class="${!yearMode ? 'on' : ''}" data-act="speriod" data-p="month">Month</button><button class="${yearMode ? 'on' : ''}" data-act="speriod" data-p="year">Year</button></div></div>
       ${monthPill(yearMode ? 'year' : 'month', yearMode ? 'statsy' : 'stats', String(label), canNext)}
       <div class="card" style="display:flex;gap:16px;align-items:center">
-        <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:10px">Spent</div><div class="num" style="font-size:17px;font-weight:500">${esc(curSym(HOME()).trim())}${kfmt(t.spend)}</div></div></div>
+        <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:11px">Spent</div><div class="num" style="font-size:17px;font-weight:500">${esc(curSym(HOME()).trim())}${kfmt(t.spend)}</div></div></div>
         <div class="legend">${legend || '<div class="small muted">No spending yet</div>'}</div>
       </div>
       ${drill}
@@ -1170,7 +1172,7 @@
   const crumb = name => name ? `<div class="crumb">from ${esc(name)}</div>` : '';
   function monthPill(act, ctx, label, canNext) {
     return `<div class="mpill"><button class="ar" data-act="${act}" data-n="-1" aria-label="Previous">${ICON.left}</button>
-      <button class="mid" data-act="mpick" data-k="${ctx}" aria-label="${esc(label)}: pick a ${/y$/.test(ctx) ? 'year' : 'month'}">${esc(label)}<span class="caret">⌄</span></button>
+      <button class="mid" data-act="mpick" data-k="${ctx}" aria-label="${esc(label)}: pick a ${/y$/.test(ctx) ? 'year' : 'month'}">${esc(label)}</button>
       <button class="ar" data-act="${act}" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled'}>${ICON.right}</button></div>`;
   }
   let mpick = null; // { k, y }
@@ -1231,7 +1233,7 @@
       ${isTravel ? `<div class="seg"><button class="${tab === 'trips' ? 'on' : ''}" data-act="bvtab" data-t="trips">Trips</button><button class="${tab === 'subs' ? 'on' : ''}" data-act="bvtab" data-t="subs">Spent on</button><button class="${tab === 'who' ? 'on' : ''}" data-act="bvtab" data-t="who">Who with</button></div>` : ''}
       ${rows.length ? `<div class="card"><div class="between" style="margin-bottom:8px"><span style="font-weight:600">${tab === 'trips' ? 'Trips' : tab === 'who' ? 'Who you went with' : 'Spent on'}</span>${ui.bvSub ? '<button class="minilink" data-act="bvsub" data-k="">Show all</button>' : `<span class="small muted">tap to ${tab === 'trips' ? 'open' : 'filter'}</span>`}</div>
         ${rows.map(([k, v]) => { const tid = tab === 'trips' && tripIdByName[k]; return `<button class="legrow" ${tid ? `data-act="tripopen" data-id="${esc(tid)}"` : `data-act="bvsub" data-k="${esc(k)}"`} style="display:block;width:100%;padding:6px 0;${ui.bvSub && ui.bvSub !== k ? 'opacity:.45' : ''}"><span class="between small"><span>${tab === 'trips' && tid ? '✈ ' : ''}${esc(k)}${tid ? ` <span class="whochip ${tripWho(tripById(tid))}" style="margin-left:4px">${WHO[tripWho(tripById(tid))]}</span>` : ''}</span><span class="row" style="gap:6px"><span class="num">${money(v)}</span>${tid ? `<span class="muted">${ICON.chev}</span>` : ''}</span></span><span class="bar" style="display:block;margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:${bi.color}"></i></span></button>`; }).join('')}</div>` : ''}
-      ${list.length ? Object.keys(days).map(d => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">−${money(days[d].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${days[d].map(entryRow).join('')}</div>`).join('')
+      ${list.length ? Object.keys(days).map(d => `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${dayTot(days[d].reduce((x, e) => x + effect(e).spend, 0))}</span></div><div class="list">${days[d].map(entryRow).join('')}</div>`).join('')
         : `<div class="card small muted">Nothing in ${esc(bi.label)} for ${esc(label)}.</div>`}
     </div>`;
   }
@@ -1256,8 +1258,8 @@
     return `<div class="col" style="gap:14px">
       <h1>People</h1>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${open.filter(p => p.net > 0).length} people</div></div>
-        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? open.filter(p => p.net < 0).length + ' people' : 'All clear'}</div></div>
+        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
+        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
       </div>
       <div class="cap">Open</div>
       ${open.length ? `<div class="list">${open.map(row).join('')}</div>` : '<div class="card empty">No open loans. Say “Lent Rahul 2,000” to add one.</div>'}
@@ -1780,12 +1782,13 @@
       <div class="list">${fields}</div>
       ${split}
       ${tripChip(d) ? `<div>${tripChip(d)}</div>` : ''}
-      ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Fixes teach the parser.</div>'}
+      ${d.warnBucket || d.warnPerson || d.warnAmount ? '<div class="small" style="color:var(--warn)">Highlighted fields need a check.</div>' : '<div class="small muted">Tap any row to fix it. Sterling learns from your fixes.</div>'}
       <div style="flex:1"></div>
       <button class="btn" data-act="save">${editingId ? 'Save changes' : 'Save entry'}</button>
       ${editingId ? '<button class="btn danger" data-act="delete" id="delBtn">Delete entry</button>' : d.manual ? '' : d.fromScan ? '<button class="btn ghost" data-act="again">Scan again</button>' : '<button class="btn ghost" data-act="again">Record again</button>'}
     </div>`;
     updateDerived();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitAmt($('#f_amt'))); // measure again once the font is in
   }
   function readFields() {
     const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
@@ -1798,10 +1801,21 @@
     const s = v('f_sub'); if (s !== null) draft.sub = s;
     if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
   }
+  // 1.17.5: size the big amount to its real text width (digits are wider than "ch" on iPhone), with room for the cursor
+  function fitAmt(ai) {
+    if (!ai) return; const cs = getComputedStyle(ai);
+    const cx = fitAmt.cx || (fitAmt.cx = document.createElement('canvas').getContext('2d'));
+    cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const t = ai.value || ai.placeholder || '0';
+    const room = Math.max(120, (ai.closest('.big-amt') || document.body).clientWidth - 56); // leave space for the currency button
+    let size = 48, w = 0;
+    for (; size >= 28; size -= 2) { cx.font = `${cs.fontWeight} ${size}px ${cs.fontFamily}`; w = cx.measureText(t).width - size / 32 * t.length + 28; if (w <= room) break; }
+    ai.style.fontSize = size + 'px'; ai.style.width = Math.ceil(Math.min(w, room)) + 'px';
+  }
   function updateDerived() {
     if (!draft) return;
     readFields();
-    const ai = $('#f_amt'); if (ai) ai.style.width = Math.max(2, (ai.value || '0').length + 0.5) + 'ch';
+    fitAmt($('#f_amt'));
     const eq = $('#inrEq'); if (eq) eq.textContent = draft.amount && draft.rate ? money(draft.amount * draft.rate) : money(0);
     const si = $('#splitInfo');
     if (si && draft.split) {
@@ -2169,7 +2183,7 @@
       body = `${head('Advanced')}
       <div class="list">
         <div class="field"><label>Your name</label><input id="s_name" value="${esc(settings.name || '')}" placeholder="First name" autocapitalize="words"></div>
-        <div class="field"><label style="color:var(--text)">Open straight to Speak</label><button class="switch" role="switch" aria-checked="${!!settings.quickLaunch}" aria-label="Open straight to Speak" data-act="qlaunch"><span></span></button></div>
+        <div class="field"><label style="color:var(--text);cursor:pointer;flex:1;align-self:stretch;display:flex;align-items:center" data-act="qlaunch">Open straight to Speak</label><button class="switch" role="switch" aria-checked="${!!settings.quickLaunch}" aria-label="Open straight to Speak" data-act="qlaunch"><span></span></button></div>
       </div>
       <div class="small muted" style="margin-top:-8px;line-height:1.5">When on, Sterling opens on the Speak screen instead of Home.</div>
       <div class="card between"><span class="small">Learned ${learnCount} word${learnCount === 1 ? '' : 's'} from your fixes</span>${learnCount ? '<button class="link" data-act="resetlearn">Clear</button>' : ''}</div>
@@ -2865,7 +2879,7 @@
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${p.moves.filter(m => m[1] === 'travel').length} entries now in Travel` : 'Done'); break; }
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
       case 'wnkeep': settings.seen117 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
       case 'wnok': settings.seen117 = true; persist(); closeLayer(); render(); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
@@ -2894,7 +2908,7 @@
       case 'erase': {
         const waiting = settings.sheetUrl && queue.length ? ` ${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet and will be lost.` : '';
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
-        if (!confirm(`Erase all ${entries.length} entries and your settings from this phone?${keep}${waiting}`)) break;
+        if (!confirm(`Erase all ${plural(entries.length, 'entry', 'entries')} and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
         try { Object.values(K).concat([GK, GM, 'xt_seen']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
@@ -3210,6 +3224,11 @@
       }
     }
   });
+  // 1.17.5: tapping a number box puts the cursor at the end, so backspace works at once
+  document.addEventListener('focusin', ev => {
+    const t = ev.target; if (!(t instanceof HTMLInputElement) || t.inputMode !== 'decimal') return;
+    setTimeout(() => { try { if (document.activeElement === t && t.selectionStart === t.selectionEnd) { const n = t.value.length; t.setSelectionRange(n, n); } } catch (e) { /* some inputs have no selection */ } }, 0);
+  });
   let previewTimer = null; let searchTimer = null;
   document.addEventListener('input', ev => {
     const t = ev.target;
@@ -3241,7 +3260,7 @@
 
     if (t.id === 'homeCountry') {
       const c = countryById(t.value); if (!c) return;
-      if (c[2] !== HOME() && entries.length && !confirm(`Your ${entries.length} entries are stored in ${HOME()}. Switch your home currency to ${c[2]}? Old amounts stay as they are; new ones are kept in ${c[2]}.`)) { t.value = settings.homeCountry; return; }
+      if (c[2] !== HOME() && entries.length && !confirm(`Your ${plural(entries.length, 'entry', 'entries')} are stored in ${HOME()}. Switch your home currency to ${c[2]}? Old amounts stay as they are; new ones are kept in ${c[2]}.`)) { t.value = settings.homeCountry; return; }
       settings.homeCountry = c[0]; settings.home = c[2]; settings.homePack = c[3] || settings.homePack || 'in'; settings.rateDate = null; settings.ctxAt = 0; persist();
       fetchRates().then(() => { if (layer && layer.kind === 'settings') openSettings(); render(); }); openSettings(); render(); return;
     }

@@ -56,8 +56,8 @@ nav.tabs .mic span{width:56px;height:56px;border-radius:28px;background:var(--pl
 
 /* review */
 .big-amt{display:flex;align-items:center;justify-content:center;gap:4px}
-.big-amt input{background:transparent;border:0;outline:0;text-align:center;font-family:'Space Grotesk',sans-serif;font-size:48px;font-weight:500;letter-spacing:-1.5px;color:var(--bright);width:3ch;max-width:80vw;min-width:2ch}
-.big-amt .cur{font-family:'Space Grotesk',sans-serif;font-size:36px;color:var(--muted)}
+.big-amt input{background:transparent;border:0;outline:0;text-align:center;font-family:'Space Grotesk',sans-serif;font-size:48px;font-weight:500;letter-spacing:-1.5px;color:var(--bright);width:3ch;max-width:calc(100vw - 110px);min-width:2ch;padding:0}
+.big-amt .cur{padding:0 2px;font-family:'Space Grotesk',sans-serif;font-size:36px;color:var(--muted)}
 .pill{display:inline-block;font-size:12px;border-radius:20px;padding:5px 12px;border:1px solid var(--line)}
 .types{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 .types::-webkit-scrollbar{display:none}
@@ -230,7 +230,6 @@ body.selecting .snack{bottom:calc(84px + var(--safe-b))}
 .mpill .ar svg{width:18px;height:18px}
 .mpill .mid{border:0;background:none;color:var(--text);font-weight:600;font-size:15px;min-height:40px;padding:0 12px;border-radius:16px;display:flex;align-items:center;gap:6px}
 .mpill .mid:active{background:#1E2126}
-.mpill .caret{color:var(--muted);font-size:12px}
 .myear{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .myear b{font-size:18px}
 .myear button{width:40px;height:40px;border-radius:20px;border:1px solid var(--line);background:none;color:var(--text);display:flex;align-items:center;justify-content:center}
@@ -250,3 +249,13 @@ body.selecting .snack{bottom:calc(84px + var(--safe-b))}
 .awayline button{border:0;background:#9CC3E8;color:#0B0C0E;font-weight:600;font-size:13px;border-radius:10px;min-height:36px;padding:0 12px;flex-shrink:0}
 .awayline.quiet{background:none;border-color:var(--line);color:var(--muted)}
 .awayline.quiet button{background:#1E2126;color:var(--text)}
+
+/* 1.17.5: sweep fixes — charts fit narrow phones, easier taps, readable small print */
+.bars{gap:clamp(2px,1.4vw,6px)}
+.bars .g{min-width:0;gap:2px}
+.bars .g i{width:10px;flex:0 1 10px;min-width:3px}
+.legend{gap:2px}
+.legend button{min-height:36px}
+.mgrid button small{font-size:11px}
+.owedpill{min-height:32px;padding:4px 8px 4px 10px;border-radius:16px}
+.big-amt .cur{min-width:36px}
