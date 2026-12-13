@@ -1389,7 +1389,7 @@
       <div class="small muted" style="margin-top:6px;line-height:1.55">Turn it back on in Settings → Gemini.</div></div>
       <button class="btn ghost" data-act="setsec" data-s="gemini">Open Gemini settings</button>`;
     return `<div id="scanArea" class="col" style="gap:12px">
-      ${problem ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(problem)}</div>` : ''}
+      ${problem ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(problem)}${problem === scanProblem('old') ? SCRIPT_HOW : ''}</div>` : ''}
       <div class="card"><div style="font-weight:600;color:var(--bright)">Snap a bill, receipt or screenshot</div><div class="small muted" style="margin-top:4px;line-height:1.5">Gemini reads the amount, shop and date, and picks the bucket. You check it, then save. You can choose up to 10 photos at once.</div></div>
       <label class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px">${ICON.cam}Take photo<input type="file" id="scanCam" accept="image/*" capture="environment" style="display:none"></label>
       <label class="btn ghost" style="display:flex;align-items:center;justify-content:center">Choose from Photos<input type="file" id="scanPick" accept="image/*" multiple style="display:none"></label>
@@ -1517,6 +1517,7 @@
     if (!layer || layer.kind !== 'capture' || layer.mode !== 'scan' || !scanJobs.includes(j)) return;
     if (j.state === 'done') return showScanJob(j);
     if (j.err === 'nokey') { if (!gemKey()) { settings.aiOn = false; persist(); } return openCapture('', { mode: 'scan' }); }
+    if (j.err === 'old' && !settings.scriptSeen) { settings.scriptSeen = 1; persist(); }
     openCapture('', { mode: 'scan', problem: scanProblem(j.state === 'notbill' ? 'notbill' : j.err) });
   }
   function scanDraft(a) {
@@ -1585,6 +1586,7 @@
         // a problem with the key or the script stops the rest, said once at the top
         if (['nokey', 'key', 'blocked', 'old'].includes(j.err)) {
           scanStop = j.err; if (j.err === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); }
+          if (j.err === 'old' && !settings.scriptSeen) { settings.scriptSeen = 1; persist(); }
           scanJobs.forEach(x => { if (x.state === 'wait') { x.state = 'fail'; x.err = j.err; } });
         }
         scanList(); pumpScans();
@@ -1611,7 +1613,7 @@
     const busy = scanJobs.filter(j => j.state === 'wait' || j.state === 'read').length;
     const area = $('#scanArea');
     if (area) area.innerHTML = `<div class="small muted" style="text-align:center">${busy ? `<span class="spin" aria-hidden="true"></span>Reading ${busy} of ${plural(scanJobs.length, 'photo', 'photos')}…` : `Read from ${plural(scanJobs.length, 'photo', 'photos')}`}</div>
-      ${scanStop ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(scanProblem(scanStop))}</div>` : ''}${busy ? '' : scanMore()}`;
+      ${scanStop ? `<div class="card small" style="border-color:#4A3E26;background:#1C1912;color:#E9DDBF;line-height:1.5">${esc(scanProblem(scanStop))}${scanStop === 'old' ? SCRIPT_HOW : ''}</div>` : ''}${busy ? '' : scanMore()}`;
     renderQuick(quickDraft);
   }
   function stopListening() { /* the built-in mic is gone; kept so older calls stay harmless */ }
@@ -2419,6 +2421,7 @@
     else if (layer.kind === 'bview') openBucketView(layer.id);
     else if (layer.kind === 'person') openPerson(layer.k);
     else if (layer.kind === 'settings') openSettings(layer.sec);
+    else if (layer.kind === 'script') openScriptHelp();
     if (strip) placeStrip();
   }
   let reviewFrom = null;
@@ -2639,6 +2642,10 @@
       <details class="card" id="sheetBox" ${settings.sheetUrl || ui.sheetOpen ? 'open' : ''}><summary style="cursor:pointer;font-size:15px">Google Sheet copy <span class="small muted">· optional</span></summary>
         ${settings.sheetUrl ? `
           <div style="color:var(--good);font-weight:600;margin-top:12px">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
+        ${scriptOld() ? `<div id="setScript" style="margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid #2C3E52;background:#111A24"><div style="color:#CFE3F7;font-weight:600;font-size:14px">Sheet script update</div>
+          <div class="small muted" style="margin-top:3px;line-height:1.5">It adds ${scriptGains()}. About 3 minutes, on a laptop.</div>
+          <button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button></div>`
+        : (settings.scriptV || 0) >= SCRIPT_WANT ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
           <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
           <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
         : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Only if you want an automatic live copy and a dashboard on your laptop. Sterling doesn’t need it for anything else. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
@@ -2938,11 +2945,14 @@
   ];
   function openWhatsNew() {
     const p = settings.seen117 ? null : travelPlan();
-    layer = { kind: 'whatsnew' };
+    layer = { kind: 'whatsnew', plan: !!p };
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
       <div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>
       <div class="list">${WHATS_NEW.map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
+      ${scriptOld() ? `<div class="card" id="wnScript" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">One small update for your Google Sheet</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.5">It adds ${scriptGains()}. Everything works without it. About 3 minutes, on a laptop.</div>
+        <button class="btn ghost" data-act="scripthelp" data-from="whatsnew" style="margin-top:12px;min-height:42px;font-size:14px">Show me how</button></div>` : ''}
       ${p ? `<div class="cap">Your buckets</div>
         <div class="small muted" style="line-height:1.5;margin-top:-6px">New phones now start with one Travel bucket. Here is what would change on yours:</div>
         <div class="list">${planLines(p)}</div>
@@ -2950,6 +2960,63 @@
         <button class="btn" data-act="wnmove">Update my buckets</button>
         <button class="btn ghost" data-act="wnkeep">Keep them as they are</button>`
       : `<button class="btn" data-act="wnok">Got it</button>`}
+    </div>`;
+  }
+  /* ================= 1.18: updating your sheet script ================= */
+  // Each sheet has its own copy of the script, and only its owner can update it, in Google's editor on a laptop.
+  // While yours is older than the app, Sterling offers the latest script from this site, the steps, and a link
+  // for the laptop (update/, a public page with a Copy button). It never sees or shares your sheet link there.
+  const SCRIPT_WANT = 118;
+  const SCRIPT_SRC = new URL('google-sheet/Code.gs', location.href).href;
+  const SCRIPT_PAGE = new URL('update/', location.href).href;
+  const SCRIPT_HOW = `<button class="btn ghost" data-act="scripthelp" data-from="scan" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button>`;
+  const scriptOld = () => !!(settings.sheetUrl && settings.scriptSeen && (settings.scriptV || 0) < SCRIPT_WANT);
+  const scriptGains = () => 'a <b style="color:var(--text)">Buckets tab</b> to your sheet' + (!gemKey() && settings.aiOn ? ', and helps Gemini with notes that list several things and with bills from abroad' : '');
+  const onIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const onAndroid = () => /Android/i.test(navigator.userAgent);
+  let scriptText = null, scriptGet = null, scriptCopied = false, scriptFailed = false;
+  function fetchScript() {
+    if (scriptText) return Promise.resolve(scriptText);
+    // offline, the app's worker answers with the app's own page: only the real script is ever copied
+    if (!scriptGet) scriptFailed = false, scriptGet = fetch(SCRIPT_SRC, { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('http')))
+      .then(t => { const m = /var SCRIPT_V = (\d+)/.exec(t); if (!m || Number(m[1]) < SCRIPT_WANT || !/function doPost/.test(t)) throw new Error('not the script'); scriptText = t; scriptFailed = false; return t; })
+      .catch(e => { scriptGet = null; scriptFailed = true; throw e; });
+    return scriptGet;
+  }
+  function openScriptHelp(from) {
+    const ios = onIOS(), android = !ios && onAndroid();
+    if (from !== undefined) {
+      scriptCopied = false; layer = { kind: 'script', from: from === 'settings' ? { kind: 'settings', sec: 'sheet' } : null };
+      // fetched once as the screen opens (again only on Try again), so the copy can happen inside the tap
+      if (!scriptText && !scriptGet && !android) fetchScript().then(() => openScriptHelp(), () => openScriptHelp());
+    } else if (!layer || layer.kind !== 'script') return;
+    if (settings.sheetUrl && (settings.scriptV || 0) >= SCRIPT_WANT) {
+      $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+        <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Update your sheet script</h1><span style="width:44px"></span></div>
+        <div class="card" id="scriptDone" style="text-align:center;padding:26px 18px"><div style="font-size:30px;color:var(--good)">✓</div>
+          <div style="font-weight:600;color:var(--bright);margin-top:6px;font-size:16px">Your sheet script is up to date</div>
+          <div class="small muted" style="margin-top:6px;line-height:1.55">Your sheet now has a Buckets tab. Nothing else to do.</div></div>
+        <button class="btn" data-act="close">Done</button></div>`;
+      return;
+    }
+    const copyBtn = scriptText ? `<button class="btn${scriptCopied ? ' ghost' : ''}" id="scriptCopy" data-act="scriptcopy" style="margin-top:10px;min-height:44px;font-size:15px">${scriptCopied ? '✓ Copied' : 'Copy the script'}</button>`
+      : scriptFailed ? `<button class="btn ghost" id="scriptCopy" data-act="scriptretry" style="margin-top:10px;min-height:44px;font-size:15px">Couldn’t get the script · Try again</button>`
+      : `<button class="btn" id="scriptCopy" disabled style="margin-top:10px;min-height:44px;font-size:15px;opacity:.55">Getting the script…</button>`;
+    const sendBtn = `<button class="btn${android ? '' : ' ghost'}" id="scriptSend" data-act="scriptsend" style="margin-top:${android ? 10 : 8}px;min-height:44px;font-size:15px">Send to my laptop</button>`;
+    const step1 = android ? `${sendBtn}<div class="small muted" style="margin-top:8px;line-height:1.5">Send yourself a link. On your laptop it opens a page with a Copy button.</div>`
+      : ios ? `${copyBtn}${sendBtn}<div class="small muted" style="margin-top:8px;line-height:1.5">A Mac with the same Apple ID can paste what you copy here. For any other laptop, send the link and copy it there.</div>`
+      : `${copyBtn}<div class="small muted" style="margin-top:8px;line-height:1.5">On another computer? Open <b>${esc(SCRIPT_PAGE.replace(/^https?:\/\//, ''))}</b> there.</div>`;
+    const there = ios || android ? 'On the laptop, open' : 'Open';
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Update your sheet script</h1><span style="width:44px"></span></div>
+      <div class="small muted" style="line-height:1.55">Your sheet keeps working as it is. This adds ${scriptGains()}. About 3 minutes, on a laptop.</div>
+      <div class="card col" style="gap:18px">
+        ${stepHtml(1, 'Get the new script', step1)}
+        ${stepHtml(2, 'Open your sheet’s script', `${there} your Sterling sheet, then <b>Extensions → Apps Script</b>.`)}
+        ${stepHtml(3, 'Paste it in', 'Click into the code, select everything (Ctrl+A, or ⌘A on a Mac), paste, then <b>Save</b>.')}
+        ${stepHtml(4, 'Make it live', '<b>Deploy → Manage deployments</b> → ✎ → Version: <b>New version</b> → <b>Deploy</b>.<div class="small" style="color:var(--warn);margin-top:6px;line-height:1.45">Not “New deployment”: that would change your sheet link.</div>')}
+      </div>
+      <div class="small muted" style="text-align:center;line-height:1.5">When you open Sterling again, it checks by itself.</div>
     </div>`;
   }
   function maybeWhatsNew() {
@@ -3198,7 +3265,7 @@
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
     // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
-    if (v !== was) { if (v >= 118 && was < 118) settings.ctxAt = 0; settings.scriptV = v; persist(); }
+    if (v !== was || !settings.scriptSeen) { if (v >= 118 && was < 118) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
     if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
@@ -3259,6 +3326,7 @@
       syncing = false;
       // don't redraw Settings under your fingers while you're typing a link or key
       if (layer && layer.kind === 'settings') { const f = document.activeElement; if (!f || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) openSettings(); }
+      else if (layer && layer.kind === 'script') openScriptHelp();
       else if (!layer) render();
     }
   }
@@ -3701,6 +3769,27 @@
       case 'sheetguide': openSettings('sheet'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
+      case 'scripthelp': {
+        const from = el.dataset.from || '';
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
+        closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
+      }
+      case 'scriptretry': fetchScript().then(() => openScriptHelp(), () => { openScriptHelp(); snack('Couldn’t get the script. Check your internet.', 'warn'); }); openScriptHelp(); break;
+      case 'scriptcopy': {
+        if (!scriptText) break;
+        // straight away, inside the tap: Safari copies only then
+        let copying; try { copying = navigator.clipboard.writeText(scriptText); } catch (e) { copying = Promise.reject(e); }
+        try { await copying; scriptCopied = true; openScriptHelp(); toast(onIOS() ? 'Copied. Paste it on your Mac.' : 'Copied. Now paste it in Apps Script.'); }
+        catch (_) { snack(onIOS() ? 'Couldn’t copy here. Use Send to my laptop instead.' : 'Couldn’t copy. Try again.', 'warn'); }
+        break;
+      }
+      case 'scriptsend': {
+        const share = { title: 'Update your Sterling sheet script', text: 'Open this on your laptop to update the script in your Sterling sheet.', url: SCRIPT_PAGE };
+        if (navigator.share) { try { await navigator.share(share); break; } catch (e) { if (e && e.name === 'AbortError') break; } }
+        try { await navigator.clipboard.writeText(SCRIPT_PAGE); toast('Link copied. Send it to yourself.'); } catch (_) { toast(SCRIPT_PAGE); }
+        break;
+      }
       case 'copytpl': try { await navigator.clipboard.writeText(TEMPLATE_COPY_URL); toast('Link copied. Open it on your laptop.'); } catch (_) { toast(TEMPLATE_COPY_URL); } break;
       case 'su_restore': {
         layer = { kind: 'restore' };

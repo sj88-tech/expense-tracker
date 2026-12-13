@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B0C0E">
+<title>Update your Sterling sheet script</title>
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body{padding:36px 20px 60px}
+  .wrap{max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  .kick{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+  .wrap h1{font-size:24px;margin:0;color:var(--bright)}
+  .lead{margin:0;color:var(--muted);line-height:1.6}
+  #copy{max-width:360px}
+  #copy:disabled{opacity:.55;cursor:default}
+  #about{margin-top:-8px}
+  #manual{width:100%;box-sizing:border-box;height:160px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+  .wrap .step .d{font-size:13.5px}
+  .foot{color:var(--muted);line-height:1.6;margin:0}
+  .foot b{color:var(--text)}
+</style>
+</head>
+<body>
+<!-- Public: the same script for everyone, straight from this site. Nothing personal is on this page. -->
+<main class="wrap">
+  <div class="kick">Sterling</div>
+  <h1>Update your sheet script</h1>
+  <p class="lead">For the Google Sheet you use with Sterling. Your entries, settings and Gemini key stay as they are.</p>
+  <button class="btn" id="copy" disabled>Getting the script…</button>
+  <div class="small muted" id="about"></div>
+  <textarea id="manual" readonly hidden aria-label="The sheet script"></textarea>
+  <div class="card col" style="gap:16px">
+    <div class="step"><span class="n">1</span><div style="flex:1;min-width:0"><div class="t">Open your sheet’s script</div><div class="d">Open your Sterling sheet, then <b>Extensions → Apps Script</b>.</div></div></div>
+    <div class="step"><span class="n">2</span><div style="flex:1;min-width:0"><div class="t">Paste it in</div><div class="d">Click into the code, select everything (Ctrl+A, or ⌘A on a Mac), paste (Ctrl+V or ⌘V), then click <b>Save</b>.</div></div></div>
+    <div class="step"><span class="n">3</span><div style="flex:1;min-width:0"><div class="t">Make it live</div><div class="d"><b>Deploy → Manage deployments</b> → the pencil ✎ → Version: <b>New version</b> → <b>Deploy</b>.<div class="small" style="color:var(--warn);margin-top:6px;line-height:1.45">Not “New deployment”: that would change your sheet link.</div></div></div></div>
+  </div>
+  <p class="foot">Then open Sterling on your phone. In <b>Settings → Backup</b> it shows <b style="color:var(--good)">✓ Sheet script up to date</b>, and your sheet gets a Buckets tab.</p>
+</main>
+<script>
+(function () {
+  var btn = document.getElementById('copy'), about = document.getElementById('about'), manual = document.getElementById('manual');
+  var text = null;
+  function load() {
+    btn.disabled = true; btn.className = 'btn'; btn.textContent = 'Getting the script…'; about.textContent = '';
+    fetch('../google-sheet/Code.gs', { cache: 'no-cache' })
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.text(); })
+      .then(function (t) {
+        var m = /var SCRIPT_V = (\d+)/.exec(t);
+        if (!m || !/function doPost/.test(t)) throw new Error('not the script');
+        text = t; var v = Number(m[1]);
+        btn.disabled = false; btn.textContent = 'Copy the script';
+        about.textContent = 'Sterling ' + Math.floor(v / 100) + '.' + (v % 100) + ' · ' + t.replace(/\n$/, '').split('\n').length.toLocaleString('en-IN') + ' lines';
+      })
+      .catch(function () { btn.disabled = false; btn.className = 'btn ghost'; btn.textContent = 'Try again'; about.textContent = 'Couldn’t get the script. Check your internet, then try again.'; });
+  }
+  btn.addEventListener('click', function () {
+    if (!text) { load(); return; }
+    // copied inside the click itself: Safari and Firefox copy only then
+    var copied = function () { btn.className = 'btn ghost'; btn.textContent = '✓ Copied: now paste it in Apps Script'; manual.hidden = true; };
+    var byHand = function () { manual.hidden = false; manual.value = text; manual.focus(); manual.select(); about.textContent = 'Press Ctrl+C (⌘C on a Mac) to copy it.'; };
+    try { navigator.clipboard.writeText(text).then(copied, byHand); } catch (e) { byHand(); }
+  });
+  load();
+})();
+</script>
+</body>
+</html>
