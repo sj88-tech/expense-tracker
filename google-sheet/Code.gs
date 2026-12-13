@@ -687,7 +687,475 @@
     }
     return null;
   }
+  /* ---------- sums in what you say (1.18.0) ----------
+     One entry with the worked-out total: "INR 300 + INR 200", "INR (300+200)", "(300 + 200) x 2", "2 coffees at 150 each",
+     "150 per head for 4", "500 with 50 off", "10% off on 2000", "500 + 10% tip", "dinner 3000 with 300 tip", "300 twice".
+     One entry per amount (parseMany): "300 and 200", "coffee 300 and cake 200 at Costa", "300 aur 200".
+     Anything unclear is left alone: a wrong total is worse than the old reading, which you can still fix on the card. */
+  const M_SYM = { '₹': 'INR', '$': '$', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '฿': 'THB', '₱': 'PHP', '₫': 'VND', '₩': 'KRW' };
+  const M_DOLLAR = { s: 'SGD', sg: 'SGD', us: 'USD', a: 'AUD', au: 'AUD', c: 'CAD', ca: 'CAD', hk: 'HKD', nz: 'NZD' };
+  const M_PRE = { rs: 'INR', inr: 'INR', sgd: 'SGD', usd: 'USD', aud: 'AUD', cad: 'CAD', hkd: 'HKD', nzd: 'NZD', eur: 'EUR', gbp: 'GBP', jpy: 'JPY', thb: 'THB', myr: 'MYR', rm: 'MYR', idr: 'IDR', php: 'PHP', vnd: 'VND', aed: 'AED', lkr: 'LKR', npr: 'NPR', krw: 'KRW', cny: 'CNY', rmb: 'CNY', chf: 'CHF' };
+  const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
+  const M_SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100, million: 1e6 };
+  const M_NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  const M_MONTH = /^(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)$/;
+  // a number followed by one of these is not money: "5th", "7 pm", "3 ways", "4 people", "2 nights", "2 baar"
+  const M_UNIT = /^(st|nd|rd|th|am|pm|hrs?|hours?|mins?|minutes?|secs?|seconds?|km|kms|kg|kgs|gm|gms|grams?|ml|ltrs?|litres?|liters?|people|persons?|pax|ways?|nights?|days?|weeks?|months?|years?|yrs?|times|baar|guests?|adults?|kids?|children|members?|pcs|pieces?|items?|units?|floors?|stars?|seater|bhk|gb|mb|tb|inch|inches|cm|mm|ft|feet|metres?|meters?)$/;
+  // words that can follow a small amount ("kopi 2 and teh 1.5", "grab 12 to work"); any other word after 1–20 means it's a count ("2 coffees")
+  const M_FOLLOW = /^(and|aur|also|then|phir|or|at|for|on|in|to|from|via|by|with|each|per|a|an|off|x|into|times|plus|minus|less|only|total|today|yesterday|tonight|kal|aaj|last|this|is|was|were|paid|spent|so|but|after|before|incl|including|included|twice|thrice|double|the|my|our|ka|ki|ke|ko|se|mein|me|pe|par|wala|wali|wale|hai|tha|thi|tip|tips|gst|tax|vat|discount|cashback|cash|coupon|apiece|ea|pp|both|in)$/;
+  const M_FEE = /^(tip|tips|gst|tax|taxes|vat|cess|surcharge|service|delivery|convenience|platform|packing|packaging|handling|booking|fee|fees|charge|charges)$/;
+  const M_FEE1 = /^(tip|tips|gst|tax|taxes|vat|cess|surcharge)$/; // a fee word that is clear on its own
+  const M_FEE2 = /^(service|delivery|convenience|platform|packing|handling|booking)$/; // needs "fee"/"charge" after it
+  const M_DISC = /^(off|discount|disc|cashback|coupon|voucher|promo|rebate|waiver|saving|savings)$/;
+  const M_PER = /^(person|head|pax|piece|pc|item|ticket|plate|unit|night|day|kg|one|month|week|hour|hr|class|session|ride|seat|room|guest|adult|kid|child|bottle|box|pack|cup|glass|portion|serving|game|entry|pass|lesson|visit)$/;
+  const M_JUSTUNIT = /^(people|persons?|pax|heads?|nights?|days?|units?|pcs|pieces?|kgs?|hours?|hrs?|months?|weeks?|years?|guests?|adults?|kids?|children|members?|times)$/;
+  const M_STOP = /^(and|aur|also|then|phir|or|at|for|on|in|to|from|via|by|with|each|per|plus|minus|less|into|times|x|split|between|among|the|a|an|is|was|i|we|me|my|our|paid|spent|got|after|incl|including|included|off|ka|ki|ke|ko|se|mein|pe|par)$/;
+  const M_SPLITTY = /\b(split|ways|each of us|we each|everyone|everybody|all of us|my share|our share|each paid|each person paid|per head share)\b/;
+  const mRound = v => Math.round(v * 100) / 100;
+  const mFmt = v => String(mRound(v));
+  const isS = (t, v) => !!t && t.k === 's' && (v === undefined || (Array.isArray(v) ? v.includes(t.v) : t.v === v));
+  const isW = (t, re) => !!t && t.k === 'w' && (typeof re === 'string' ? t.v === re : re.test(t.v));
+
+  // Read the numbers in a note, with their currency and what they stand for. Works on the text as typed (same positions).
+  function mRead(raw) {
+    const low = raw.toLowerCase();
+    if (low.length !== raw.length || !/\d/.test(low)) return null;
+    const T = []; const re = /(\d+(?:[.,]\d+)*)|([a-z]+)|(\s+)|([^\sa-z\d])/g; let m;
+    while ((m = re.exec(low))) { if (m[3]) { if (T.length) T[T.length - 1].sp = 1; continue; } T.push({ k: m[1] ? 'n' : m[2] ? 'w' : 's', v: m[0], s: m.index, e: re.lastIndex, sp: 0 }); }
+    const seq = [];
+    for (let i = 0; i < T.length; i++) {
+      const t = T[i];
+      if (t.k !== 'n') { seq.push(t); continue; }
+      const c = t.v.replace(/,/g, '');
+      if (!(/^\d{1,3}(,\d{2,3})+(\.\d+)?$/.test(t.v) || /^\d+(\.\d+)?$/.test(t.v))) { seq.push({ k: 'x', v: t.v, s: t.s, e: t.e, sp: t.sp }); continue; }
+      const a = { k: 'A', v: parseFloat(c), s: t.s, e: t.e, sp: t.sp, int: /^\d+$/.test(c), digits: c.replace(/\D/g, '').length, cur: null, mk: '', mkPre: false, pct: false, scale: 0, nm: null };
+      const L = seq[seq.length - 1], L2 = seq[seq.length - 2];
+      if (isS(L) && M_SYM[L.v]) {
+        seq.pop(); a.cur = M_SYM[L.v]; a.s = L.s;
+        const W = seq[seq.length - 1];
+        if (L.v === '$' && isW(W, /./) && M_DOLLAR[W.v] && W.e === L.s) { seq.pop(); a.cur = M_DOLLAR[W.v]; a.s = W.s; }
+        a.mkPre = true;
+      } else if (isW(L, /./) && M_PRE[L.v]) { seq.pop(); a.cur = M_PRE[L.v]; a.s = L.s; a.mkPre = true; }
+      else if (isS(L, '.') && isW(L2, 'rs') && L2.e === L.s) { seq.pop(); seq.pop(); a.cur = 'INR'; a.s = L2.s; a.mkPre = true; }
+      if (a.mkPre) a.mk = raw.slice(a.s, t.s).trim();
+      let j = i + 1;
+      if (isW(T[j], /./) && M_SCALE[T[j].v] !== undefined) { a.v *= M_SCALE[T[j].v]; a.scale = M_SCALE[T[j].v]; a.sw = T[j].v; a.e = T[j].e; a.sp = T[j].sp; j++; }
+      if (isS(T[j], '%') || isW(T[j], /^(percent|pct)$/)) { a.pct = true; a.e = T[j].e; a.sp = T[j].sp; j++; }
+      else if (isW(T[j], 'per') && isW(T[j + 1], 'cent')) { a.pct = true; a.e = T[j + 1].e; a.sp = T[j + 1].sp; j += 2; }
+      else if (((isW(T[j], /./) && M_SUF[T[j].v]) || (isS(T[j]) && M_SYM[T[j].v])) && !(T[j + 1] && T[j + 1].k === 'n' && (T[j].k === 's' || M_PRE[T[j].v]))) {
+        const code = T[j].k === 's' ? M_SYM[T[j].v] : M_SUF[T[j].v];
+        if (!a.cur) { a.cur = code; a.mk = raw.slice(T[j].s, T[j].e); a.mkPre = false; }
+        a.e = T[j].e; a.sp = T[j].sp; j++;
+      }
+      i = j - 1; seq.push(a);
+    }
+    // what each number is: money, or a date, time, count, id...
+    for (let j = 0; j < seq.length; j++) {
+      const a = seq[j]; if (a.k !== 'A') continue;
+      const p = seq[j - 1], p2 = seq[j - 2], n = seq[j + 1], n2 = seq[j + 2];
+      let nm = null;
+      if (a.pct) nm = 'pct';
+      else if (a.digits >= 10 && !a.cur) nm = 'id';
+      else if ((isS(n, ['/', ':', '.', '-']) && n.s === a.e && n2 && (n2.k === 'A' || n2.k === 'x') && n2.s === n.e) || (isS(p, ['/', ':', '.', '-']) && p.e === a.s && p2 && (p2.k === 'A' || p2.k === 'x') && p2.e === p.s)) nm = 'date';
+      else if (a.cur || a.scale) nm = null;
+      else if (isW(n, /^(st|nd|rd|th)$/) && n.s === a.e) nm = 'date';
+      else if ((isW(p, /^(on|dated)$/) || (isW(p, 'the') && isW(p2, 'on'))) && a.int && a.v <= 31 && !(isW(n, /./) && !isW(n, M_MONTH))) nm = 'date';
+      else if ((isW(n, M_MONTH) && a.int && a.v <= 31) || (isW(p, M_MONTH) && a.int && (a.v <= 31 || (a.v >= 1990 && a.v <= 2100)))) nm = 'date';
+      else if (isW(p, /^(pnr|gate|platform|terminal|no|number|flight|bus|route|seat|row|table|booth)$/) && a.int && !(a.v >= 50 && isW(p, /^(bus|flight|seat|table)$/))) nm = 'id';
+      else if (isS(p, '#')) nm = 'id';
+      else if (isW(p, /^(between|among|amongst|into|in)$/) && isW(p2, /^(split|it)$/)) nm = 'count';
+      else if (isW(n, M_UNIT)) nm = 'count';
+      else if (isW(n, 'of') && isW(n2, /^(us|them|you)$/)) nm = 'count';
+      else if (a.int && a.v <= 20 && isW(n, /./) && !M_FOLLOW.test(n.v) && !M_DISC.test(n.v) && !M_FEE.test(n.v) && !M_PER.test(n.v)) nm = 'count';
+      a.nm = nm;
+    }
+    // "dinner for 2 and drinks 1500": next to a much bigger amount, a small "for 2" is how many people
+    const top = Math.max(0, ...seq.filter(t => t.k === 'A' && !t.nm).map(t => t.v));
+    seq.forEach((a, j) => { if (a.k === 'A' && !a.nm && a.int && !a.cur && !a.scale && a.v <= 12 && isW(seq[j - 1], 'for') && top >= a.v * 10) a.nm = 'count'; });
+    return seq;
+  }
+  const mMoney = a => !!a && a.k === 'A' && !a.used && !a.nm;
+  function mOp(seq, j) {
+    const t = seq[j]; if (!t) return null;
+    if (t.k === 's') {
+      if (t.v === '+') return { op: '+', n: 1 };
+      if (t.v === '−') return { op: '-', n: 1 };
+      if (t.v === '×' || t.v === '*') return { op: '*', n: 1 };
+      if (t.v === '-' || t.v === '–' || t.v === '—') return { op: '-', n: 1, dash: true };
+      return null;
+    }
+    if (t.k !== 'w') return null;
+    if (t.v === 'plus') return { op: '+', n: 1 };
+    if (t.v === 'minus' || t.v === 'less') return { op: '-', n: 1 };
+    if (t.v === 'x' || t.v === 'times' || (t.v === 'into' && !seq.noInto)) return { op: '*', n: 1, word: true };
+    if (t.v === 'multiplied' && isW(seq[j + 1], 'by')) return { op: '*', n: 2, word: true };
+    return null;
+  }
+  // "300 + 200", "(300+200) x 2", "500 - 10% discount", "coffee 300 + cake 200": a sum with signs
+  function mChain(seq, j0, dashes) {
+    let j = j0, ops = 0; const keep = [];
+    const bad = a => a.nm && a.nm !== 'count' && a.nm !== 'pct';
+    function operand() {
+      const t = seq[j];
+      if (isS(t, '(')) {
+        const save = j; j++;
+        const x = expr();
+        if (x && isS(seq[j], ')')) { j++; return { t: 'par', x }; }
+        j = save; return null;
+      }
+      if (t && t.k === 'A' && !t.used && !bad(t)) { j++; return { t: 'n', a: t }; }
+      return null;
+    }
+    const plain = x => x.t === 'n' ? x.a : null;
+    function term() {
+      let l = operand(); if (!l) return null;
+      for (;;) {
+        const o = mOp(seq, j); if (!o || o.op !== '*') break;
+        const save = j; j += o.n;
+        const r = operand();
+        const la = plain(l), ra = r && plain(r);
+        if (!r || (la && la.pct) || (ra && ra.pct) || (la && ra && la.nm && ra.nm)) { j = save; break; }
+        l = { t: '*', l, r }; ops++;
+      }
+      return l;
+    }
+    function expr() {
+      let l = term(); if (!l) return null;
+      for (;;) {
+        const save = j;
+        const o = mOp(seq, j); if (!o || o.op === '*') break;
+        if (o.dash && !(dashes === 1 && seq[j - 1] && seq[j - 1].sp && seq[j].sp)) break;
+        j += o.n;
+        const kept = [];
+        while (isW(seq[j], /^(a|an|the)$/)) j++;
+        if (o.op === '+') {
+          if (isW(seq[j], M_FEE)) { while (isW(seq[j], M_FEE)) j++; if (isW(seq[j], 'of')) j++; }
+          else { const k0 = j; while (isW(seq[j], /./) && !M_STOP.test(seq[j].v) && !M_DISC.test(seq[j].v) && !M_SUF[seq[j].v] && j - k0 < 3) j++; if (j > k0) kept.push([seq[k0].s, seq[j - 1].e]); }
+        } else if (isW(seq[j], M_DISC)) { while (isW(seq[j], M_DISC)) j++; if (isW(seq[j], 'of')) j++; }
+        const r = term();
+        const ra = r && plain(r), la = plain(l);
+        // both sides of a + or − must be money; "−" from a dash only when it's clearly a sum: "500 - 50"
+        if (!r || (ra && ra.nm && ra.nm !== 'pct') || (la && la.nm) || (o.dash && !(ra && la && (ra.pct ? ra.v < 100 : ra.v < la.v)))) { j = save; break; }
+        if (o.op === '+') { if (isW(seq[j], M_FEE)) while (isW(seq[j], M_FEE)) j++; }
+        else if (isW(seq[j], M_DISC) || (isW(seq[j], 'cash') && isW(seq[j + 1], 'back'))) { while (isW(seq[j], M_DISC) || isW(seq[j], /^(cash|back)$/)) j++; }
+        keep.push(...kept);
+        l = { t: o.op, l, r }; ops++;
+      }
+      return l;
+    }
+    const x = expr();
+    if (!x || !ops) return null;
+    return { x, j1: j - 1, keep };
+  }
+  function mEval(x) {
+    if (x.t === 'n') return x.a.pct ? NaN : x.a.v;
+    if (x.t === 'par') return mEval(x.x);
+    if (x.t === '*') return mEval(x.l) * mEval(x.r);
+    const l = mEval(x.l);
+    const r = x.r.t === 'n' && x.r.a.pct ? l * x.r.a.v / 100 : mEval(x.r);
+    return x.t === '+' ? l + r : l - r;
+  }
+  function mStr(x) {
+    if (x.t === 'n') return mFmt(x.a.v) + (x.a.pct ? '%' : '');
+    if (x.t === 'par') return '(' + mStr(x.x) + ')';
+    return mStr(x.l) + (x.t === '+' ? ' + ' : x.t === '-' ? ' − ' : ' × ') + mStr(x.r);
+  }
+  function mLeaves(x, out) { out = out || []; if (x.t === 'n') out.push(x.a); else if (x.t === 'par') mLeaves(x.x, out); else { mLeaves(x.l, out); mLeaves(x.r, out); } return out; }
+  // one currency for a sum, or false when it mixes two ("INR 300 + SGD 20")
+  function mCur(list) {
+    let code = null;
+    for (const a of list) {
+      if (!a || !a.cur) continue;
+      if (!code || code === '$') code = code === '$' && a.cur !== '$' && !/D$/.test(a.cur) ? false : (code === '$' ? a.cur : a.cur);
+      else if (a.cur !== code && !(a.cur === '$' && /D$/.test(code))) return false;
+      if (code === false) return false;
+    }
+    return code;
+  }
+  const mMark = list => list.find(a => a && a.mk) || null;
+  function mTok(v, mark) {
+    const n = mFmt(v);
+    if (!mark) return n;
+    return mark.mkPre ? mark.mk + (/[a-z.]$/i.test(mark.mk) ? ' ' : '') + n : n + ' ' + mark.mk;
+  }
+  // every sum, product and "each" in a note; returns the groups found and the note with each group written as its total
+  function mathScan(raw) {
+    raw = String(raw || '');
+    const seq = mRead(raw); if (!seq) return null;
+    seq.noInto = /\b(split|divide|divided|share|shared|cut)\b/i.test(raw); // "split 600 into 3" is not 1800
+    const groups = [];
+    const dashes = seq.filter(t => isS(t, ['-', '–', '—']) && t.sp && seq[seq.indexOf(t) - 1] && seq[seq.indexOf(t) - 1].sp).length;
+    const take = (j0, j1) => { for (let k = j0; k <= j1; k++) seq[k].used = 1; };
+    const add = g => { if (!(g.v > 0) || !isFinite(g.v)) return false; g.v = mRound(g.v); groups.push(g); return true; };
+    const outerMark = j => { const p = seq[j - 1]; return p && ((isS(p) && M_SYM[p.v]) || (isW(p, /./) && M_PRE[p.v])) ? { cur: p.k === 's' ? M_SYM[p.v] : M_PRE[p.v] } : null; };
+    // 0. one number said in parts, not a sum: "1 lakh 20 thousand", "2 thousand and 500" (math stays empty)
+    for (let j = 0; j < seq.length; j++) {
+      const a = seq[j]; if (!a || a.k !== 'A' || a.used || a.pct || !(a.scale >= 1000) || a.sw === 'k') continue;
+      let k = j + 1; if (isW(seq[k], 'and')) k++;
+      const b = seq[k]; if (!b || b.k !== 'A' || b.used || b.pct || (a.cur && b.cur && a.cur !== b.cur)) continue;
+      if (!(b.v < a.scale) || (b.scale ? !(b.scale < a.scale) : b.nm || !b.int)) continue;
+      const v = a.v + b.v;
+      if (add({ s: a.s, e: b.e, j0: j, j1: k, v, math: null, cur: a.cur || b.cur || null, edits: [[a.s, b.e, mTok(v, mMark([a, b]))]] })) take(j, k);
+    }
+    // 1. signs and brackets
+    for (let j = 0; j < seq.length; j++) {
+      const t = seq[j];
+      if (t.used || !(t.k === 'A' || isS(t, '('))) continue;
+      const c = mChain(seq, j, dashes); if (!c) continue;
+      let j1 = c.j1; const leaves = mLeaves(c.x);
+      const om = isS(t, '(') ? outerMark(j) : null;
+      const cur = mCur(leaves.concat(om ? [om] : [])); if (cur === false) continue;
+      let v = mEval(c.x);
+      if (isS(seq[j1 + 1], '=') && seq[j1 + 2] && seq[j1 + 2].k === 'A') { if (Math.abs(seq[j1 + 2].v - v) > 0.01) continue; j1 += 2; }
+      if (seq[j1 + 1] && seq[j1 + 1].k === 'A' && !seq[j1 + 1].nm) continue; // "+65 9123 4567" is a phone number
+      const mark = om ? null : mMark(leaves);
+      const txt = mTok(v, mark);
+      const before = seq[j - 1];
+      const keepTxt = c.keep.map(k => raw.slice(k[0], k[1]));
+      const glue = keepTxt.length ? (isW(before, /./) && !M_STOP.test(before.v) && !M_PRE[before.v] ? ' & ' : ' ') + keepTxt[0] + (keepTxt.length > 1 ? ', ' + keepTxt.slice(1).join(', ') : '') : '';
+      if (add({ s: seq[j].s, e: seq[j1].e, j0: j, j1, v, math: mStr(c.x.t === 'par' ? c.x.x : c.x), cur: cur || null, edits: [[seq[j].s, seq[j1].e, txt + glue]] })) take(j, j1);
+    }
+    const splitty = M_SPLITTY.test(raw.toLowerCase());
+    const qtyAt = j => { const t = seq[j]; if (!t || t.used) return null; if (t.k === 'A' && t.int && !t.cur && !t.scale && !t.pct && t.v >= 1 && t.v <= 99 && t.nm !== 'date' && t.nm !== 'id') return t.v; if (isW(t, /./) && M_NUMW[t.v]) return M_NUMW[t.v]; return null; };
+    const perAt = j => {
+      const t = seq[j], n = seq[j + 1];
+      if (isW(t, /^(each|apiece|ea|pp)$/)) return 1;
+      if (isW(t, 'per') && isW(n, M_PER)) return 2;
+      if (isW(t, /^(a|an)$/) && isW(n, M_PER) && n.v !== 'one') return 2;
+      if (isS(t, '/') && isW(n, M_PER) && n.s === t.e) return 2;
+      return 0;
+    };
+    const items = (j, max) => { const k0 = j; while (isW(seq[j], /./) && !seq[j].used && !M_STOP.test(seq[j].v) && !M_NUMW[seq[j].v] && !M_FEE1.test(seq[j].v) && !M_DISC.test(seq[j].v) && j - k0 < max) j++; return j; };
+    const keepItems = (j0, j1) => seq.slice(j0, j1).filter(t => !M_JUSTUNIT.test(t.v)).map(t => raw.slice(t.s, t.e)).join(' ');
+    // 2. "2 coffees at 150 each", "3 nights at 3000 a night", "150 per person for 4", "150 each x 3", "2 @ 150"
+    if (!splitty) for (let j = 0; j < seq.length; j++) {
+      const q = qtyAt(j);
+      if (q != null) {
+        // count first
+        const i1 = items(j + 1, 4); let k = i1; let sep = null;
+        if (isW(seq[k], /^(at|for)$/) || isS(seq[k], ['@', ',', ':', '-', '=', '×', '*']) || isW(seq[k], 'x')) { sep = seq[k].v; k++; }
+        const pr = seq[k];
+        if (mMoney(pr)) {
+          const pl = perAt(k + 1);
+          if (pl || sep === '@' || sep === 'x' || sep === '×' || sep === '*') {
+            const end = k + pl; const v = q * pr.v;
+            const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(j + 1, i1);
+            if (add({ s: seq[j].s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(q) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[seq[j].s, seq[end].e, txt + (kept ? ' ' + kept : '')]] })) take(j, end);
+            continue;
+          }
+        }
+      }
+      // price first
+      const pr = seq[j];
+      if (mMoney(pr)) {
+        const pl = perAt(j + 1); if (!pl) continue;
+        let k = j + 1 + pl;
+        if (isS(seq[k], ',')) k++;
+        if (isW(seq[k], /^(for|x|into|times)$/) || isS(seq[k], ['×', '*'])) k++;
+        const q2 = qtyAt(k); if (q2 == null) continue;
+        const i1 = items(k + 1, 3);
+        const v = q2 * pr.v; const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(k + 1, i1);
+        if (add({ s: pr.s, e: seq[i1 - 1].e, j0: j, j1: i1 - 1, v, math: mFmt(q2) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[pr.s, seq[i1 - 1].e, txt + (kept ? ' ' + kept : '')]] })) take(j, i1 - 1);
+      }
+    }
+    // 3. "300 twice", "300 2 baar", "charged twice", "double charged"
+    const MULT = { twice: 2, thrice: 3, double: 2 };
+    const multAt = j => {
+      const t = seq[j], n = seq[j + 1];
+      if (isW(t, /^(twice|thrice)$/)) return [MULT[t.v], 1];
+      if (isW(t, 'double') && (!n || isS(n) || isW(n, /^(charged|charge|payment|deducted|debited|and|at|on|in|for|by|from|today|yesterday)$/))) return [2, 1];
+      if (((t && t.k === 'A' && t.int && t.v >= 2 && t.v <= 10 && !t.cur && !t.scale) || isW(t, /^(two|three|four|five|do|teen|char)$/)) && isW(n, /^(times|baar)$/)) {
+        const v = t.k === 'A' ? t.v : { two: 2, three: 3, four: 4, five: 5, do: 2, teen: 3, char: 4 }[t.v];
+        if (n.v === 'times' && /^(do|teen|char)$/.test(t.v)) return null;
+        return [v, 2];
+      }
+      return null;
+    };
+    const often = j => isW(seq[j], /^(a|an|per|every|each|daily|weekly|monthly|yearly)$/) && (isW(seq[j + 1], /^(day|week|month|year|night|time)$/) || /^(daily|weekly|monthly|yearly)$/.test(seq[j].v));
+    for (let j = 0; j < seq.length; j++) {
+      const pr = seq[j]; if (!mMoney(pr)) continue;
+      const mu = multAt(j + 1); if (!mu || often(j + 1 + mu[1])) continue;
+      let end = j + mu[1]; const v = pr.v * mu[0];
+      if (isW(seq[end + 1], /^(charged|charge|debited|deducted|billed)$/)) end++; // "300 double charged
+      if (add({ s: pr.s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(pr.v) + ' × ' + mu[0], cur: pr.cur, edits: [[pr.s, seq[end].e, mTok(v, pr.mk ? pr : null)]] })) take(j, end);
+    }
+    {
+      const free = seq.filter(mMoney);
+      const low = raw.toLowerCase();
+      const ph = /\b(?:double|twice)[ -]?(?:charged|charge|debited|deducted|billed)\b|\b(?:charged|debited|deducted|billed|paid|swiped|cut|kat|kata|kate|kaate)(?: me| us| it)? (twice|thrice|double|two times|three times|2 times|3 times|2 baar|do baar|3 baar|teen baar)\b|\b(?:2|do|two|3|teen|three) baar\b/.exec(low);
+      if (ph && free.length === 1 && !groups.length && !/\b(?:ek|har|is|pichli|agli|kitni|kai) baar\b/.test(low)) {
+        const w = ph[0]; const n = /thrice|three|3|teen/.test(w) ? 3 : 2; const pr = free[0];
+        if (!often(seq.findIndex(t => t.s >= ph.index + w.length))) {
+          const v = pr.v * n;
+          if (add({ s: Math.min(pr.s, ph.index), e: Math.max(pr.e, ph.index + w.length), j0: seq.indexOf(pr), j1: seq.indexOf(pr), v, math: mFmt(pr.v) + ' × ' + n, cur: pr.cur, edits: [[pr.s, pr.e, mTok(v, pr.mk ? pr : null)], [ph.index, ph.index + w.length, '']] })) pr.used = 1;
+        }
+      }
+    }
+    // 4. discounts, cashback, tips and taxes said in words: "500 with 50 off", "2000, 10% off", "50 off on 500",
+    //    "dinner 3000 with 300 tip", "500 with 18% gst", "dinner 3000 tip 300". "incl." / "including" means it's already in.
+    const incl = j => isW(seq[j], /^(incl|including|inclusive|inc|included)$/);
+    const offAt = j => { let k = j; while (isW(seq[k], M_DISC) || (isW(seq[k], 'cash') && isW(seq[k + 1], 'back')) || (isW(seq[k], 'back') && isW(seq[k - 1], 'cash'))) k++; return k - j; };
+    const feeAt0 = j => { const t = seq[j], n = seq[j + 1]; if (isW(t, M_FEE1)) return isW(n, /^(fee|fees|charge|charges)$/) ? 2 : 1; if (isW(t, M_FEE2) && isW(n, /^(fee|fees|charge|charges)$/)) return 2; if (isW(t, 'service') && isW(n, 'tax')) return 2; return 0; };
+    // "500 tax refund", "200 gst back", "40 delivery charges returned": money coming back, not an add-on
+    const feeAt = j => { const c = feeAt0(j); return c && isW(seq[j + c], /^(refund|refunds|refunded|back|return|returned|reversed|reversal|cashback|wapas|vapas)$/) ? 0 : c; };
+    for (let j = 0; j < seq.length; j++) {
+      const pr = seq[j]; if (!mMoney(pr)) continue;
+      let k = j + 1; if (isS(seq[k], ',')) k++;
+      const conn = isW(seq[k], /^(with|after|got|getting|plus|and|aur)$/) ? seq[k].v : null; if (conn) k++; // "and 50 tip": an add-on, not another entry
+      while (isW(seq[k], /^(a|an|the)$/)) k++;
+      const am = seq[k];
+      let off = null, fee = null, end = -1;
+      if (am && am.k === 'A' && !am.used && (am.nm === null || am.nm === 'pct')) {
+        const d1 = offAt(k + 1), f1 = feeAt(k + 1);
+        if (d1 && conn !== 'plus') { off = am; end = k + d1; }
+        else if (f1 && conn !== 'after' && conn !== 'got' && conn !== 'getting' && !incl(k + 1 + f1) && !incl(j + 1)) { fee = am; end = k + f1; }
+      } else {
+        const d0 = offAt(k), f0 = feeAt(k);
+        let kk = k + (d0 || f0); if (isW(seq[kk], 'of')) kk++;
+        const a2 = seq[kk];
+        if (a2 && a2.k === 'A' && !a2.used && (a2.nm === null || a2.nm === 'pct')) {
+          if (d0 && conn && conn !== 'plus') { off = a2; end = kk; }
+          else if (f0 && conn !== 'after' && conn !== 'got' && !incl(kk + 1) && !incl(j + 1)) { fee = a2; end = kk; }
+        }
+      }
+      const x = off || fee; if (!x) continue;
+      const part = x.pct ? pr.v * x.v / 100 : x.v;
+      if (off && !(part < pr.v)) continue;
+      if (mCur([pr, x]) === false) continue;
+      const v = off ? pr.v - part : pr.v + part;
+      const math = mFmt(pr.v) + (off ? ' − ' : ' + ') + mFmt(x.v) + (x.pct ? '%' : '');
+      if (add({ s: pr.s, e: seq[end].e, j0: j, j1: end, v, math, fee: !!fee, cur: mCur([pr, x]) || null, edits: [[pr.s, seq[end].e, mTok(v, mMark([pr, x]))]] })) take(j, end);
+    }
+    for (let j = 0; j < seq.length; j++) {
+      // "50 off on 500", "10% off on 2000", "50 cashback on 500"
+      const x = seq[j]; if (!x || x.k !== 'A' || x.used || !(x.nm === null || x.nm === 'pct')) continue;
+      const d1 = offAt(j + 1), f1 = d1 ? 0 : feeAt(j + 1); if (!d1 && !f1) continue;
+      let k = j + 1 + (d1 || f1); if (!isW(seq[k], /^(on|of|from)$/) || (f1 && seq[k].v === 'from')) continue; k++;
+      while (isW(seq[k], /^(a|an|the)$/)) k++;
+      const pr = seq[k]; if (!mMoney(pr)) continue;
+      const part = x.pct ? pr.v * x.v / 100 : x.v; if ((d1 && !(part < pr.v)) || mCur([pr, x]) === false) continue;
+      const v = d1 ? pr.v - part : pr.v + part;
+      if (add({ s: x.s, e: pr.e, j0: j, j1: k, v, math: mFmt(pr.v) + (d1 ? ' − ' : ' + ') + mFmt(x.v) + (x.pct ? '%' : ''), fee: !d1, cur: mCur([pr, x]) || null, edits: [[x.s, pr.e, mTok(v, mMark([pr, x]))]] })) take(j, k);
+    }
+    if (!groups.length) return { seq, groups, text: raw };
+    groups.sort((a, b) => a.s - b.s);
+    let text = raw;
+    const edits = [].concat(...groups.map(g => g.edits)).sort((a, b) => b[0] - a[0]);
+    for (const [s, e, t] of edits) text = text.slice(0, s) + (t ? ' ' + t + ' ' : ' ') + text.slice(e);
+    text = text.replace(/\(\s*\)/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/\s+/g, ' ').trim();
+    return { seq, groups, text };
+  }
+
+  // several amounts joined by "and" / "aur" / "&" / commas: one note per amount, with what they share (where, when, which currency)
+  const M_SEP = /^(and|aur|also|then|phir)$/;
+  const M_SHARE = /^(at|in|from|via|during|using|through|yesterday|today|tonight|kal|aaj|last|this)$/;
+  function splitParts(raw, scan) {
+    const S = scan || mathScan(raw); if (!S) return null;
+    const { seq, groups } = S;
+    const units = groups.map(g => ({ j0: g.j0, j1: g.j1, s: g.s, e: g.e, v: g.v, cur: g.cur, mark: null, g }));
+    seq.forEach((t, j) => { if (t.k === 'A' && !t.used && !t.nm) units.push({ j0: j, j1: j, s: t.s, e: t.e, v: t.v, cur: t.cur, mark: t.mk ? t : null }); });
+    units.sort((a, b) => a.s - b.s);
+    if (units.length < 2) return null;
+    if (isW(seq[units[0].j0 - 1], /^(between|from)$/)) return null; // "between 300 and 400" is a range
+    const cuts = []; let words = 0;
+    const isSep = t => isW(t, M_SEP) || isS(t, [',', '&', ';']);
+    for (let u = 0; u < units.length - 1; u++) {
+      let k = units[u].j1 + 1; const stop = units[u + 1].j0;
+      // right after the amount: cut there ("coffee 300 and cake and cookies 200"); otherwise at the last one ("300 at Marks and Spencer and 200 at Zara")
+      if (!isSep(seq[k])) { k = stop - 1; while (k > units[u].j1 && !isSep(seq[k])) k--; if (k <= units[u].j1) return null; while (isSep(seq[k - 1]) && k - 1 > units[u].j1) k--; }
+      let k2 = k; while (k2 < stop && isSep(seq[k2])) k2++;
+      if (seq.slice(k, k2).some(t => t.k === 'w' || t.v === '&')) words++;
+      cuts.push([k, k2]);
+    }
+    // segments as typed
+    const segs = units.map((u, i) => {
+      const a = i ? cuts[i - 1][1] : 0, b = i < cuts.length ? cuts[i][0] - 1 : seq.length - 1;
+      return { u, a, b, s: i ? seq[a] && seq[a].s : 0, e: i < cuts.length ? seq[cuts[i][0]].s : raw.length };
+    });
+    const own = (a, b) => seq.slice(a, b + 1).some(t => t.k === 'w' && !t.used && !M_STOP.test(t.v) && !VERBS.has(t.v) && !FILLER.has(t.v) && !CONNECT.has(t.v) && !M_SUF[t.v] && !/^(another|again|more|one|today|yesterday|tonight|kal|aaj|total|only|rupees|bucks)$/.test(t.v));
+    // what comes after the last amount is shared when the earlier ones have nothing after them ("coffee 300 and cake 200 at Costa")
+    const K = segs.length - 1, last = segs[K];
+    let tailFrom = -1;
+    if (segs.slice(0, K).every(sg => !seq.slice(sg.u.j1 + 1, sg.b + 1).some(t => t.k === 'w'))) {
+      // ...when it starts with "at / for / on / yesterday..." or ends like "costa mein"; "300 and 50 tip": the tip is the second one's
+      const tw = seq.slice(last.u.j1 + 1, last.b + 1).filter(t => t.k === 'w');
+      // "at Costa", "yesterday" fit every amount; "for medicines" only when the others say nothing ("300 and 200 for lunch", not "gave mom 2000 and 500 for medicines")
+      const bare = segs.slice(0, K).every(sg => !own(sg.a, sg.b));
+      const endW = tw.length ? tw[tw.length - 1].v : '';
+      if (tw.length && (M_SHARE.test(tw[0].v) || /^(mein|me|pe|par)$/.test(endW) || (bare && (/^(for|on|to|with|ka|ki|ke)$/.test(tw[0].v) || /^(se|ko|liye)$/.test(endW))))) tailFrom = last.u.j1 + 1;
+    }
+    else { for (let k = last.u.j1 + 2; k <= last.b; k++) if (isW(seq[k], M_SHARE) || (isW(seq[k], 'on') && isW(seq[k + 1], /^(mon|tues|wednes|thurs|fri|satur|sun)day$/))) { tailFrom = k; break; } }
+    const tail = tailFrom >= 0 ? raw.slice(seq[tailFrom].s, last.e).trim() : '';
+    if (!words && !segs.every((sg, i) => own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b))) return null; // "300, 200" alone: not sure
+    const markOf = u => {
+      if (u.mark) return u.mark;
+      if (!u.g) return null;
+      const m = mMark(seq.slice(u.j0, u.j1 + 1).filter(t => t.k === 'A')); if (m) return m;
+      const p = seq[u.j0 - 1]; // "INR (300 + 200)": the INR sits outside the brackets
+      return p && ((isS(p) && M_SYM[p.v]) || (isW(p, /./) && M_PRE[p.v])) ? { mk: raw.slice(p.s, p.e), mkPre: true } : null;
+    };
+    const out = segs.map((sg, i) => {
+      const segEnd = i === K && tailFrom >= 0 ? seq[tailFrom].s : sg.e;
+      const uTxt = raw.slice(sg.u.s, sg.u.e);
+      let unit = uTxt;
+      if (!sg.u.cur) { // "INR 300 and 200": the 200 is INR too
+        const near = units.slice(0, i).reverse().concat(units.slice(i + 1)).map(markOf).find(Boolean);
+        if (near) unit = near.mkPre ? near.mk + (/[a-z.]$/i.test(near.mk) ? ' ' : '') + uTxt : uTxt + ' ' + near.mk;
+      }
+      let txt;
+      const hasOwn = own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b);
+      if (i > 0 && !hasOwn) { const f = segs[0]; txt = raw.slice(f.s, f.u.s) + unit + raw.slice(f.u.e, f.e); } // "coffee 300 and 200": another coffee
+      else txt = raw.slice(sg.s, sg.u.s) + unit + raw.slice(sg.u.e, segEnd);
+      if (tail) txt += ' ' + tail;
+      return { text: txt.replace(/\s+/g, ' ').replace(/^[\s,;&]+|[\s,;&]+$/g, '').trim(), v: sg.u.v, seg: raw.slice(sg.s, sg.e) };
+    });
+    return out;
+  }
+  // a note can hold several entries: "coffee 300 and cake 200 at Costa" -> two. Anything unclear stays one entry.
+  function parseMany(raw, ctx) {
+    const one = parseText(raw, ctx);
+    if (!(one.type === 'expense' || one.type === 'refund') || one.splitN || one.split) return [one];
+    let parts = null;
+    try { parts = splitParts(String(raw || '')); } catch (_) { parts = null; }
+    if (!parts || parts.length < 2 || parts.length > 12) return [one];
+    if (parts.some((p, i) => i > 0 && /^\s*(?:i|we|my|our|mine|maine|humne)\b/i.test(p.seg)) || parts.some(p => /\b(share|half)\b/i.test(p.text))) return [one];
+    const out = parts.map(p => parseText(p.text, ctx));
+    // a total or a balance said with them is not money spent: "coffee 300 and cake 200, total 500", "1700 left", "had 2000 in my wallet"
+    const SPENT = /\b(paid|pay|paying|spent|spend|bought|buy|gave|give|ordered|booked|purchased|transferred|sent|cleared|settled)\b/i;
+    const skip = parts.map((p, i) => {
+      const t = String(p.seg || '');
+      if (i === parts.length - 1 && /\b(total|totals|in all|altogether|all together|overall|kul|milake|mila ke)\b/i.test(t)) return 'total';
+      if (!SPENT.test(t) && (/\b(left|remaining|balance|bal|bacha|bache|bachi|baki|baaki)\b/i.test(t) || /\bin (?:my |the |his |her )?(?:wallet|purse|pocket|account|bank)\b/i.test(t))) return 'balance';
+      return null;
+    });
+    if (!skip.some(x => !x)) return [one];
+    // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
+    const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
+    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund') || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || someoneElse(parts[i].text) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(parts[i].text))))) return [one];
+    const rawT = String(raw || '').trim();
+    out.forEach((d, i) => {
+      d.raw = rawT; d.part = { i, n: out.length, text: parts[i].text }; if (skip[i]) d.part.skip = skip[i];
+      if (!String(parts[i].text).match(DATE_RE)) d.date = one.date;
+      if (!d.away && one.away && d.currency === one.currency) d.away = Object.assign({}, one.away); // "in Bangkok: coffee 300 and cake 200"
+    });
+    const kept = out.filter(d => !d.part.skip);
+    if (kept.length === 1) { kept[0].part = { i: 0, n: 1, text: kept[0].part.text }; return kept; } // "spent 300 on lunch, 1700 left": just the lunch
+    return out;
+  }
+  // the note as said; sums are worked out first ("INR 300 + INR 200" reads as INR 500), d.math says how
   function parseText(raw, ctx) {
+    let scan = null;
+    try { scan = mathScan(String(raw || '')); } catch (_) { scan = null; }
+    if (!scan || !scan.groups.length) return parseText1(raw, ctx);
+    const d = parseText1(scan.text, ctx);
+    const g = scan.groups.find(x => d.amount != null && Math.abs(x.v - d.amount) < 0.005);
+    if (!g) return parseText1(raw, ctx); // the sum isn't the amount ("4x4 rental 3000"): read it as before
+    if (g.fee && !(d.type === 'expense' || d.type === 'refund')) return parseText1(raw, ctx); // "salary 50000 and 5000 tax": tax is taken out of pay, a tip isn't lent
+    d.math = g.math;
+    d.raw = String(raw || '').trim();
+    return d;
+  }
+  function parseText1(raw, ctx) {
     ctx = ctx || {};
     const tt = String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
     const place = findPlace(tt);
@@ -872,6 +1340,8 @@
   }
   function describe(raw, d) {
     d = d || {};
+    if (d.part && d.part.text && raw === d.raw) raw = d.part.text; // one of several entries from one note: its own words
+    if (d.amount != null) { let sc = null; try { sc = mathScan(String(raw || '')); } catch (_) { sc = null; } if (sc && sc.groups.some(g => Math.abs(g.v - d.amount) < 0.005)) raw = sc.text; } // "300 + 200 coffee": the sum isn't a word
     const ws = words(raw);
     const low = ws.map(w => w.toLowerCase());
     const person = d.person || null;
@@ -887,9 +1357,9 @@
     else {
       const head = []; let i = 0;
       const FAM = ['Mom', 'Dad', 'Krishna'].concat(famPeople().map(p => cap(p.name)));
-      while (i < ws.length && (FILLER.has(low[i]) || VERBS.has(low[i]) || CONNECT.has(low[i]) || ws[i] === ',' || (FAM.includes(ws[i]) && ws.slice(i + 1).some((w, k) => !FILLER.has(low[i + 1 + k]) && !CONNECT.has(low[i + 1 + k]) && !FAM.includes(w) && w !== ',')))) i++;
+      while (i < ws.length && (FILLER.has(low[i]) || VERBS.has(low[i]) || CONNECT.has(low[i]) || ws[i] === ',' || /^(and|aur|&|also|plus)$/.test(low[i]) || (FAM.includes(ws[i]) && ws.slice(i + 1).some((w, k) => !FILLER.has(low[i + 1 + k]) && !CONNECT.has(low[i + 1 + k]) && !FAM.includes(w) && w !== ',')))) i++;
       for (; i < ws.length && head.length < 4; i++) {
-        if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i])) break;
+        if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i]) || /^(because|coz|cuz|since|kyunki|kyuki|kyonki)$/.test(low[i])) break;
         head.push(ws[i]);
       }
       const hl = head.map(h => h.toLowerCase());
@@ -1010,7 +1480,7 @@
       'Medical costs for a parent go to that parent\'s medical bucket if one exists. If there is a "travel" bucket, flights, stays, visas, long-distance trains and anything spent as part of a trip go there (a cab or metro ride at home is not travel). Otherwise things for a family trip go to the family travel bucket. Choose the closest bucket; use "misc" only if nothing fits.',
       'title: 2 to 5 words, clean, Title-case first word, like "Cab · Ladakh trip", "Test reports for Mom", "Given to Mom". No amounts.',
       'note: only if the user gave extra detail worth keeping, as one clean sentence in English; otherwise null.',
-      'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
+      'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); if they add, subtract or multiply ("300 + 200", "2 coffees at 150 each", "500 with 50 off", "plus 10% tip"), the total they paid; currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
       'If the user split a bill with someone, set splitPerson and splitShare (their share; half if not said).',
       'country: for an expense, the two-letter ISO country code (lower case) of where the money was spent, or of the destination for a flight, hotel, visa or other trip booking, when a place, a currency or a local brand outside the user\'s home country (' + (c.homeCountry || 'in') + ') makes it clear (e.g. "grab 12" or "kopi" = sg, "300 baht" = th, "flights to Dubai" = ae). For trips inside the home country, the home code only if it is a trip booking or a trip is mentioned. null for everyday spending at home, online subscriptions and when unsure. Food named after a place ("Singapore noodles", "Dubai chocolate") is not a place.',
       'currency: "$" or "dollars" said together with a place that uses its own dollar means that dollar ("Singapore $5" = SGD, "taxi Sydney 30 dollars" = AUD).',
@@ -1044,7 +1514,7 @@
   }
   const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, system: aiSystem, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
 
-  g.XT = { namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseMany, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
@@ -1210,30 +1680,54 @@ function applyOps(ops) {
 function rupees(n) { var s = String(Math.round(Math.abs(n))); var last3 = s.slice(-3), rest = s.slice(0, -3); return '₹' + (rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' : '') + last3; }
 
 // Called by the Siri shortcut: {say: "...", commit: false} returns a preview, commit: true saves it.
+// 1.18: amounts said with "and" are saved as separate entries, and other currencies use the rates your phone
+// sent with its settings (your home currency, not always rupees). Never 1:1: without a rate, Siri says so.
 function fromShortcut(body) {
   var ctx = {};
   try { ctx = JSON.parse(PropertiesService.getScriptProperties().getProperty('ctx') || '{}'); } catch (_) {}
   try { var bl = JSON.parse(readBig(PropertiesService.getScriptProperties(), 'buckets') || 'null'); if (bl) XT.setBuckets(bl); } catch (_) {}
   var text = String(body.say || '').trim();
   if (!text) return { ok: false, summary: 'I didn’t hear anything.' };
-  var d = XT.parseText(text, { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: XT.cleanLearn(ctx.learn || {}) });
-  var loan = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].indexOf(d.type) >= 0;
-  if (d.amount == null) return { ok: false, summary: 'I didn’t catch an amount. Try again with the number.' };
-  if (loan && !d.person) return { ok: false, summary: 'Who was that with? Try again with their name.' };
-  var entries = XT.draftToEntries(d, ctx.usdRate || 85, function () { return 's_' + Utilities.getUuid().replace(/-/g, '').slice(0, 14); });
-  var e0 = entries[0];
-  var b = XT.bucketById(e0.bucket);
-  var what = loan ? XT.TYPES[d.type].label + ' · ' + d.person
-    : d.type === 'income' ? 'Income · ' + (d.sub || 'Other')
-    : d.type === 'investment' ? 'Invested · ' + d.sub
-    : (d.type === 'refund' ? 'Refund · ' : '') + (b ? b.label : 'Misc') + (d.sub ? ' · ' + d.sub : '');
-  var summary = rupees(e0.amount) + ' · ' + what;
-  if (d.currency === 'USD') summary += ' ($' + d.amount + ')';
-  if (entries[1]) summary += ' · ' + entries[1].person + ' owes you ' + rupees(entries[1].amount);
+  var home = /^[A-Z]{3}$/.test(ctx.home || '') ? ctx.home : 'INR';
+  var pctx = { today: new Date(), people: ctx.people || [], incomeSources: ctx.incomeSources || ['Taco', 'Qualtivate'], learn: XT.cleanLearn(ctx.learn || {}) };
+  if (home !== 'INR') {
+    var DOL = { USD: 1, SGD: 1, AUD: 1, CAD: 1, HKD: 1, NZD: 1 };
+    pctx.currency = home; pctx.dollar = DOL[home] ? home : 'USD'; pctx.homeCountry = ctx.homeCountry || 'in'; pctx.homePack = ctx.homePack || 'in';
+    if (ctx.homePack) XT.setRegions([ctx.homePack]);
+  }
+  var list = XT.parseMany ? XT.parseMany(text, pctx) : [XT.parseText(text, pctx)];
+  list = list.filter(function (d) { return !(d.part && d.part.skip); }); // a total or a balance said with them isn't spending
+  if (!list.length) list = [XT.parseText(text, pctx)];
+  list = list.slice(0, 12);
+  var fmt = function (n) { return home === 'INR' ? rupees(n) : home + ' ' + (Math.round(n * 100) / 100); };
   var today = XT.ymd(new Date());
-  if (e0.date !== today) summary += ' · ' + e0.date;
+  var all = [], lines = [], total = 0;
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i];
+    var loan = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'].indexOf(d.type) >= 0;
+    if (d.amount == null) return { ok: false, summary: 'I didn’t catch an amount. Try again with the number.' };
+    if (loan && !d.person) return { ok: false, summary: 'Who was that with? Try again with their name.' };
+    var rate = 1;
+    if (d.currency !== home) {
+      rate = (ctx.rates && ctx.rates[d.currency]) || (home === 'INR' && d.currency === 'USD' ? ctx.usdRate || 85 : 0);
+      if (!(rate > 0)) return { ok: false, summary: 'I don’t have the ' + d.currency + ' rate yet. Open Sterling once, or log this one in the app.' };
+    }
+    var entries = XT.draftToEntries(d, rate, function () { return 's_' + Utilities.getUuid().replace(/-/g, '').slice(0, 14); }, home);
+    var e0 = entries[0];
+    var b = XT.bucketById(e0.bucket);
+    var what = loan ? XT.TYPES[d.type].label + ' · ' + d.person
+      : d.type === 'income' ? 'Income · ' + (d.sub || 'Other')
+      : d.type === 'investment' ? 'Invested · ' + d.sub
+      : (d.type === 'refund' ? 'Refund · ' : '') + (b ? b.label : 'Misc') + (d.sub ? ' · ' + d.sub : '');
+    var line = fmt(e0.amount) + ' · ' + (list.length > 1 && e0.title ? e0.title + ' · ' : '') + what;
+    if (d.currency !== home) line += d.currency === 'USD' ? ' ($' + d.amount + ')' : ' (' + d.currency + ' ' + d.amount + ')';
+    if (entries[1]) line += ' · ' + entries[1].person + ' owes you ' + fmt(entries[1].amount);
+    if (e0.date !== today) line += ' · ' + e0.date;
+    all = all.concat(entries); lines.push(line); total += e0.amount;
+  }
+  var summary = list.length > 1 ? list.length + ' entries, ' + fmt(total) + ': ' + lines.join('; ') : lines[0];
   if (!body.commit) return { ok: true, summary: summary };
-  applyOps(entries.map(function (x) { return { op: 'upsert', id: x.id, row: XT.toRow(x) }; }));
+  applyOps(all.map(function (x) { return { op: 'upsert', id: x.id, row: XT.toRow(x) }; }));
   return { ok: true, summary: 'Saved: ' + summary };
 }
 

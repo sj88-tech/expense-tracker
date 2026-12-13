@@ -130,7 +130,8 @@ try:
 
     # ================= "Not a trip" =================
     c, pg, errs = phone()
-    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70}))
+    # 1.18: a phone has today's rates; without one, Save now asks for it instead of counting baht or dollars 1:1
+    seed(pg, [], ST(buckets=nb, seen117=True, homeTz='Asia/Kolkata', rates={'SGD': 70, 'THB': 2.5, 'USD': 85}))
     say(pg, 'grab 12')
     check('"grab 12": Sterling knows Grab is Singapore and asks', 'Are you in Singapore?' in sheet_text(pg) and 'goes in as SGD' in sheet_text(pg), sheet_text(pg))
     pg.click('[data-act=tripaskno]'); pg.wait_for_timeout(100)

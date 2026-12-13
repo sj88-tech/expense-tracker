@@ -1,0 +1,43 @@
+const fs=require('fs');
+let rows=[[...Array(18)].map((_,i)=>'h'+i)]; let props={};
+const log={getLastRow:()=>rows.length,getRange:(r,c,nr,nc)=>({getValues:()=>rows.slice(r-1,r-1+nr).map(x=>x.slice(0,nc)),setValues:v=>{v.forEach((row,i)=>{rows[r-1+i]=row.slice()})}}),deleteRow:r=>rows.splice(r-1,1)};
+global.SpreadsheetApp={getActive:()=>({getSheetByName:()=>log})};
+global.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
+global.ContentService={createTextOutput:s=>({setMimeType(){return s}}),MimeType:{JSON:1}};
+global.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,deleteProperty:k=>delete props[k]})};
+let n=0; global.Utilities={getUuid:()=>'abcd-'+(n++)+'-efgh-ijkl-mnop'};
+eval(fs.readFileSync('../google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;globalThis.doGet=doGet;');
+const P=b=>JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}));
+console.log(P({ops:[],ctx:{people:['Rahul'],incomeSources:['Taco','Qualtivate'],learn:{chaayos:{bucket:'personal',sub:'Food',at:1}},usdRate:84.5}}));
+// 1.18: Siri on the sheet: other currencies at your phone's rates (never 1:1), several amounts said with "and"
+let fail = 0; const ck = (name, ok, got) => { if (!ok) { fail++; console.log('FAIL', name, '| got', JSON.stringify(got)); } else console.log('ok  ', name); };
+const rowsJ = () => rows.slice(1).map(r => JSON.parse(r[17]));
+// an India-home phone that hasn't updated yet: no rates in its settings, only the dollar rate
+P({ ops: [], ctx: { people: ['Rahul'], incomeSources: ['Taco'], learn: {}, usdRate: 84.5 } });
+let r = P({ say: 'Taco paid 1,200 dollars' });
+ck('India home, dollars: the usual dollar rate', r.ok && /₹1,01,400/.test(r.summary) && /\(\$1200\)/.test(r.summary), r);
+r = P({ say: '20 euros souvenir' });
+ck('India home, euros with no euro rate: Siri says so, nothing is counted 1:1', !r.ok && /EUR rate/.test(r.summary), r);
+r = P({ say: 'spent INR 300 and INR 200 at Costa Coffee', commit: true });
+ck('"300 and 200": both are saved', r.ok && /^Saved: 2 entries, ₹500/.test(r.summary) && rowsJ().length === 2, r);
+ck('…as ₹300 and ₹200 at Costa Coffee', JSON.stringify(rowsJ().map(e => [e.amount, e.title])) === JSON.stringify([[300, 'Costa Coffee'], [200, 'Costa Coffee']]), rowsJ());
+r = P({ say: 'Spent INR 300 + INR 200 at Costa Coffee' });
+ck('"300 + 200": one entry of ₹500', r.ok && /^₹500 · /.test(r.summary), r);
+rows = [rows[0]];
+r = P({ say: 'coffee 300 and cake 200 at Costa, total 500', commit: true });
+ck('"…total 500": the total is not saved again', r.ok && /^Saved: 2 entries, ₹500/.test(r.summary) && JSON.stringify(rowsJ().map(e => e.amount)) === '[300,200]', [r, rowsJ().map(e => e.amount)]);
+rows = [rows[0]];
+r = P({ say: 'spent 300 on lunch, 1700 left', commit: true });
+ck('"1700 left": only the lunch is saved', r.ok && JSON.stringify(rowsJ().map(e => e.amount)) === '[300]', [r, rowsJ().map(e => e.amount)]);
+// a Singapore-home phone on 1.18: its settings carry the rates it uses
+rows = [rows[0]];
+P({ ops: [], ctx: { people: [], incomeSources: ['Salary'], learn: {}, home: 'SGD', homeCountry: 'sg', homePack: 'sg', rates: { INR: 0.015152, USD: 1.35 } } });
+r = P({ say: 'Spent INR 1000 at Costa Coffee', commit: true });
+const e = rowsJ()[0] || {};
+ck('Singapore home: ₹1,000 is SGD 15.15, not SGD 1,000', r.ok && /SGD 15\.15/.test(r.summary) && /\(INR 1000\)/.test(r.summary), r);
+ck('…saved with the rupee amount and the rate', e.currency === 'INR' && e.origAmount === 1000 && e.rate === 0.015152 && e.amount === 15.15, e);
+r = P({ say: 'grab 12' });
+ck('Singapore home: "grab 12" is SGD 12', r.ok && /^SGD 12 · /.test(r.summary), r);
+r = P({ say: '20 euros souvenir' });
+ck('Singapore home, no euro rate: Siri says so', !r.ok && /EUR rate/.test(r.summary), r);
+console.log(fail ? `${fail} failures` : 'all Siri checks passed');
