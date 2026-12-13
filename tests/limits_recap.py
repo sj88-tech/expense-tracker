@@ -48,7 +48,7 @@ try:
 
     # ---- limits from Home ----
     home = pg.inner_text('#app')
-    check('This month rows on Home', pg.locator('#app [data-act=limit]').count() >= 3)
+    check('This month rows on Home', pg.locator('#app .brow[data-act=bopen]').count() >= 3)  # 1.17.3: rows open the bucket; chips set budgets
     check('Invested is not on Home', 'Invested' not in home)
     pg.click('#app [data-act=limit][data-b=personal]'); pg.wait_for_timeout(100)
     sheet_txt = pg.inner_text('#pickerSheet')
@@ -60,7 +60,7 @@ try:
     check('Undo removes the new limit', not pg.evaluate('__ledger.settings.budgets.personal'))
     pg.click('#app [data-act=limit][data-b=personal]'); pg.click('#pickerSheet [data-act=limfill] >> nth=0'); pg.click('[data-act=limsave]'); pg.wait_for_timeout(100)
     check('suggestion chip fills and saves', (pg.evaluate('__ledger.settings.budgets.personal') or 0) > 0)
-    pg.click('#app [data-act=limit][data-b=personal]'); pg.click('[data-act=limrm]'); pg.wait_for_timeout(100)
+    pg.click('#app [data-act=limits]'); pg.click('#pickerSheet [data-act=limit][data-b=personal]'); pg.click('[data-act=limrm]'); pg.wait_for_timeout(100)  # 1.17.3: change a set budget from Budgets ›
     check('Remove clears the limit', not pg.evaluate('__ledger.settings.budgets.personal'))
     pg.click('#app [data-act=limits]'); pg.wait_for_timeout(100)
     check('All limits lists every bucket', pg.locator('#pickerSheet [data-act=limit]').count() >= 8)

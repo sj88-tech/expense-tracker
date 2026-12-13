@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.17.2';
+  const VERSION = '1.17.3';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -239,8 +239,9 @@
     if (e.trip) { const tr = tripById(e.trip); if (tr) sub += ` · ✈ ${tr.place || tr.country}`; }
     if (e.splitTotal) sub += e.paidBy ? ` · ${e.paidBy} paid ${money2(e.splitTotal)}` : ` · your share of ${money2(e.splitTotal)}`;
     if (e.splitN) sub += ` · ${e.splitN} ways`;
-    return `<div class="swipe" data-sw="${esc(e.id)}"><div class="swacts"><button data-act="swbucket" data-id="${esc(e.id)}">${LOAN_TYPES.includes(e.type) || e.type === 'income' ? 'Edit' : 'Bucket'}</button><button data-act="swdel" data-id="${esc(e.id)}" class="del">Delete</button></div><button class="item" data-act="edit" data-id="${esc(e.id)}">
-      <div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket, b.color, 18)}</div>
+    const picked = selIds && selIds.has(e.id);
+    return `<div class="swipe${selIds ? ' picking' : ''}${picked ? ' picked' : ''}" data-sw="${esc(e.id)}"><div class="swacts"><button data-act="swbucket" data-id="${esc(e.id)}">${LOAN_TYPES.includes(e.type) || e.type === 'income' ? 'Edit' : 'Bucket'}</button><button data-act="swdel" data-id="${esc(e.id)}" class="del">Delete</button></div><button class="item" data-act="edit" data-id="${esc(e.id)}">
+      ${selIds ? `<span class="selck" aria-hidden="true">${picked ? '✓' : ''}</span>` : ''}<div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket, b.color, 18)}</div>
       <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>
       <div class="num" style="color:${col};font-size:15px;white-space:nowrap">${sign}${money(e.amount)}</div></button></div>`;
   }
@@ -276,11 +277,11 @@
       const pct = lim ? Math.min(100, spent / lim * 100) : spent / maxSpent * 100;
       const col = lim && spent > lim ? 'var(--bad)' : lim && spent >= lim * 0.9 ? 'var(--warn)' : b.color;
       const state = !lim ? '' : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Budget used up</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
-      return `<button class="brow" data-act="limit" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: ${lim ? 'change' : 'set'} monthly budget">
-        <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}</span>
+      return `<div class="brow" role="button" tabindex="0" data-act="bopen" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: this month's expenses">
+        <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}<span class="bchev">${ICON.chev}</span></span>
         <span class="num">${money(spent)}${lim ? `<span class="muted" style="font-size:13px"> / ${money(lim)}</span>` : ''}</span></div>
         <div class="bar" style="margin-top:8px"><i style="width:${pct}%;background:${col}"></i></div>
-        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : '<span class="addlim">+ Set budget</span>'}</div></button>`;
+        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : `<button class="addlim" data-act="limit" data-b="${esc(b.id)}" aria-label="Set a monthly budget for ${esc(b.label)}">+ Set budget</button>`}</div></div>`;
     }).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
@@ -421,7 +422,7 @@
     touchSetup(); persist(); closePicker();
     setUndo(() => { settings.budgets = prev; touchSetup(); if (layer && layer.kind === 'settings') openSettings(); });
     if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
-    const b = bucketById(id); undoSpot = { near: `[data-act=limit][data-b="${id}"]` };
+    const b = bucketById(id); undoSpot = { near: `.brow[data-b="${id}"], [data-act=limit][data-b="${id}"]` }; // 1.17.3: under the bucket's row (its chip is gone once set)
     toast(n > 0 ? `${b ? b.label : 'Budget'}: ${money(n)} a month` : 'Budget removed', true);
   }
 
@@ -531,7 +532,7 @@
     }).join('');
 
     return `<div class="col">
-      <div class="between"><h1>Activity</h1><div class="seg" style="width:180px"><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div></div>
+      <div class="between"><div class="row" style="gap:14px;align-items:baseline"><h1>Activity</h1>${ui.actMode === 'calendar' ? '' : '<button class="minilink" data-act="selon">Select</button>'}</div><div class="seg" style="width:180px"><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div></div>
       <div class="between"><button class="iconbtn" data-act="month" data-n="-1" aria-label="Previous month">${ICON.left}</button><div style="font-weight:600">${esc(monthLabel(m))}</div><button class="iconbtn" data-act="month" data-n="1" aria-label="Next month" ${isCurrent ? 'disabled style="opacity:.3"' : ''}>${ICON.right}</button></div>
       <input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">
       ${q ? (() => { const tot = list.reduce((a, e) => a + effect(e).spend, 0); const inc = list.reduce((a, e) => a + effect(e).income, 0); return `<div class="card between small" style="padding:12px 14px"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'} · all time</span><span class="num">${tot ? 'Spent ' + money(tot) : ''}${tot && inc ? ' · ' : ''}${inc ? 'Earned ' + money(inc) : ''}</span></div>`; })() : cal}
@@ -1877,15 +1878,71 @@
     entries = entries.filter(e => e.id !== id);
     enqueue({ op: 'delete', id });
   }
+  // 1.17.3: deletes in quick succession share one strip, and Undo brings all of them back
+  let delRun = null;
   function deleteWithUndo(id) {
     const old = entries.find(e => e.id === id); if (!old) return;
     const copy = JSON.parse(JSON.stringify(old));
     const linked = old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== id && (x.type === 'lent' || x.type === 'borrowed')).map(x => JSON.parse(JSON.stringify(x))) : [];
     undoSpot = { date: old.date, title: old.title || bucketInfo(old.bucket).label };
     removeEntry(id); for (const x of linked) removeEntry(x.id);
-    setUndo(() => { upsert(copy); linked.forEach(upsert); });
+    const restore = () => { upsert(copy); linked.forEach(upsert); };
+    const joined = delRun && undoFn === delRun.fn && strip && Date.now() < delRun.until;
+    const fns = joined ? delRun.fns.concat(restore) : [restore], n = joined ? delRun.n + 1 : 1;
+    const fn = () => fns.forEach(f => f());
+    setUndo(fn); delRun = { fn, fns, n, until: Date.now() + STRIP_MS };
     persist(); render(); refreshLayer(); sync(false);
+    if (n > 1) { toast(`${n} deleted`, true); return; }
     toast(linked.length ? `${undoSpot.title} deleted, with its split` : old.group && !old.splitN ? 'Deleted · the linked split loan is still there' : `${undoSpot.title} deleted`, true);
+  }
+  // 1.17.3: press and hold an entry (or tap Select) to pick several, then move or delete them together
+  let selIds = null;
+  function selRefresh() { render(); refreshLayer(); selBar(); }
+  function startSelect(id) { selIds = new Set(id ? [id] : []); closeSwipes(); document.body.classList.add('selecting'); selRefresh(); }
+  function endSelect() { if (!selIds) return; selIds = null; document.body.classList.remove('selecting'); const b = $('#selbar'); if (b) b.remove(); render(); refreshLayer(); }
+  function selBar() {
+    if (!selIds) return;
+    let b = $('#selbar'); if (!b) { b = document.createElement('div'); b.id = 'selbar'; document.body.appendChild(b); }
+    const n = selIds.size;
+    b.innerHTML = `<div class="selhead"><button data-act="selx">Cancel</button><b>${n} selected</b><button data-act="selall">All</button></div>
+      <div class="selacts"><button data-act="selmove"${n ? '' : ' disabled'}>Move to bucket</button><button class="del" data-act="seldel"${n ? '' : ' disabled'}>Delete${n ? ' ' + n : ''}</button></div>`;
+  }
+  function selVisible() { const root = (layer && $('#layer .overlay')) || $('#app'); return [...root.querySelectorAll('.swipe[data-sw]')].map(w => w.dataset.sw); }
+  function deleteMany(ids) {
+    const gone = [];
+    for (const id of ids) {
+      const old = entries.find(e => e.id === id); if (!old) continue;
+      const linked = old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== id && (x.type === 'lent' || x.type === 'borrowed')) : [];
+      for (const x of [old].concat(linked)) if (!gone.some(g => g.id === x.id)) gone.push(JSON.parse(JSON.stringify(x)));
+    }
+    if (!gone.length) { endSelect(); return; }
+    for (const g of gone) removeEntry(g.id);
+    setUndo(() => gone.forEach(upsert)); delRun = null;
+    const n = ids.filter(id => gone.some(g => g.id === id)).length;
+    undoSpot = { date: sortDesc(gone.slice())[0].date };
+    selIds = null; document.body.classList.remove('selecting'); { const b = $('#selbar'); if (b) b.remove(); }
+    persist(); render(); refreshLayer(); sync(false);
+    toast(`${n} entr${n === 1 ? 'y' : 'ies'} deleted`, true);
+  }
+  function moveMany(ids, to) {
+    const nb = bucketById(to); if (!nb) return;
+    const subName = x => typeof x === 'string' ? x : (x && x.name) || '';
+    const before = []; let skipped = 0;
+    for (const id of ids) {
+      const e = entries.find(x => x.id === id); if (!e) continue;
+      if (e.type !== 'expense' && e.type !== 'refund') { skipped++; continue; }
+      if (e.bucket === to) continue;
+      before.push(JSON.parse(JSON.stringify(e)));
+      const keep = e.sub && (nb.subs || []).map(subName).find(n => n.toLowerCase() === String(e.sub).toLowerCase());
+      upsert(Object.assign({}, e, { bucket: to, sub: keep || null }));
+    }
+    closePicker();
+    selIds = null; document.body.classList.remove('selecting'); { const b = $('#selbar'); if (b) b.remove(); }
+    if (!before.length) { render(); refreshLayer(); snack(skipped ? 'Loans and income don’t go in buckets, so nothing moved' : `Already in ${nb.label}`, 'warn'); return; }
+    setUndo(() => before.forEach(upsert)); delRun = null;
+    undoSpot = { date: sortDesc(before.slice())[0].date };
+    persist(); render(); refreshLayer(); sync(false);
+    toast(`${before.length} moved to ${nb.label}${skipped ? ` · ${skipped} loan${skipped === 1 ? '' : 's'} left as ${skipped === 1 ? 'it was' : 'they were'}` : ''}`, true);
   }
   function editEntry(id) {
     const e = entries.find(x => x.id === id); if (!e) return;
@@ -2876,6 +2933,13 @@
       case 'day': ui.actDay = el.dataset.d && el.dataset.d !== ui.actDay ? el.dataset.d : null; render(); break;
       case 'speriod': ui.statsPeriod = el.dataset.p; if (el.dataset.p === 'year') ui.statsYear = Number(ui.month.slice(0, 4)); render(); break;
       case 'sbucket': ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); break;
+      case 'bopen': ui.statsPeriod = 'month'; ui.month = todayYmd().slice(0, 7); ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); window.scrollTo(0, 0); break;
+      case 'selon': startSelect(null); break;
+      case 'selx': endSelect(); break;
+      case 'selall': { const all = selVisible(); const every = all.length && all.every(id => selIds && selIds.has(id)); selIds = new Set(every ? [] : all); selRefresh(); break; }
+      case 'seldel': if (selIds && selIds.size) deleteMany([...selIds]); break;
+      case 'selmove': if (selIds && selIds.size) showSheet(`<div class="grab"></div><h1 style="font-size:18px">Move ${selIds.size} to</h1><div class="list" style="margin-top:12px;max-height:60vh;overflow-y:auto">${BUCKETS.map(b => `<button class="item" data-act="selmoveto" data-b="${esc(b.id)}"><div class="badge" style="background:${alpha(b.color, .14)}">${bicon(b.id, b.color, 18)}</div><span class="grow">${esc(b.label)}</span>${ICON.chev}</button>`).join('')}</div>`); break;
+      case 'selmoveto': if (selIds) moveMany([...selIds], el.dataset.b); break;
       case 'bvsub': ui.bvSub = ui.bvSub === el.dataset.k ? null : (el.dataset.k || null); openBucketView(layer.id); break;
       case 'bvtab': ui.bvTab = el.dataset.t; ui.bvSub = null; openBucketView(layer.id); break;
       case 'bvnav': { if (ui.statsPeriod === 'year') { const y = ui.statsYear + Number(el.dataset.n); if (y <= new Date().getFullYear()) ui.statsYear = y; } else { const m = shiftMonth(ui.month, Number(el.dataset.n)); if (m <= todayYmd().slice(0, 7)) ui.month = m; } ui.bvSub = null; openBucketView(layer.id); render(); break; }
@@ -3201,23 +3265,46 @@
     const w = ev.target.closest && ev.target.closest('.swipe');
     if (!w || ev.target.closest('.swacts')) { if (!w) closeSwipes(); return; }
     const t = ev.touches[0]; sw = { w, x: t.clientX, y: t.clientY, dx: 0, locked: null, base: w.classList.contains('open') ? -168 : 0 };
+    const s0 = sw; sw.hold = setTimeout(() => { if (sw !== s0 || s0.locked) return; s0.locked = 'hold'; if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+      if (selIds) { selIds.add(w.dataset.sw); selRefresh(); } else startSelect(w.dataset.sw); }, 450);
   }, { passive: true });
   document.addEventListener('touchmove', ev => {
     if (!sw) return; const t = ev.touches[0]; const dx = t.clientX - sw.x, dy = t.clientY - sw.y;
-    if (sw.locked === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sw.locked = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (sw.locked === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { sw.locked = Math.abs(dx) > Math.abs(dy) && !selIds ? 'x' : 'y'; clearTimeout(sw.hold); }
     if (sw.locked !== 'x') return;
-    sw.dx = dx; const x = Math.max(-168, Math.min(0, sw.base + dx));
+    // past halfway, letting go deletes it (entries only: these rows are always single entries)
+    const W = sw.w.offsetWidth; sw.dx = dx; const x = Math.max(-W, Math.min(0, sw.base + dx)); const full = -x > W * 0.55;
     const item = sw.w.querySelector('.item'); item.style.transition = 'none'; item.style.transform = `translateX(${x}px)`;
+    const acts = sw.w.querySelector('.swacts'); acts.style.width = Math.max(168, -x) + 'px';
+    if (full !== sw.w.classList.contains('full')) { sw.w.classList.toggle('full', full); const d = acts.querySelector('.del'); if (d) d.textContent = full ? 'Release to delete' : 'Delete'; }
   }, { passive: true });
   document.addEventListener('touchend', () => {
-    if (!sw) return; const item = sw.w.querySelector('.item'); item.style.transition = ''; item.style.transform = '';
+    if (!sw) return; clearTimeout(sw.hold); if (sw.locked === 'hold') heldAt = Date.now(); // the tap that ends a hold doesn't also tick or open
+    const item = sw.w.querySelector('.item'); const acts = sw.w.querySelector('.swacts');
+    if (sw.locked === 'x' && sw.w.classList.contains('full')) {
+      const w = sw.w; sw = null; w.dataset.justSwiped = '1';
+      item.style.transition = 'transform .16s ease-in'; item.style.transform = 'translateX(-100%)'; acts.style.width = '100%';
+      setTimeout(() => deleteWithUndo(w.dataset.sw), 170); return;
+    }
+    item.style.transition = ''; item.style.transform = ''; acts.style.width = ''; sw.w.classList.remove('full'); { const d = acts.querySelector('.del'); if (d) d.textContent = 'Delete'; }
     if (sw.locked === 'x') { const open = sw.base + sw.dx < -70; closeSwipes(sw.w); sw.w.classList.toggle('open', open); sw.w.dataset.justSwiped = '1'; setTimeout(() => { if (sw0) delete sw0.dataset.justSwiped; }, 350); var sw0 = sw.w; }
     sw = null;
   });
+  document.addEventListener('touchcancel', () => { if (sw) { clearTimeout(sw.hold); const item = sw.w.querySelector('.item'); item.style.transition = ''; item.style.transform = ''; sw.w.querySelector('.swacts').style.width = ''; sw.w.classList.remove('full'); sw = null; } }, { passive: true });
+  // while picking several: a tap ticks or unticks; leaving the screen stops picking
+  let heldAt = 0;
+  document.addEventListener('click', ev => {
+    if (Date.now() - heldAt < 350) { heldAt = 0; ev.stopPropagation(); ev.preventDefault(); return; }
+    if (!selIds) return;
+    const w = ev.target.closest && ev.target.closest('.swipe');
+    if (w && !ev.target.closest('.swacts')) { ev.stopPropagation(); ev.preventDefault(); const id = w.dataset.sw; selIds.has(id) ? selIds.delete(id) : selIds.add(id); selRefresh(); return; }
+    const el = ev.target.closest && ev.target.closest('[data-act]');
+    if (el && ['tab', 'close', 'capture', 'settings', 'trip', 'tripopen', 'person', 'month', 'actmode'].includes(el.dataset.act)) endSelect();
+  }, true);
   // a tap on an open row closes it instead of opening the entry
   document.addEventListener('click', ev => {
     const w = ev.target.closest && ev.target.closest('.swipe');
-    if (w && (w.dataset.justSwiped || (w.classList.contains('open') && !ev.target.closest('.swacts')))) { ev.stopPropagation(); ev.preventDefault(); w.classList.remove('open'); delete w.dataset.justSwiped; }
+    if (w && !ev.target.closest('.swacts') && (w.dataset.justSwiped || w.classList.contains('open'))) { /* a quick tap on Delete or Bucket right after the swipe still counts */ ev.stopPropagation(); ev.preventDefault(); w.classList.remove('open'); delete w.dataset.justSwiped; }
   }, true);
 
   try { localStorage.removeItem('xt_miclog'); sessionStorage.removeItem('xt_resume'); } catch (_) {} // left over from the old built-in mic
