@@ -114,7 +114,7 @@ try:
     setup_flow(pg, people=('Mom',))
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(100)
     pg.fill('#gemKey', 'AIzaWRONGkey_1234567890abcdefghij'); pg.click('[data-act=gemon]'); pg.wait_for_timeout(500)
-    check('a wrong key is refused and not kept', 'didn’t accept' in pg.inner_text('#toast') and not pg.evaluate("localStorage.xt_gemkey"))
+    check('a wrong key is refused and not kept', 'didn’t accept' in pg.inner_text('.btnerr')  # 1.17.2: the reason sits under the button and not pg.evaluate("localStorage.xt_gemkey"))
     pg.fill('#gemKey', GOOD); pg.click('[data-act=gemon]'); pg.wait_for_timeout(500)
     ov = pg.inner_text('.overlay')
     check('connects with no sheet', 'Gemini is connected' in ov and 'kept on this phone only' in ov)

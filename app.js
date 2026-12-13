@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.17.1';
+  const VERSION = '1.17.2';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -35,7 +35,7 @@
       localStorage.setItem(K.s, JSON.stringify(settings));
       localStorage.setItem(K.l, JSON.stringify(learn));
       localStorage.setItem(K.q, JSON.stringify(queue));
-    } catch (e) { toast('Phone storage is full. Export a backup from Settings.'); }
+    } catch (e) { try { setIssue('storage', 'Phone storage is full. Make a backup in Settings, then free some space.', 'settings', 'Settings'); } catch (_) {} }
   }
 
   /* ================= helpers ================= */
@@ -289,7 +289,7 @@
     return `<div class="col" style="gap:18px">
       <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
-      ${tripBar()}${awayCards()}
+      ${tripBar()}${homeCards()}${awayCards()}
       ${recapCard()}
       <div class="card" style="padding:18px">
         <div class="small muted">Spent this month</div>
@@ -421,7 +421,7 @@
     touchSetup(); persist(); closePicker();
     setUndo(() => { settings.budgets = prev; touchSetup(); if (layer && layer.kind === 'settings') openSettings(); });
     if (layer && layer.kind === 'settings') openSettings(); render(); sync(false);
-    const b = bucketById(id);
+    const b = bucketById(id); undoSpot = { near: `[data-act=limit][data-b="${id}"]` };
     toast(n > 0 ? `${b ? b.label : 'Budget'}: ${money(n)} a month` : 'Budget removed', true);
   }
 
@@ -581,7 +581,7 @@
     const open = bal.filter(p => Math.abs(p.net) > 0.005).sort((a, b) => b.net - a.net);
     const paid = bal.flatMap(p => p.paid.map(e => [p, e]));
     if (!bal.length && tripWho(t) !== 'friends') return '';
-    return `<div class="card"><div class="between"><span style="font-weight:600">Settle up</span><span class="small muted">this trip</span></div>
+    return `<div class="card" id="settleCard"><div class="between"><span style="font-weight:600">Settle up</span><span class="small muted">this trip</span></div>
       ${open.length ? open.map(p => `<div class="between" style="margin-top:12px;gap:10px"><span class="grow" style="min-width:0">${p.net > 0 ? `<b style="color:var(--text);font-weight:500">${esc(p.name)}</b> owes you` : `You owe <b style="color:var(--text);font-weight:500">${esc(p.name)}</b>`}</span><span class="num" style="color:${p.net > 0 ? 'var(--warn)' : 'var(--text)'}">${money2(Math.abs(p.net))}</span><button class="chip" data-act="settle" data-t="${esc(t.id)}" data-p="${esc(p.name)}" style="border-color:#2C3E52;color:#9CC3E8;flex-shrink:0">Settle</button></div>`).join('')
         : `<div class="small muted" style="margin-top:8px">${bal.length ? 'All settled. ✓' : 'Nothing split yet. Say “dinner 4000 split 4 ways” and it shows here.'}</div>`}
       ${paid.map(([p, e]) => `<div class="small muted" style="margin-top:8px">✓ ${e.type === 'repaid_to_me' ? esc(p.name) + ' paid you ' + money2(e.amount) : 'You paid ' + esc(p.name) + ' ' + money2(e.amount)} · ${esc(dayLabel(e.date))}</div>`).join('')}</div>`;
@@ -689,6 +689,7 @@
     if (layer && layer.kind === 'settings') openSettings('money'); else if (back) { layer = back; refreshLayer(); } else if (layer) closeLayer();
     render(); sync(false);
     setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
+    undoSpot = { near: '.list:has(> [data-act=tripopen])' };
     toast(withEntries ? `Deleted the trip and ${tagged.length} expense${tagged.length === 1 ? '' : 's'}` : 'Trip deleted · expenses kept', true);
   }
   function tripDays(t) { const end = t.end && t.end < todayYmd() ? t.end : todayYmd(); return { day: daysBetween(t.start, end) + 1, of: t.end ? daysBetween(t.start, t.end) + 1 : null }; }
@@ -806,10 +807,11 @@
     const t = activeTrip(); if (!t) return;
     const end = t.end && t.end < todayYmd() ? t.end : todayYmd();
     settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null }]).slice(-50);
-    settings.trip = null; homeTzHere(); settings.ctxAt = 0; persist();
+    settings.trip = null; homeTzHere(); settings.ctxAt = 0;
+    { const d = new Date(); d.setDate(d.getDate() + 3); settings.welcome = { trip: t.id, until: ymd(d) }; }
+    persist();
     closeLayer(); render(); sync(false);
-    const owed = Object.values(tripBalances(t.id)).filter(p => Math.abs(p.net) > 0.005);
-    toast(`Welcome back · ${tripName(t)}: ${money(tripSpend(t.id))}${owed.length ? ` · ${owed.length} to settle up` : ''}`);
+    window.scrollTo(0, 0); // the welcome-back card is at the top of Home
   }
   /* ================= noticing a trip from what you log (1.17.1) ================= */
   // "flights to Singapore", "grab Singapore $5", "300 baht": no trip on, so ask once (per country, every two weeks at most)
@@ -1156,6 +1158,7 @@
     for (const e of made) upsert(e);
     setUndo(() => { for (const e of made) removeEntry(e.id); for (const o of changed) upsert(o); });
     swx = null; persist(); closeLayer(); render(); openTripView(t.id); sync(false);
+    { const ds = made.concat(changed).map(e => e.date).sort(); if (ds.length) undoSpot = { date: ds[ds.length - 1] }; }
     toast(`Imported from Splitwise · ${p.add.length} item${p.add.length === 1 ? '' : 's'}`, true);
   }
 
@@ -1268,13 +1271,14 @@
     let amt = max;
     if (part) {
       const v = parseFloat(String((($('#settleAmt') || {}).value) || '').replace(/[^\d.]/g, ''));
-      if (!(v > 0)) { toast('Type how much was paid'); const i = $('#settleAmt'); if (i) i.focus(); return; }
-      if (round2(v) > round2(max) + 0.004) { toast(`That's more than ${owes ? p.name + ' owes you' : 'you owe ' + p.name} on this trip (${money2(max)})`); return; }
+      if (!(v > 0)) { fieldError('#settleAmt', 'Type how much was paid'); return; }
+      if (round2(v) > round2(max) + 0.004) { fieldError('#settleAmt', `That's more than ${owes ? p.name + ' owes you' : 'you owe ' + p.name} on this trip (${money2(max)})`); return; }
       amt = round2(v);
     }
     const e = { id: uid(), date: todayYmd(), type: owes ? 'repaid_to_me' : 'repaid_by_me', amount: amt, currency: HOME(), origAmount: null, rate: null, trip: tid, bucket: 'loans', sub: null, person: p.name, title: `Settled up · ${tripName(t)}`, note: '', createdAt: Date.now(), group: null, splitTotal: null };
     upsert(e); setUndo(() => removeEntry(e.id));
     persist(); closePicker(); render(); refreshLayer(); sync(false);
+    undoSpot = { near: '#settleCard' };
     toast(owes ? `${p.name} paid you ${money2(amt)}` : `You paid ${p.name} ${money2(amt)}`, true);
   }
 
@@ -1650,14 +1654,14 @@
   }
   function quickSave() {
     const d = quickDraft; if (!d) return;
-    if (d.splitN && !(splitState(d) || {}).ok && d.amount != null) { toast((splitState(d) || {}).need || 'Finish the split'); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
+    if (d.splitN && !(splitState(d) || {}).ok && d.amount != null) { fieldError('#splitBox', (splitState(d) || {}).need || 'Finish the split'); return; }
     if (d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.split && (!d.split.share || d.split.share >= d.amount))) { draft = d; editingId = null; openReview(); return; }
     draft = d; editingId = null; saveDraft();
   }
   function toReview() {
     const b = $('#say'); const text = b ? b.value.trim() : '';
     stopListening();
-    if (!text) { toast('Say or type something first'); return; }
+    if (!text) { fieldError('#say', 'Say or type something first'); return; }
     startReview(text);
   }
   function startReview(text) {
@@ -1767,18 +1771,18 @@
   function saveDraft() {
     readFields();
     const d = draft; const isNew = !editingId;
-    if (!d.amount || d.amount <= 0) { toast('Add an amount'); return; }
-    if (LOAN_TYPES.includes(d.type) && !d.person) { toast('Add who it was with'); const p = $('#f_person'); p && p.focus(); return; }
-    if ((d.type === 'expense' || d.type === 'refund') && !bucketById(d.bucket)) { toast('Pick a bucket'); return; }
+    if (!d.amount || d.amount <= 0) { fieldError('#f_amt', 'Add an amount'); return; }
+    if (LOAN_TYPES.includes(d.type) && !d.person) { fieldError('#f_person', 'Add who it was with'); return; }
+    if ((d.type === 'expense' || d.type === 'refund') && !bucketById(d.bucket)) { fieldError('#layer [data-act=picker]', 'Pick a bucket'); return; }
     const foreign = d.currency && d.currency !== HOME();
-    if (foreign && !(d.rate > 0)) { toast(`Add the ${d.currency} rate`); const fr = $('#f_rate'); fr && fr.focus(); return; }
+    if (foreign && !(d.rate > 0)) { fieldError('#f_rate', `Add the ${d.currency} rate`); return; }
     const rate = foreign ? d.rate : 1;
     if (foreign) { settings.rates = Object.assign({}, settings.rates); if (!settings.rates[d.currency]) settings.rates[d.currency] = d.rate; }
     const inr = round2(d.amount * rate);
-    if (d.splitN && d.type === 'expense') { const st = splitState(d); if (!st || !st.ok) { toast((st && st.need) || 'Finish the split'); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); return; } }
+    if (d.splitN && d.type === 'expense') { const st = splitState(d); if (!st || !st.ok) { fieldError('#splitBox', (st && st.need) || 'Finish the split'); return; } }
     if (d.split) {
-      if (!d.split.person) { toast('Add who you split with'); return; }
-      if (!d.split.share || d.split.share <= 0 || d.split.share >= d.amount) { toast('Their share must be less than the total'); return; }
+      if (!d.split.person) { fieldError('#f_sp', 'Add who you split with'); return; }
+      if (!d.split.share || d.split.share <= 0 || d.split.share >= d.amount) { fieldError('#f_sa', 'Their share must be less than the total'); return; }
     }
     const old = editingId ? entries.find(e => e.id === editingId) : null;
     const e = {
@@ -1813,6 +1817,7 @@
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
     if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); if (away) askTrip(away, [e.id]); return; }
+    if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
     if (away) askTrip(away, [e.id]);
@@ -1834,6 +1839,11 @@
     const row = document.createElement('div'); row.className = 'undoC'; row.setAttribute('role', 'status');
     row.innerHTML = `<span class="msg"></span><button data-act="undo">Undo</button><span class="cd" style="animation-delay:-${STRIP_MS - left}ms"></span>`;
     row.querySelector('.msg').textContent = strip.msg;
+    if (strip.near) {
+      const el = root.querySelector(strip.near); if (!el) return false;
+      if (el.classList.contains('list')) el.prepend(row); else el.insertAdjacentElement('afterend', row);
+      return true;
+    }
     let list = null;
     root.querySelectorAll('.cap').forEach(h => { if (!list && h.textContent.trim().startsWith(dayLabel(strip.date)) && h.nextElementSibling && h.nextElementSibling.classList.contains('list')) list = h.nextElementSibling; });
     if (!list) list = root.querySelector('.list');
@@ -1841,9 +1851,9 @@
     list.prepend(row); return true;
   }
   function showStrip(msg) {
-    strip = { msg, date: undoSpot.date, until: Date.now() + STRIP_MS }; undoSpot = null;
+    strip = { msg, date: undoSpot.date, near: undoSpot.near || null, until: Date.now() + STRIP_MS }; undoSpot = null;
     clearTimeout(stripTimer); stripTimer = setTimeout(() => { strip = null; document.querySelectorAll('.undoC').forEach(x => x.remove()); }, STRIP_MS);
-    return placeStrip();
+    const ok = placeStrip(); if (!ok) strip = null; return ok;
   }
   // screens that list entries and should redraw after a change
   function refreshLayer() {
@@ -2103,10 +2113,10 @@
   function saveBucketEdit() {
     readBucketForm();
     const e = bEdit;
-    if (!e.label) { toast('Give the bucket a name'); return; }
-    if (BUCKETS.some(b => b.id !== e.id && b.label.toLowerCase() === e.label.toLowerCase())) { toast('You already have a bucket with that name'); return; }
+    if (!e.label) { fieldError('#b_name', 'Give the bucket a name'); return; }
+    if (BUCKETS.some(b => b.id !== e.id && b.label.toLowerCase() === e.label.toLowerCase())) { fieldError('#b_name', 'You already have a bucket with that name'); return; }
     const names = e.subs.map(s => s.name).filter(Boolean);
-    if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { toast('Two sub-buckets have the same name'); return; }
+    if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { const seen = new Set(); const dup = [...document.querySelectorAll('[data-subi]')].find(i => { const k = i.value.trim().toLowerCase(); if (!k) return false; if (seen.has(k)) return true; seen.add(k); return false; }); fieldError(dup || null, 'Two sub-buckets have the same name'); return; }
     const old = bucketById(e.id);
     const labelChanged = old && old.label !== e.label;
     let touched = 0;
@@ -2209,6 +2219,7 @@
       for (const o of snap.entries) { const x = entries.find(y => y.id === o.id); if (x) { x.bucket = o.bucket; x.sub = o.sub; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
       saveBuckets(); if (layer && layer.kind === 'settings') openSettings('buckets');
     });
+    undoSpot = { near: '.list:has([data-act=editbucket])' };
     toast(moved ? `${label} deleted · ${moved} entr${moved === 1 ? 'y' : 'ies'} moved` : `${label} deleted · its things go to ${bucketInfo(to).label}`, true);
   }
 
@@ -2443,16 +2454,17 @@
       <button class="btn ghost" data-act="guide_done">I’ll do this later</button>
     </div>`;
   }
-  async function connectSheet(url) {
+  async function connectSheet(url, btn, input) {
     url = (url || '').trim();
-    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { toast('That doesn’t look like the Web app link. It starts with script.google.com'); return false; }
-    toast('Testing…');
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { fieldError(input || null, 'That doesn’t look like the Web app link. It starts with script.google.com'); return false; }
+    busy(btn, 'Testing…');
     const ok = await testUrl(url);
-    if (!ok) { toast('Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
+    if (!ok) { busyDone(btn, null, 'Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
+    busyDone(btn);
     if (settings.sheetUrl !== url) try { localStorage.removeItem('xt_seen'); } catch (_) {}
     settings.sheetUrl = url; settings.ctxAt = 0; settings.setupAt = 0;
     for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
-    persist(); await sync(false); toast('Connected to your sheet ✓');
+    persist(); await sync(false); snack('Connected to your sheet');
     return true;
   }
   const DAY = 864e5;
@@ -2582,7 +2594,7 @@
       if (!remote.size || (missing.length > 5 && missing.length > entries.length * 0.2)) {
         // too many at once to be a normal delete (a cleared sheet?): keep them and send them back
         for (const e of missing) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
-        toast(`${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
+        setIssue('info', `${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
       } else {
         const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); n += missing.length;
       }
@@ -2591,9 +2603,9 @@
     return n + changed;
   }
   async function sync(manual) {
-    if (!settings.sheetUrl) { if (manual) toast('Add your Google Sheet link in Settings first'); return; }
+    if (!settings.sheetUrl) { if (manual) snack('Add your Google Sheet link in Settings first', 'warn'); return; }
     if (syncing) return;
-    if (!navigator.onLine) { if (manual) toast('You’re offline. It will sync later.'); return; }
+    if (!navigator.onLine) { if (queue.length) setIssue('offline', `You’re offline · ${queue.length} change${queue.length === 1 ? '' : 's'} will sync when you’re back online`); if (manual) snack('You’re offline. It will sync later.', 'warn'); return; }
     syncing = true; let pulled = 0;
     try {
       pulled = await pull(); // read first: take newer changes from your other phone before sending this phone's
@@ -2606,11 +2618,11 @@
         persist();
       }
       if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx() }); settings.ctxAt = Date.now(); }
-      settings.lastSync = Date.now(); persist();
+      settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
       if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
     } catch (e) {
-      if (manual) toast('Sync failed: ' + (e.message || 'check the link'));
+      if (manual) { setIssue('sync', 'Sync with your Google Sheet failed: ' + (e.message || 'check the link'), 'sync', 'Try again'); snack('Sync failed: ' + (e.message || 'check the link'), 'warn'); }
     } finally {
       syncing = false;
       // don't redraw Settings under your fingers while you're typing a link or key
@@ -2669,13 +2681,67 @@
 
   /* ================= misc ui ================= */
   let toastTimer = null;
+  /* ================= messages: five looks (1.17.2) =================
+     1 done + Undo: the strip where it happened (else above the tabs) · 2 done: a quiet strip above the tabs, 2 s
+     3 something missing: on the field (fieldError) · 4 working: on the button (busy / busyDone) · 5 big moments and problems: a Home card */
   function toast(msg, withUndo) {
-    if (withUndo && undoFn && undoSpot) { const t0 = $('#toast'); if (t0) t0.style.display = 'none'; if (showStrip(msg)) return; }
+    if (withUndo && undoFn && undoSpot) { hideSnack(); if (showStrip(msg)) return; }
     undoSpot = null;
-    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-    t.textContent = msg; t.style.display = 'block';
-    if (withUndo && undoFn) { const b = document.createElement('button'); b.className = 'toastbtn'; b.dataset.act = 'undo'; b.textContent = 'Undo'; t.appendChild(b); }
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, withUndo ? 5000 : 2600);
+    snack(msg, withUndo && undoFn ? 'undo' : 'ok');
+  }
+  // kind: ok (tick, 2 s) · undo (Undo + 3 s bar) · warn (amber dot, 3.5 s)
+  function snack(msg, kind) {
+    kind = kind || 'ok';
+    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.className = 'snack' + (layer ? ' over' : '') + (kind === 'warn' ? ' warn' : '');
+    t.innerHTML = kind === 'undo' ? `<span class="msg"></span><button data-act="undo">Undo</button><span class="cd"></span>` : `<span class="ic">${kind === 'warn' ? '●' : '✓'}</span><span class="msg"></span>`;
+    t.querySelector('.msg').textContent = msg; t.style.display = '';
+    clearTimeout(toastTimer); toastTimer = setTimeout(hideSnack, kind === 'undo' ? STRIP_MS : kind === 'warn' ? 3500 : 2000);
+  }
+  function hideSnack() { const t = $('#toast'); if (t) t.style.display = 'none'; }
+  // 3: what's missing, said on the field itself
+  function clearFieldErrors() { document.querySelectorAll('.errline').forEach(x => x.remove()); document.querySelectorAll('.fieldbad').forEach(x => x.classList.remove('fieldbad')); }
+  function fieldError(target, msg) {
+    clearFieldErrors();
+    const el = typeof target === 'string' ? $(target) : target;
+    if (!el) { snack(msg, 'warn'); return; }
+    const box = el.closest('.field') || el.closest('.big-amt') || el;
+    box.classList.add('fieldbad');
+    const line = document.createElement('div'); line.className = 'errline'; line.setAttribute('role', 'alert'); line.textContent = msg;
+    (box.parentElement && box.parentElement.classList.contains('list') ? box : box).insertAdjacentElement('afterend', line);
+    try { box.scrollIntoView({ block: 'center' }); } catch (_) {}
+    const inp = box.matches('input,textarea,select') ? box : box.querySelector('input,textarea,select');
+    if (inp && !inp.disabled) try { inp.focus({ preventScroll: true }); } catch (_) {}
+    const clear = () => { box.classList.remove('fieldbad'); line.remove(); };
+    box.addEventListener('input', clear, { once: true }); box.addEventListener('change', clear, { once: true });
+  }
+  // 4: working… on the button you tapped, then the answer
+  function busy(btn, text) {
+    if (!btn) return; btn.parentElement && btn.parentElement.querySelectorAll('.btnerr').forEach(x => x.remove());
+    if (btn.dataset.label == null) btn.dataset.label = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = `<span class="spin"></span>${esc(text)}`;
+  }
+  function busyDone(btn, okText, errMsg) {
+    if (!btn || !btn.isConnected) { if (okText) snack(okText); else if (errMsg) snack(errMsg, 'warn'); return; }
+    btn.disabled = false; const label = btn.dataset.label; delete btn.dataset.label;
+    if (okText) { btn.innerHTML = '✓ ' + esc(okText); setTimeout(() => { if (btn.isConnected && label != null) btn.innerHTML = label; }, 1800); return; }
+    btn.innerHTML = label != null ? label : 'Try again';
+    if (errMsg) { const l = document.createElement('div'); l.className = 'errline btnerr'; l.setAttribute('role', 'alert'); l.textContent = errMsg; btn.insertAdjacentElement('afterend', l); }
+  }
+  // 5: a card on Home for things that matter until you act on them
+  let issue = null;
+  function setIssue(kind, msg, act, label) { issue = { kind, msg, act: act || null, label: label || null, hidden: false }; if (!layer) render(); }
+  function clearIssue(kind) { if (issue && (!kind || issue.kind === kind)) { issue = null; if (!layer) render(); } }
+  function homeCards() {
+    let out = '';
+    const w = settings.welcome; const wt = w && tripById(w.trip);
+    if (wt && todayYmd() <= w.until) {
+      const owed = Object.values(tripBalances(wt.id)).filter(p => Math.abs(p.net) > 0.005).length;
+      out += `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div class="between" style="align-items:flex-start;gap:10px"><div><div style="font-weight:600;color:#CFE3F7">✈ Welcome back from ${esc(wt.place || wt.country)}</div><div class="small muted" style="margin-top:4px">${money(tripSpend(wt.id))} spent${owed ? ` · ${owed} ${owed === 1 ? 'person' : 'people'} to settle up with` : ''}</div></div><button class="iconbtn" data-act="welcomex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>
+        <div class="row" style="gap:8px"><button class="btn" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">See the trip</button>${owed ? `<button class="btn ghost" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">Settle up</button>` : ''}</div></div>`;
+    }
+    if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
+    return out;
   }
   function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; }
 
@@ -2752,7 +2818,7 @@
       case 'gpsame': if (gp && gp.dupe) { gp.list.push(gp.dupe.name); gp.dupe = null; persist(); gpRefresh(); } break;
       case 'gpother': if (gp && gp.dupe) { gp.dupe.other = true; gpRefresh(); const i = $('#gpName2'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } break;
       case 'gpadd2': { if (!gp || !gp.dupe) break; const i = $('#gpName2'); const v = String((i || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-        if (!v || knownPeople().concat(gp.list).some(p => personKey(p) === personKey(v))) { if (i) { i.style.borderColor = 'var(--warn)'; i.focus(); } toast(v ? `You already have someone called ${v}` : 'Type a name'); break; }
+        if (!v || knownPeople().concat(gp.list).some(p => personKey(p) === personKey(v))) { fieldError(i || '#gpName', v ? `You already have someone called ${v}` : 'Type a name'); break; }
         gp.list.push(v.charAt(0).toUpperCase() + v.slice(1)); gp.dupe = null; persist(); gpRefresh(); break; }
       case 'gptoggle': { if (!gp) break; const pl = $('#tripPlace'); if (pl && tripForm) tripForm.place = pl.value; const v = el.dataset.v; const i = gp.list.findIndex(x => personKey(x) === personKey(v)); if (i >= 0) gp.list.splice(i, 1); else gp.list.push(v); persist(); gpRefresh(); break; }
       case 'gpmore': if (gp) { gp.more = true; gpRefresh(); } break;
@@ -2839,7 +2905,7 @@
       case 'sppayer': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; sp.payer = el.dataset.v; if (sp.payer !== 'me') sp.names = sp.names.filter(x => personKey(x) !== personKey(sp.payer)); splitRedraw(); break; }
       case 'spname': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const v = el.dataset.v; const i = sp.names.findIndex(x => personKey(x) === personKey(v));
         if (i >= 0) sp.names.splice(i, 1); else { sp.names.push(v); if (sp.n && sp.names.length > sp.n - 1) sp.n = sp.names.length + 1; if (!sp.n) sp.n = sp.names.length + 1; } splitRedraw(); break; }
-      case 'spadd': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const raw = String(($('#spName') || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!raw) { toast('Type a name'); break; }
+      case 'spadd': { const d = splitDraft(); if (!d || !d.splitN) break; if (layer && layer.kind === 'review') readFields(); const sp = d.splitN; const raw = String(($('#spName') || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!raw) { fieldError('#spName', 'Type a name'); break; }
         const name = knownPeople().find(x => personKey(x) === personKey(raw)) || raw.charAt(0).toUpperCase() + raw.slice(1);
         if (sp.payer === 'me') { if (!sp.names.some(x => personKey(x) === personKey(name))) { sp.names.push(name); if (!sp.n || sp.names.length > sp.n - 1) sp.n = sp.names.length + 1; } }
         else { sp.payer = name; if (!sp.n) sp.n = 2; }
@@ -2884,6 +2950,8 @@
         openSplitwise(3); break; }
       case 'swcheck': openSplitwise(4); break;
       case 'swdo': swImport(); break;
+      case 'welcomex': settings.welcome = null; persist(); render(); break;
+      case 'issuex': if (issue) issue.hidden = true; render(); break;
       case 'tripwhen': if (tripForm) { const sp = $('#tripStartPick'); if (sp) tripForm.startOn = sp.value; const pl = $('#tripPlace'); if (pl) tripForm.place = pl.value; tripForm.when = el.dataset.w; tripForm.needStart = false; openTrip(); } break;
       case 'tripaskno': { const a = tripAsk && tripAsk.a; if (a) { settings.notTrip = Object.assign({}, settings.notTrip); const d = new Date(); d.setDate(d.getDate() + 14); settings.notTrip[a.id] = ymd(d); persist(); } tripAsk = null; closePicker(); break; }
       case 'tripaskplan': if (tripAsk) { const { a, ids } = tripAsk; tripAsk = null; planTripFrom(a, ids, el.dataset.w); } break;
@@ -2897,17 +2965,17 @@
       case 'sync': sync(true); break;
       case 'gemon': {
         const k = (($('#gemKey') || {}).value || '').trim();
-        if (!k) { toast('Paste your key first'); break; }
-        if (!/^AIza[\w-]{20,}$/.test(k)) { toast('That doesn’t look like a Gemini key. It starts with “AIza”.'); break; }
-        toast('Checking your key with Google…');
+        if (!k) { fieldError('#gemKey', 'Paste your key first'); break; }
+        if (!/^AIza[\w-]{20,}$/.test(k)) { fieldError('#gemKey', 'That doesn’t look like a Gemini key. It starts with “AIza”.'); break; }
+        busy(el, 'Checking your key with Google…');
         let j = null; try { localStorage.setItem(GK, k); j = await phoneAI({ ping: true }, 20000); } catch (_) { j = null; }
         const inp = $('#gemKey'); if (inp) inp.value = '';
-        if (j && j.ok) { settings.aiOn = true; settings.gemLocked = false; persist(); toast('Gemini connected'); openSettings('gemini'); break; }
+        if (j && j.ok) { settings.aiOn = true; settings.gemLocked = false; persist(); busyDone(el); openSettings('gemini'); snack('Gemini connected'); break; }
         try { localStorage.removeItem(GK); } catch (_) {}
-        if (j && j.error === 'key') toast('Google didn’t accept that key. Check it and try again.');
-        else if (j && j.error === 'blocked') toast('That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.');
-        else if (j && j.error === 'limit') toast('Google says the key is out of quota. Check billing in AI Studio.');
-        else toast('Couldn’t reach Gemini just now. Check your connection and try again.');
+        busyDone(el, null, j && j.error === 'key' ? 'Google didn’t accept that key. Check it and try again.'
+          : j && j.error === 'blocked' ? 'That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.'
+          : j && j.error === 'limit' ? 'Google says the key is out of quota. Check billing in AI Studio.'
+          : 'Couldn’t reach Gemini just now. Check your connection and try again.');
         break;
       }
       case 'gemlocked': settings.gemLocked = true; persist(); openSettings('gemini'); break;
@@ -2919,15 +2987,15 @@
       }
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
-        if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { toast('That doesn’t look like an Apps Script web app link'); break; }
+        if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { fieldError('#sheetUrl', 'That doesn’t look like an Apps Script web app link'); break; }
         if (settings.sheetUrl !== v) try { localStorage.removeItem('xt_seen'); } catch (_) {}
         settings.sheetUrl = v; persist();
         if (!v) { openSettings(); break; }
-        toast('Testing…');
+        busy(el, 'Testing…');
         const ok = await testUrl(v);
-        toast(ok ? 'Connected to your sheet' : 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.');
-        if (ok) await sync(false);
-        openSettings(); break;
+        if (!ok) { busyDone(el, null, 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.'); break; }
+        busyDone(el); await sync(false);
+        openSettings(); snack('Connected to your sheet'); break;
       }
       case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); sync(true); break;
       case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
@@ -2935,7 +3003,7 @@
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
       case 'sheetguide': openSettings('sheet'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
-      case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
+      case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'copytpl': try { await navigator.clipboard.writeText(TEMPLATE_COPY_URL); toast('Link copied. Open it on your laptop.'); } catch (_) { toast(TEMPLATE_COPY_URL); } break;
       case 'su_restore': {
         layer = { kind: 'restore' };
@@ -2949,7 +3017,7 @@
       }
       case 'su_back0': openSetup(); break;
       case 'do_restore': {
-        const ok = await connectSheet(($('#restoreUrl') || {}).value);
+        const ok = await connectSheet(($('#restoreUrl') || {}).value, el, '#restoreUrl');
         if (ok) { setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`); }
         break;
       }
@@ -2987,14 +3055,14 @@
       case 'bdelto': deleteBucket(el.dataset.to); break;
       case 'bsuggest': {
         readBucketForm();
-        if (!bEdit.label) { toast('Give the bucket a name first'); break; }
-        toast('Asking Gemini…');
+        if (!bEdit.label) { fieldError('#b_name', 'Give the bucket a name first'); break; }
+        busy(el, 'Asking Gemini…');
         let j = null; try { j = await aiRequest({ suggestWords: { label: bEdit.label, subs: bEdit.subs.map(x => x.name).filter(Boolean), others: BUCKETS.filter(b => b.id !== bEdit.id).map(b => b.label) } }, 15000); } catch (_) {}
         if (j && j.ok && j.words) {
           bEdit.words = cleanWords([bEdit.words, (j.words || []).join(', ')].join(', '));
           for (const s of bEdit.subs) { const add = j.subWords && j.subWords[s.name]; if (add && add.length) s.words = cleanWords([s.words, add.join(', ')].join(', ')); }
-          openBucketEditor('keep', false); toast('Added suggestions. Edit them as you like.');
-        } else toast('Gemini couldn’t suggest anything right now');
+          busyDone(el); openBucketEditor('keep', false); snack('Added suggestions. Edit them as you like.');
+        } else busyDone(el, null, 'Gemini couldn’t suggest anything right now');
         break;
       }
       case 'su_next': readSetup(); if (setup.step === 4) finishSetup(); else { setup.step++; openSetup(); } break;
@@ -3083,7 +3151,7 @@
           settings.setupDone = true; setup = null; settings.lastBackup = Date.now(); persist(); closeLayer(); render();
           toast(`Welcome back · restored ${added} entr${added === 1 ? 'y' : 'ies'}`); sync(false);
         } else { persist(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`); openSettings(); sync(false); }
-      } catch (_) { toast('That file isn’t a Sterling backup'); }
+      } catch (_) { snack('That file isn’t a Sterling backup', 'warn'); }
     }
     if (t.id === 'f_sub' && draft) draft.sub = t.value;
     if ((t.id === 'scanCam' || t.id === 'scanPick') && t.files && t.files[0]) { const file = t.files[0]; t.value = ''; readReceipt(file); }

@@ -226,7 +226,7 @@ try:
     txt = pg.inner_text('#pickerSheet')
     check('Settle asks first, and says it moves no money', 'Settle up with Priya' in txt and 'Priya paid me ₹1,558.33' in txt and "doesn't move any money" in txt, txt)
     pg.fill('#settleAmt', '2000'); pg.click('[data-act=settledo][data-v=part]'); pg.wait_for_timeout(150)
-    check('paying more than owed is refused', pg.locator('#pickerSheet').count() == 1 and 'more than' in pg.inner_text('#toast'))
+    check('paying more than owed is refused', pg.locator('#pickerSheet').count() == 1 and 'more than' in pg.inner_text('#pickerSheet .errline')  # 1.17.2: said on the field)
     pg.fill('#settleAmt', '558.33'); pg.click('[data-act=settledo][data-v=part]'); pg.wait_for_timeout(200)
     txt = pg.inner_text('#layer')
     check('part paid: Priya now owes 1,000, and the payment shows', 'Priya owes you' in txt and '₹1,000' in txt and '✓ Priya paid you ₹558.33' in txt, txt)
@@ -395,8 +395,8 @@ try:
     pg.click(f'[data-act=editbucket][data-b="{pets["id"]}"]'); pg.click('[data-act=bdelete]'); pg.wait_for_timeout(100)
     txt = pg.inner_text('#pickerSheet'); check('empty bucket: no question about entries, one Delete', 'It has no entries' in txt and pg.locator('#pickerSheet [data-act=bdelok]').count() >= 1, txt)
     pg.click('#pickerSheet .btn.danger'); pg.wait_for_timeout(150)
-    check('deleted, with Undo', 'Pets' not in [x['label'] for x in J(pg, "JSON.parse(localStorage.xt_settings).buckets")] and pg.is_visible('#toast [data-act=undo]'))
-    pg.click('#toast [data-act=undo]'); pg.wait_for_timeout(150)
+    check('deleted, with Undo', 'Pets' not in [x['label'] for x in J(pg, "JSON.parse(localStorage.xt_settings).buckets")] and pg.locator('#layer .undoC [data-act=undo]').count() == 1)  # 1.17.2: in the bucket list
+    pg.click('#layer .undoC [data-act=undo]'); pg.wait_for_timeout(150)
     check('Undo brings the bucket back', 'Pets' in [x['label'] for x in J(pg, "JSON.parse(localStorage.xt_settings).buckets")])
     # bucket with entries: re-sorted, shown before moving
     pg.click('[data-act=editbucket][data-b=gifts]'); pg.click('[data-act=bdelete]'); pg.wait_for_timeout(200)
@@ -408,7 +408,7 @@ try:
     pg.click('[data-act=bdelmove]'); pg.wait_for_timeout(200)
     got = {e['id']: (e['bucket'], e['sub']) for e in J(pg, "__ledger.entries")}
     check('moved as shown, with your change', got['g2'] == ('personal', 'Food') and got['g3'] == ('household', 'Misc') and got['g1'][0] != 'gifts', got)
-    pg.click('#toast [data-act=undo]'); pg.wait_for_timeout(150)
+    pg.click('[data-act=undo] >> visible=true'); pg.wait_for_timeout(150)
     got = {e['id']: (e['bucket'], e['sub']) for e in J(pg, "__ledger.entries")}
     check('Undo puts the bucket and its entries back', got == {'g1': ('gifts', 'Friends'), 'g2': ('gifts', 'Others'), 'g3': ('gifts', 'Others')} and 'gifts' in [x['id'] for x in J(pg, "JSON.parse(localStorage.xt_settings).buckets")], got)
     check('no page errors (buckets)', not errs, errs); c.close()

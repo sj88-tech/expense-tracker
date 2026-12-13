@@ -56,7 +56,7 @@ try:
     pg.fill('#lim_amt', '5000'); pg.keyboard.press('Enter'); pg.wait_for_timeout(150)
     check('Enter saves the limit', pg.evaluate('__ledger.settings.budgets.personal') == 5000)
     check('Home shows what is left', '4,300 left' in pg.inner_text('#app'))
-    pg.click('#toast [data-act=undo]') if pg.is_visible('#toast [data-act=undo]') else None; pg.wait_for_timeout(100)
+    pg.click('[data-act=undo] >> visible=true')  # 1.17.2: Undo sits on the budget row; pg.wait_for_timeout(100)
     check('Undo removes the new limit', not pg.evaluate('__ledger.settings.budgets.personal'))
     pg.click('#app [data-act=limit][data-b=personal]'); pg.click('#pickerSheet [data-act=limfill] >> nth=0'); pg.click('[data-act=limsave]'); pg.wait_for_timeout(100)
     check('suggestion chip fills and saves', (pg.evaluate('__ledger.settings.budgets.personal') or 0) > 0)

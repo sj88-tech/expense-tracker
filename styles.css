@@ -101,7 +101,6 @@ textarea.say{width:100%;min-height:110px;background:var(--surface);border:1px so
 .legend button{display:flex;align-items:center;gap:8px;background:none;border:0;padding:3px 0;font-size:13px;text-align:left;min-height:30px}
 .legend button .grow{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.toast{position:fixed;left:50%;top:calc(14px + var(--safe-t));transform:translateX(-50%);background:#24272B;border:1px solid var(--line);color:var(--bright);padding:10px 16px;border-radius:14px;font-size:14px;z-index:50;max-width:88vw;text-align:center}
 .setin{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--text);width:100%;outline:0}
 .listening{animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 8px rgba(230,232,235,.10),0 0 0 18px rgba(230,232,235,.04)}50%{box-shadow:0 0 0 14px rgba(230,232,235,.14),0 0 0 28px rgba(230,232,235,.05)}}
@@ -120,8 +119,6 @@ button.pill{background:transparent}
 .swipe .swacts button.del{background:#5A2420;color:#FFB4AC}
 .swipe .item{position:relative;z-index:1;background:var(--surface);transition:transform .2s;width:100%}
 .swipe.open .item{transform:translateX(-168px)}
-.toast{display:flex;align-items:center;gap:12px}
-.toastbtn{background:var(--plat);color:#0B0C0E;border:0;border-radius:9px;min-height:32px;padding:0 12px;font-weight:600;font-size:13px}
 .swipe .item{border-bottom:1px solid var(--line2)}
 .swipe:last-child .item{border-bottom:0}
 /* 1.14: log tabs, scanning, limits, settings guides, recap */
@@ -189,3 +186,18 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background
 .stepper{display:flex;align-items:center;gap:6px}
 .stepper button{width:40px;height:40px;border-radius:20px;border:1px solid #33373D;background:#1A1C20;color:var(--text);font-size:18px}
 .stepper .n{min-width:28px;text-align:center;font-size:17px;color:var(--bright)}
+/* 1.17.2: messages without the pop-up at the top */
+.snack{position:fixed;left:12px;right:12px;bottom:calc(72px + var(--safe-b));z-index:60;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#1C2530;border:1px solid #2C3E52;color:var(--text);font-size:14px;overflow:hidden;max-width:520px;margin:0 auto;animation:snackIn .2s ease-out;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.snack.over{bottom:calc(16px + var(--safe-b))}
+.snack .ic{color:var(--good);flex-shrink:0}
+.snack.warn .ic{color:var(--warn)}
+.snack .msg{flex:1;min-width:0;line-height:1.35}
+.snack button{background:none;border:0;color:#9CC3E8;font-weight:600;font-size:14px;padding:6px 8px;min-height:36px}
+.snack .cd{position:absolute;left:0;bottom:0;height:2px;background:#9CC3E8;animation:undoCd 3s linear forwards}
+@keyframes snackIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.fieldbad{box-shadow:inset 0 0 0 1px var(--bad);border-radius:12px}
+input.fieldbad,.setin.fieldbad{border-color:var(--bad)}
+.errline{color:var(--bad);font-size:12.5px;line-height:1.45;padding:6px 4px 0}
+.list>.errline{padding:0 16px 10px;border-bottom:1px solid var(--line2)}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:spinr .8s linear infinite;vertical-align:-2px;margin-right:8px;opacity:.7}
+@keyframes spinr{to{transform:rotate(360deg)}}
