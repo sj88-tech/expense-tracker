@@ -1,0 +1,146 @@
+# How people really say their spending: 144 notes written from the 1.18 research (speech and dictation studies, Hinglish, Singapore English).
+# Each line: id, the note, then: entries · amounts · day (T0 today, T1 yesterday) · what · kind. Group L is a Singapore home.
+- **A1** "So I finally went to the dentist this morning for that filling I'd been putting off, and the whole thing including the X-ray came to 2,800, paid by card." → 1 · ₹2,800 · T0 · dentist · spending
+- **A2** "Okay so yesterday after work I stopped at the DMart near the flyover and did the whole month's grocery run, rice, dal, oil, detergent, everything, and the bill was 4,375." → 1 · ₹4,375 · T-1 · DMart groceries · spending
+- **A3** "Got the car serviced at the authorised centre, they changed the brake pads and engine oil, and the final invoice was 9,640 after the 10% discount coupon" → 1 · ₹9,640 · T0 · car service · spending
+- **A4** "Bought a new mattress online, the 6 inch queen size one, 12,499 with free delivery, should come by Thursday" → 1 · ₹12,499 · T0 · mattress · spending
+- **A5** "paid society maintenance for oct nov dec together 7500 today" → 1 · ₹7,500 · T0 · society maintenance · spending
+- **A6** "My phone screen cracked so I got it replaced at the service centre on MG Road, original part, 6,200 rupees, took about 3 hours" → 1 · ₹6,200 · T0 · phone screen · spending
+- **A7** "Booked train tickets for the Sankranti trip home, 3AC, 2 people, total 3,860 including the convenience fee" → 1 · ₹3,860 · T0 · train tickets · spending
+- **A8** "Paid the yearly health insurance premium today, 18,750 for the family floater plan, it went by auto debit from my salary account" → 1 · ₹18,750 · T0 · health insurance · spending
+- **B1** "Coffee 180 at Third Wave then auto to office 90 and after that lunch with the team 420" → 3 · ₹180, ₹90, ₹420 · T0 · coffee, auto, team lunch · spending
+- **B2** "Bought vegetables for 220, then milk and bread 85, and then picked up dad's BP medicines for 640 from the chemist on the way back" → 3 · ₹220, ₹85, ₹640 · T0 · vegetables, milk & bread, medicines · spending
+- **B3** "petrol 500 plus parking 40 plus car wash 250" → 3 · ₹500, ₹40, ₹250 · T0 · petrol, parking, car wash · spending
+- **B4** "Yesterday dinner at the Punjabi dhaba was 1,240 and this morning breakfast at the Udupi place 160" → 2 · ₹1,240 (T-1), ₹160 (T0) · dinner, breakfast · spending
+- **B5** "Paid electricity 1,840 and water 320 and broadband 799, all three bills done in one go today" → 3 · ₹1,840, ₹320, ₹799 · T0 · bills · spending
+- **B6** "Mall trip, shirt 1,299, jeans 2,199 and a belt for 499 that was on sale" → 3 · ₹1,299, ₹2,199, ₹499 · T0 · shirt, jeans, belt · spending
+- **B7** "Swiggy dinner 389, Blinkit order 612 for snacks and cleaning stuff and Uber 230 back from Indiranagar" → 3 · ₹389, ₹612, ₹230 · T0 · Swiggy, Blinkit, Uber · spending
+- **B8** "Spent 60 on chai, 40 on a samosa, 20 for the newspaper and 15 to the parking guy" → 4 · ₹60, ₹40, ₹20, ₹15 · T0 · spending
+- **B9** "School fees 32,000 for the term and van fees 2,500 per month, paid December's" → 2 · ₹32,000, ₹2,500 · T0 · school fees, school van · spending
+- **B10** "Called the plumber for the kitchen leak, paid him 500, then bought a new tap for 1,150 from the hardware shop next door, oh and 30 for the washer" → 3 · ₹500, ₹1,150, ₹30 · T0 · plumber, tap, washer · spending
+- **C1** "Coffee at the airport 300, no wait, 350" → 1 · ₹350 · T0 · coffee · spending
+- **C2** "Paid the electrician 600 I mean 650 for putting up the fan" → 1 · ₹650 · T0 · electrician · spending
+- **C3** "Uber to the airport was 1,180, actually it showed 1,280 at the end because of the toll" → 1 · ₹1,280 · T0 · Uber · spending
+- **C4** "Groceries at the supermarket near the society gate, 1,200, sorry, 1,020, I always mix up those digits" → 1 · ₹1,020 · T0 · groceries · spending
+- **C5** "Lunch 450 yesterday, no, day before yesterday, at the Andhra mess with the team" → 1 · ₹450 · T-2 · lunch · spending
+- **C6** "Dinner at the Chinese place, no sorry, the Thai place next to it, 2,100 for the two of us" → 1 · ₹2,100 · T0 · dinner · spending
+- **C7** "Auto from the metro station to the office was 200, not 250 like he first asked, I bargained" → 1 · ₹200 · T0 · auto · spending
+- **C8** "2 movie tickets 500 each, wait no, 450 each" → 1 · ₹900 · T0 · movie tickets · spending
+- **C9** "Rent 15k, scratch that, that was last month, this month it went up to 15,500, paid it today" → 1 · ₹15,500 · T0 · rent · spending
+- **C10** "Lent Rohan 500, no actually he lent me 500 for the cab" → 1 · ₹500 · T0 · Rohan · borrowed
+- **C11** "I paid paid 300 300 for the the cab" → 1 · ₹300 · T0 · cab · spending
+- **C12** "spent 400 450 at the chemist for the cough syrup and the strips" → 1 · ₹450 · T0 · chemist · spending (flag)
+- **D1** "Spent around 500 on snacks and decorations for the office party" → 1 · ₹500 · T0 · party snacks · spending
+- **D2** "Like 2k on clothes at the street market yesterday, don't remember exactly, maybe a bit more" → 1 · ₹2,000 · T-1 · clothes · spending
+- **D3** "Groceries roughly 1,200 to 1,300 at the kirana store, I lost the receipt so can't check" → 1 · ₹1,250 · T0 · groceries · spending (flag: a range)
+- **D4** "Auto from the railway station was some 300-odd rupees because the driver refused to go by meter" → 1 · ₹300 · T0 · auto · spending
+- **D5** "Almost 5k went on the birthday dinner, it was worth it though" → 1 · ₹5,000 · T0 · birthday dinner · spending
+- **D6** "Parking at the hospital was anywhere between 60 and 80, I paid cash and didn't take the slip" → 1 · ₹70 · T0 · parking · spending (flag: a range)
+- **D7** "A little over 2 lakh for the wedding jewellery, I'll check the exact bill later" → 1 · ₹2,00,000 · T0 · jewellery · spending
+- **E1** "Paid two fifty for parking at the mall because the basement was full and we had to use the paid lot" → 1 · ₹250 · T0 · parking · spending
+- **E2** "Coffee 2:50 near the office" → 1 · ₹250 · T0 · coffee · spending (flag)
+- **E3** "Medicine 1 50 from the chemist" → 1 · ₹150 · T0 · medicine · spending
+- **E4** "Gym fees fifteen hundred for this month, the trainer said it'll go up from January" → 1 · ₹1,500 · T0 · gym · spending
+- **E5** "Bike service came to a thousand two hundred" → 1 · ₹1,200 · T0 · bike service · spending
+- **E6** "Rs. 750/- paid to electrician" → 1 · ₹750 · T0 · electrician · spending
+- **E7** "₹1,50,000 down payment for the bike" → 1 · ₹1,50,000 · T0 · bike · spending
+- **E8** "Paid 1.5L for the bike, rest on EMI" → 1 · ₹1,50,000 · T0 · bike · spending
+- **E9** "Paid 99 rupees 50 paise for the app subscription" → 1 · ₹99.50 · T0 · subscription · spending
+- **E10** "500 bucks for the haircut" → 1 · ₹500 · T0 · haircut · spending
+- **E11** "Recharge 4 299 done for the 28 day pack" → 1 · ₹299 · T0 · recharge · spending (flag)
+- **E12** "Team lunch came to ate hundred" → 1 · ₹800 · T0 · team lunch · spending (flag)
+- **E13** "Course fee is 1 lakh 20 thousand, paying in two parts, first part 60,000 paid today" → 1 · ₹60,000 · T0 · course fee · spending
+- **E14** "Bought 2 coffees for 3 hundred" → 1 · ₹300 · T0 · coffee · spending
+- **E15** "Booking amount 125-0000 for the flat" → 1 · ₹12,50,000 · T0 · flat booking · spending (flag)
+- **F1** "Yesterday evening on the way back from work I paid 640 for groceries at the supermarket" → 1 · ₹640 · T-1 · groceries · spending
+- **F2** "Last night's Zomato order was 560" → 1 · ₹560 · T-1 · Zomato · spending
+- **F3** "On the 3rd I paid 15,000 rent to the landlord by bank transfer, forgot to note it then" → 1 · ₹15,000 · the 3rd · rent · spending
+- **F4** "Paid 1,840 electricity on 5/12" → 1 · ₹1,840 · 5 Dec · electricity · spending
+- **F5** "Two days back I bought running shoes for 2,499 from the sports store in the mall, they had a sale" → 1 · ₹2,499 · T-2 · shoes · spending
+- **F6** "Last to last Sunday we went to the temple with my parents and I gave 501 in the donation box" → 1 · ₹501 · the Sunday before last · donation · spending
+- **F7** "Last Friday team dinner, my share 1,450" → 1 · ₹1,450 · last Friday · team dinner · spending
+- **F8** "At 7:30 this morning I paid 80 for chai and bun" → 1 · ₹80 · T0 · chai & bun · spending
+- **F9** "Paid 450 at 11.30 for brunch" → 1 · ₹450 · T0 · brunch · spending
+- **F10** "Bought a gift for my sister on 12/12 for 1,212, funny number, it was a perfume set" → 1 · ₹1,212 · 12 Dec · gift · spending
+- **F11** "Last month's wifi bill 799 paid today, the late fee was waived luckily" → 1 · ₹799 · T0 · wifi · spending
+- **F12** "Tomorrow I have to pay the maid 3000, today I paid the milkman 1,450 for the month" → 1 · ₹1,450 · T0 · milkman · spending
+- **F13** "Bought the 2027 planner for 450" → 1 · ₹450 · T0 · planner · spending
+- **F14** "Booked the 6 30 show, 2 tickets 560 total" → 1 · ₹560 · T0 · movie tickets · spending
+- **F15** "Salary came on the 1st, 82k" → 1 · ₹82,000 · the 1st · salary · income
+- **G1** "kal 500 ka petrol bharwaya" → 1 · ₹500 · T-1 · petrol · spending
+- **G2** "kal 300 ka recharge karwana hai yaad se" → 0 · a plan, kal is tomorrow
+- **G3** "aaj subah doodhwale ko 60 diye" → 1 · ₹60 · T0 · milkman · spending
+- **G4** "dedh sau ka auto laga station se ghar tak, meter se nahi gaya" → 1 · ₹150 · T0 · auto · spending
+- **G5** "dhai hazaar ka jacket liya Sarojini se, bargain karke, pehle 3500 bol raha tha" → 1 · ₹2,500 · T0 · jacket · spending (3500 was the asking price)
+- **G6** "paune do lakh ki bike li, poora cash mein diya" → 1 · ₹1,75,000 · T0 · bike · spending
+- **G7** "kal raat Swiggy se 450 ka khana mangaya tha" → 1 · ₹450 · T-1 · Swiggy · spending
+- **G8** "parso bhai ko 2000 udhaar diye, next week lautayega" → 1 · ₹2,000 · T-2 · brother · lent
+- **G9** "pichle hafte AC service 1,200 mein hui, gas bhi bharwani padi uska alag se 2,500 diya" → 2 · ₹1,200, ₹2,500 · last week · AC service, gas refill · spending
+- **G10** "subah sabzi wale ko 500 ka note diya, 120 wapas mile, matlab 380 ki sabzi li" → 1 · ₹380 · T0 · vegetables · spending
+- **G11** "mummy ne 2000 bheje kharche ke liye" → 1 · ₹2,000 · T0 · from mum · income
+- **G12** "salary aa gayi 45k, usme se 10k ghar bhej diye mummy papa ko, baaki savings mein" → 2 · ₹45,000 (income), ₹10,000 (spending) · T0
+- **G13** "do sau pachaas ka chai sutta ho gaya aaj yaar" → 1 · ₹250 · T0 · chai & cigarettes · spending
+- **G14** "kal wale 500 Amit ne aaj lauta diye" → 1 · ₹500 · T0 · Amit · repaid_to_me
+- **G15** "Kal dinner ka 800 ka bill tha, aadha aadha kiya, maine pura pay kiya card se, wo kal dega" → 1 · ₹800 split in half · T-1 · dinner · spending
+- **G16** "1 hajar ka order kiya online, aur 2 sau ka cashback mila, toh effectively 800 pada" → 2 · ₹1,000 (spending), ₹200 (refund) · T0
+- **G17** "aaj dhaai sau ka paneer aur sau rupaye ka dahi liya" → 2 · ₹250, ₹100 · T0 · paneer, curd · spending
+- **G18** "saadhe paanch baje cab li office se ghar ke liye, 340 laga, surge tha" → 1 · ₹340 · T0 · cab · spending
+- **G19** "कल रात 450 का खाना मंगाया" → 1 · ₹450 · T-1 · food delivery · spending
+- **G20** "डेढ़ हज़ार का रिचार्ज करवाया आज, और ५०० का पेट्रोल भी" → 2 · ₹1,500, ₹500 · T0 · recharge, petrol · spending
+- **H1** "Dinner at the brewery was 3,600 split four ways, I paid the whole thing on my card" → 1 · ₹3,600 split 4 ways · T0 · dinner · spending
+- **H2** "Cab 640, Priya paid, my half is 320, I'll send it to her later" → 1 · ₹640 split 2 ways, Priya paid · T0 · cab · spending
+- **H3** "Sent Priya the 320 for yesterday's cab" → 1 · ₹320 · T0 · Priya · repaid_by_me
+- **H4** "Lent 2k to my roommate for his bike repair" → 1 · ₹2,000 · T0 · roommate · lent
+- **H5** "Got back 1,500 of the 2,000 I lent my roommate, rest he'll give next month" → 1 · ₹1,500 · T0 · roommate · repaid_to_me
+- **H6** "Borrowed 10,000 from dad for the deposit and paid the landlord the full 25,000 deposit today" → 2 · ₹10,000 (borrowed), ₹25,000 (spending) · T0
+- **H7** "Office farewell contribution was 500 per head, there were 12 of us" → 1 · ₹500 · T0 · farewell · spending
+- **H8** "Goa trip came to 48,000 for the four of us, my share was 12k, already paid through UPI" → 1 · ₹12,000 · T0 · Goa trip · spending
+- **H9** "Paid 1,200 for the movie for me and two friends, they'll pay me back 400 each" → 1 · ₹1,200 split 3 ways · T0 · movie · spending
+- **H10** "I owe Neha 300 in total now, after today's coffee of 150 that she paid" → 1 · ₹150 · T0 · coffee, Neha paid · spending + borrowed
+- **H11** "Returned 5,000 to my colleague that I borrowed last month for the hospital bill" → 1 · ₹5,000 · T0 · colleague · repaid_by_me
+- **I1** "Got the refund of 1,299 from Myntra for the shoes I returned" → 1 · ₹1,299 · T0 · Myntra · refund
+- **I2** "Amazon refunded 450 for the 500 order, they kept 50 as a return fee" → 1 · ₹450 · T0 · Amazon · refund
+- **I3** "Paid electricity 1,840 through the app and got 25 cashback" → 2 · ₹1,840 (spending), ₹25 (refund) · T0
+- **I4** "Flight got cancelled, refund of 6,200 will come in 7 working days" → 0 · a refund still to come
+- **I5** "Swiggy order of 389 got cancelled and the money came back to the wallet" → 1 · ₹389 · T0 · Swiggy · refund
+- **I6** "Returned the kurta, 1,499 back to my card, and bought another one for 999" → 2 · ₹1,499 (refund), ₹999 (spending) · T0
+- **I7** "Scratch card gave me 100 rs cashback on the recharge" → 1 · ₹100 · T0 · cashback · refund
+- **J1** "Salary credited 82,450 today, finally, after the delay because of the bank holiday" → 1 · ₹82,450 · T0 · salary · income
+- **J2** "Freelance payment from the client, invoice was 15k but they cut 10% TDS so 13,500 came in" → 1 · ₹13,500 · T0 · freelance · income
+- **J3** "Got 500 shagun from mama at the wedding and we gave 1,100 to the couple" → 2 · ₹500 (income), ₹1,100 (spending) · T0
+- **J4** "Savings interest 312.45 credited" → 1 · ₹312.45 · T0 · interest · income
+- **J5** "Tenant paid rent 18,000 but cut 500 for the plumber he called" → 2 · ₹18,000 (income), ₹500 (spending) · T0 (flag)
+- **J6** "Diwali bonus of 1 lakh came in along with the salary 82k" → 2 · ₹1,00,000, ₹82,000 · T0 · bonus, salary · income
+- **J7** "Tuition fees from my 3 students, 2,000 each, all paid today" → 1 · ₹6,000 · T0 · tuition · income
+- **K1** "Quick note, groceries 340, veggies 120, milk 60, so 520 total for today's run to the market" → 3 · ₹340, ₹120, ₹60 · T0 · spending (520 is the total)
+- **K2** "Spent 2,000 today in total, food 1,200, auto 300 and the rest on stationery for the kids' project" → 3 · ₹1,200, ₹300, ₹500 · T0 · spending
+- **K3** "Paid 450 for lunch, 1,700 left in wallet" → 1 · ₹450 · T0 · lunch · spending
+- **K4** "Rent 15,000 gone, account balance now 23,560" → 1 · ₹15,000 · T0 · rent · spending
+- **K5** "Took out 5,000 from the ATM, spent 3,200 on shopping, 1,800 still in cash" → 1 · ₹3,200 · T0 · shopping · spending
+- **K6** "Petrol 500 + 500 = 1000 for both bikes" → 1 · ₹1,000 · T0 · petrol · spending
+- **K7** "Budget for this week is 3,000, spent 800 on groceries so far" → 1 · ₹800 · T0 · groceries · spending
+- **K8** "Grocery bill came to 2,340 after the 200 discount" → 1 · ₹2,340 · T0 · groceries · spending
+- **K9** "Electricity bill 1,840 due on the 25th, paid it today itself" → 1 · ₹1,840 · T0 · electricity · spending
+- **K10** "Swiggy 389 plus 30 tip so 419" → 1 · ₹419 · T0 · Swiggy + tip · spending
+- **L1** "Chicken rice 4.50 and kopi C 1.80 at the hawker centre near office, then da bao one more chicken rice for my wife 4.50" → 3 · S$4.50, S$1.80, S$4.50 · T0 · spending
+- **L2** "Dinner at the Italian place was 68++ so came to about 80 after service charge and GST" → 1 · S$80 · T0 · dinner · spending
+- **L3** "Grab to Changi 32.60 cos I was rushing lah" → 1 · S$32.60 · T0 · Grab · spending
+- **L4** "Bought a bag in KL for RM250, about 75 Sing dollars, the shop didn't take cards so paid cash" → 1 · MYR 250 · T0 · bag · spending
+- **L5** "Bangkok day 2, massage 400 baht, taxi 150 baht and a 7-Eleven run 89 baht, everything else on the hotel bill" → 3 · THB 400, THB 150, THB 89 · T0 · spending
+- **L6** "Paid USD 49 for the online course, card got charged 4,180 rupees with the forex markup" → 1 · USD 49 (₹4,180 charged) · T0 · course · spending
+- **L7** "Hotel in Dubai 450 dirhams a night, 3 nights, paid at checkout" → 1 · AED 1,350 · T0 · hotel · spending
+- **L8** "Ang bao for my niece 28 dollars and 88 for grandma" → 2 · S$28, S$88 · T0 · gifts · spending
+- **L9** "Kopi O kosong 1.40 then cai fan 5 dollars 50 cents" → 2 · S$1.40, S$5.50 · T0 · spending
+- **L10** "Took bus 174 to Orchard, fare 1.92, then Uniqlo 39.90 for two t-shirts, then kopi 1.60" → 3 · S$1.92, S$39.90, S$1.60 · T0 · spending
+- **L11** "Lunch was 12 plus dollars only, very cheap" → 1 · S$12 · T0 · lunch · spending
+- **L12** "Belanja my team kopi and kaya toast this morning since it's my last week, 23.40 total" → 1 · S$23.40 · T0 · team treat · spending
+- **L13** "Collected 888 in ang bao from relatives today" → 1 · S$888 · T0 · ang bao · income
+- **L14** "Bus fare 2.10 and kopi 1.20 this morning" → 2 · S$2.10, S$1.20 · T0 · spending
+- **M1** "Um okay so basically, like, I went to the supermarket and, you know, I was only supposed to get milk but I ended up spending, uh, like 1,100, so yeah." → 1 · ₹1,100 · T0 · supermarket · spending
+- **M2** "So yeah um today was expensive, I mean first the cab was 260 and then, what else, oh the lunch, that was like 380, and then basically nothing else, oh wait, the coffee, 220." → 3 · ₹260, ₹380, ₹220 · T0 · cab, lunch, coffee · spending
+- **M3** "Okay listen, uh, yesterday I think, yeah yesterday, I gave the car for washing and they charged, hmm, I think 450, and I tipped the guy 50 also." → 1 · ₹500 · T-1 · car wash + tip · spending
+- **M4** "Achha so matlab kal raat na, we ordered pizza, 899 ka tha, aur phir dessert alag se 249, so yeah" → 2 · ₹899, ₹249 · T-1 · pizza, dessert · spending
+- **M5** "Hmm what did I spend on today, okay, chai 20, chai again 20, I know, too much chai, and then lunch 150 at the canteen, I think that's it" → 3 · ₹20, ₹20, ₹150 · T0 · chai, chai, lunch · spending
+- **M6** "Uh I'm walking right now so sorry if this is messy, bought earphones for 1,499, no, 1,999, the 1,499 ones were out of stock, anyway 1,999" → 1 · ₹1,999 · T0 · earphones · spending
+- **M7** "Okay so like, the plan was dinner for 2,000 max but, you know, it became 3,250 with drinks, so yeah, 3,250 at the rooftop place." → 1 · ₹3,250 · T0 · dinner · spending
+- **M8** "Ya so, um, today I paid the maid 3000 for the month and, uh, gave the watchman 200 for Diwali, like a tip, and, uh, that's it I think" → 2 · ₹3,000, ₹200 · T0 · maid, watchman · spending

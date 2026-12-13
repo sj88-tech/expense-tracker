@@ -190,7 +190,7 @@ one('refund of 500 from amazon', 500, null, { type: 'refund' });
 one('got 50 cashback', 50, null, { type: 'refund' });
 one('uber 250 at 7 pm', 250, null);
 one('flight 6e 2134 for 5600', 5600, null);
-one('spent between 300 and 400 on dinner', 400, null);
+one('spent between 300 and 400 on dinner', 350, null, { title: 'Dinner' }); // a range: the middle
 one('salary 50000 and bonus 10000', 50000, null, { type: 'income' });
 one('lent rahul 500 and priya 300', 500, null, { type: 'lent' });
 one('rahul paid 300 and i paid 200 for dinner', 300, null);
@@ -214,10 +214,10 @@ one('I paid back Rahul 500', 500, null, { type: 'repaid_by_me' });
 one('mom medicines 1200 and', 1200, null);
 one('Spent INR 1000 at Costa Coffee', 1000, null, { title: 'Costa Coffee', cur: 'INR' });
 one('S$12.50 grab', 12.5, null, { sg: true, cur: 'SGD' });
-one('call +65 9123 4567 about the 50 refund', 9123, null); // as before: a phone number isn't a sum
+one('call +65 9123 4567 about the 50 refund', 50, null); // a phone number isn't a sum, and the refund is the 50
 
 /* ---- "and" / "aur" / "&" / commas: one entry per amount ---- */
-many('coffee 300 and cake 200 at Costa', [300, 200], { titles: ['Coffee', 'Cake'], parts: ['coffee 300 at Costa', 'cake 200 at Costa'] });
+many('coffee 300 and cake 200 at Costa', [300, 200], { titles: ['Coffee · at Costa', 'Cake · at Costa'], parts: ['coffee 300 at Costa', 'cake 200 at Costa'] });
 many('spent 300 on coffee and 200 on cake', [300, 200], { titles: ['Coffee', 'Cake'] });
 many('uber 250 and lunch 400', [250, 400], { titles: ['Uber', 'Lunch'], subs: ['Travel', 'Food'] });
 many('uber 250, lunch 400 and coffee 150', [250, 400, 150], { titles: ['Uber', 'Lunch', 'Coffee'] });
@@ -358,22 +358,22 @@ many('paid balance 2000 for the sofa and 300 delivery', [2000, 300], { skips: [n
 many('total bill 500 and parking 50', [500, 50], { skips: [null, null] }); // a total only at the end
 
 /* ---- 1.18: a tip or fee said after other words still joins its entry; "of that" is a piece, not more ---- */
-kept('uber 250 to office and 50 tip', 300, 'Uber', '250 + 50');
-kept('paid 300 for coffee, also 50 tip', 350, 'Coffee', '300 + 50'); // was two entries before the rule
-kept('lunch 400 with team and tip of 40', 440, 'Lunch', '400 + 40');
-kept('swiggy 450 at home and 40 delivery fee', 490, 'Swiggy', '450 + 40');
-many('dinner 3000 at Toit and 300 tip, uber 250', [3300, 250], { titles: ['Dinner', 'Uber'], maths: ['3000 + 300', null] });
-many('cab 300 to airport and 50 toll', [300, 50], { titles: ['Cab', 'Toll'] }); // a toll isn't an add-on
+kept('uber 250 to office and 50 tip', 300, 'Uber + tip · to office', '250 + 50');
+kept('paid 300 for coffee, also 50 tip', 350, 'Coffee + tip', '300 + 50'); // was two entries before the rule
+kept('lunch 400 with team and tip of 40', 440, 'Lunch + tip · with team', '400 + 40');
+kept('swiggy 450 at home and 40 delivery fee', 490, 'Swiggy + delivery', '450 + 40');
+many('dinner 3000 at Toit and 300 tip, uber 250', [3300, 250], { titles: ['Dinner + tip · at Toit', 'Uber'], maths: ['3000 + 300', null] });
+many('cab 300 to airport and 50 toll', [300, 50], { titles: ['Cab · to airport', 'Toll'] }); // a toll isn't an add-on
 kept('groceries 1200, and 300 of that was for mom', 1200, 'Groceries · for Mom', null);
 kept('groceries 1200 out of which 300 for mom', 1200, 'Groceries · for Mom', null);
 kept('groceries 1200, usme se 300 mom ke liye', 1200, null, null);
-kept('dinner S$30 at Lau Pa Sat and S$5 tip', 35, 'Dinner', '30 + 5');
-kept('swiggy 450 at home and 40 delivery charges', 490, 'Swiggy', '450 + 40');
+kept('dinner S$30 at Lau Pa Sat and S$5 tip', 35, 'Dinner + tip · at Lau Pa Sat', '30 + 5');
+kept('swiggy 450 at home and 40 delivery charges', 490, 'Swiggy + delivery', '450 + 40');
 many('swiggy 450 at home and 40 delivery', [450, 40]); // "delivery" alone isn't a fee, as in sums
 many('dinner 3000 at Toit and 300 tip yesterday, uber 250', [3000, 300, 250]); // a tip with its own day stays its own entry
 
 /* ---- 1.18: the currency is not part of the title; HK$, C$, NZ$ are their own dollars ---- */
-one('dinner S$30 at Lau Pa Sat', 30, null, { cur: 'SGD', title: 'Dinner' });
+one('dinner S$30 at Lau Pa Sat', 30, null, { cur: 'SGD', title: 'Dinner · at Lau Pa Sat' });
 one('dinner 30 sgd', 30, null, { cur: 'SGD', title: 'Dinner' });
 one('dinner 30 singapore dollars', 30, null, { cur: 'SGD', title: 'Dinner' });
 one('grab S$ 12 to work', 12, null, { cur: 'SGD', title: 'Grab' });
