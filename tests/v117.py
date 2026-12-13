@@ -226,7 +226,7 @@ try:
     txt = pg.inner_text('#pickerSheet')
     check('Settle asks first, and says it moves no money', 'Settle up with Priya' in txt and 'Priya paid me ₹1,558.33' in txt and "doesn't move any money" in txt, txt)
     pg.fill('#settleAmt', '2000'); pg.click('[data-act=settledo][data-v=part]'); pg.wait_for_timeout(150)
-    check('paying more than owed is refused', pg.locator('#pickerSheet').count() == 1 and 'more than' in pg.inner_text('#pickerSheet .errline')  # 1.17.2: said on the field)
+    check('paying more than owed is refused', pg.locator('#pickerSheet').count() == 1 and 'more than' in pg.inner_text('#pickerSheet .errline'))  # 1.17.2: said on the field
     pg.fill('#settleAmt', '558.33'); pg.click('[data-act=settledo][data-v=part]'); pg.wait_for_timeout(200)
     txt = pg.inner_text('#layer')
     check('part paid: Priya now owes 1,000, and the payment shows', 'Priya owes you' in txt and '₹1,000' in txt and '✓ Priya paid you ₹558.33' in txt, txt)

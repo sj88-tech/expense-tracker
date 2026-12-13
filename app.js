@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.17.3';
+  const VERSION = '1.17.4';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -533,7 +533,7 @@
 
     return `<div class="col">
       <div class="between"><div class="row" style="gap:14px;align-items:baseline"><h1>Activity</h1>${ui.actMode === 'calendar' ? '' : '<button class="minilink" data-act="selon">Select</button>'}</div><div class="seg" style="width:180px"><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div></div>
-      <div class="between"><button class="iconbtn" data-act="month" data-n="-1" aria-label="Previous month">${ICON.left}</button><div style="font-weight:600">${esc(monthLabel(m))}</div><button class="iconbtn" data-act="month" data-n="1" aria-label="Next month" ${isCurrent ? 'disabled style="opacity:.3"' : ''}>${ICON.right}</button></div>
+      ${monthPill('month', 'act', monthLabel(m), !isCurrent)}
       <input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">
       ${q ? (() => { const tot = list.reduce((a, e) => a + effect(e).spend, 0); const inc = list.reduce((a, e) => a + effect(e).income, 0); return `<div class="card between small" style="padding:12px 14px"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'} · all time</span><span class="num">${tot ? 'Spent ' + money(tot) : ''}${tot && inc ? ' · ' : ''}${inc ? 'Earned ' + money(inc) : ''}</span></div>`; })() : cal}
       ${trip ? `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="pill" data-act="tripclear" style="border-color:#2C3E52;color:#9CC3E8;background:#111A24;min-height:34px;display:inline-flex;align-items:center;gap:8px" aria-label="Stop showing only this trip">✈ ${esc(trip.name || trip.country)} <span aria-hidden="true">✕</span></button><span class="small muted">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${money(list.reduce((a, e) => a + effect(e).spend, 0))}</span></div>` : ''}
@@ -598,7 +598,7 @@
     const list = sortDesc(entries.filter(e => e.trip === id && (e.type === 'expense' || e.type === 'refund') && (!ui.tripKind || tripKindOf(e) === ui.tripKind)));
     const groups = {}; for (const e of list) (groups[e.date] = groups[e.date] || []).push(e);
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px;min-width:0;overflow-wrap:anywhere;text-align:center">✈ ${esc(tripName(t))}</h1><span style="width:44px"></span></div>
+      ${crumb(layer.from ? (layer.from.kind === 'bview' ? bucketInfo(layer.from.id).label : layer.from.kind === 'settings' ? 'Settings' : '') : TAB_NAME[ui.view])}<div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px;min-width:0;overflow-wrap:anywhere;text-align:center">✈ ${esc(tripName(t))}</h1><span style="width:44px"></span></div>
       <div class="card"><div class="between"><span class="small muted">${active ? 'Spent so far' : 'Spent'} · your share</span><span class="whochip ${who}">${WHO[who]}</span></div>
         <div class="num" style="font-size:32px;margin-top:4px;color:var(--bright)">${money(sp)}</div>
         <div class="small muted" style="margin-top:6px">${t.planned && t.start > todayYmd() ? `${esc(tripRange(t))} · starts in ${daysBetween(todayYmd(), t.start)} day${daysBetween(todayYmd(), t.start) === 1 ? '' : 's'}` : `${esc(tripRange(t))} · ${active ? `day ${d.day}${d.of ? ' of ' + d.of : ''}` : `${d.day} day${d.day === 1 ? '' : 's'}`}${sp && d.day ? ` · ${money(sp / d.day)} a day` : ''}`}</div>
@@ -954,7 +954,7 @@
 
     return `<div class="col" style="gap:14px">
       <div class="between"><h1>Stats</h1><div class="seg" style="width:160px"><button class="${!yearMode ? 'on' : ''}" data-act="speriod" data-p="month">Month</button><button class="${yearMode ? 'on' : ''}" data-act="speriod" data-p="year">Year</button></div></div>
-      <div class="between"><button class="iconbtn" data-act="${yearMode ? 'year' : 'month'}" data-n="-1" aria-label="Previous">${ICON.left}</button><div style="font-weight:600">${esc(label)}</div><button class="iconbtn" data-act="${yearMode ? 'year' : 'month'}" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled style="opacity:.3"'}>${ICON.right}</button></div>
+      ${monthPill(yearMode ? 'year' : 'month', yearMode ? 'statsy' : 'stats', String(label), canNext)}
       <div class="card" style="display:flex;gap:16px;align-items:center">
         <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:10px">Spent</div><div class="num" style="font-size:17px;font-weight:500">${esc(curSym(HOME()).trim())}${kfmt(t.spend)}</div></div></div>
         <div class="legend">${legend || '<div class="small muted">No spending yet</div>'}</div>
@@ -1165,6 +1165,44 @@
 
   /* ================= a bucket's own screen (1.17) ================= */
   // tap a bucket in Stats: its total, sub-bucket bars, and every expense in it for the month (or year)
+  /* ---------- 1.17.4: month pill and month picker ---------- */
+  const TAB_NAME = { home: 'Home', activity: 'Activity', stats: 'Stats', people: 'People' };
+  const crumb = name => name ? `<div class="crumb">from ${esc(name)}</div>` : '';
+  function monthPill(act, ctx, label, canNext) {
+    return `<div class="mpill"><button class="ar" data-act="${act}" data-n="-1" aria-label="Previous">${ICON.left}</button>
+      <button class="mid" data-act="mpick" data-k="${ctx}" aria-label="${esc(label)}: pick a ${/y$/.test(ctx) ? 'year' : 'month'}">${esc(label)}<span class="caret">⌄</span></button>
+      <button class="ar" data-act="${act}" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled'}>${ICON.right}</button></div>`;
+  }
+  let mpick = null; // { k, y }
+  function pickTotals(k) {
+    const bid = /^bview/.test(k) && layer && layer.kind === 'bview' ? layer.id : null; const by = {};
+    for (const e of entries) { if (bid && e.bucket !== bid) continue; const sp = effect(e).spend; if (sp) by[e.date.slice(0, 7)] = (by[e.date.slice(0, 7)] || 0) + sp; }
+    return by;
+  }
+  function firstYear() { let y = new Date().getFullYear(); for (const e of entries) { const ey = Number(e.date.slice(0, 4)); if (ey && ey < y) y = ey; } return y; }
+  function openMonthPicker(k, y) {
+    const now = todayYmd().slice(0, 7), nowY = Number(now.slice(0, 4)), y0 = firstYear(), by = pickTotals(k);
+    if (/y$/.test(k)) { // Year view: pick a year
+      const cur = ui.statsYear; const years = []; for (let yy = nowY; yy >= y0; yy--) years.push(yy);
+      const tot = yy => Object.entries(by).filter(([m]) => m.slice(0, 4) === String(yy)).reduce((a, [, v]) => a + v, 0);
+      mpick = { k, y: cur };
+      showSheet(`<div class="grab"></div><h1 style="font-size:18px">Pick a year</h1><div class="mgrid" style="grid-template-columns:repeat(3,1fr)">${years.map(yy => { const v = tot(yy); return `<button data-act="mgo" data-y="${yy}" class="${v ? '' : 'empty'}${yy === cur ? ' on' : ''}">${yy}<small>${v ? money(v) : '—'}</small></button>`; }).join('')}</div>
+        <button class="btn" data-act="mgo" data-y="${nowY}" style="margin-top:14px">This year · ${nowY}</button>`);
+      return;
+    }
+    const sel = ui.month; y = y || Number(sel.slice(0, 4)); mpick = { k, y };
+    showSheet(`<div class="grab"></div><div class="myear"><button data-act="mpy" data-n="-1" aria-label="Previous year" ${y > y0 ? '' : 'disabled'}>${ICON.left}</button><b>${y}</b><button data-act="mpy" data-n="1" aria-label="Next year" ${y < nowY ? '' : 'disabled'}>${ICON.right}</button></div>
+      <div class="mgrid">${MONTHS.map((mn, i) => { const ym = `${y}-${String(i + 1).padStart(2, '0')}`; if (ym > now) return `<button class="off" disabled>${mn.slice(0, 3)}<small>—</small></button>`; const v = by[ym] || 0;
+        return `<button data-act="mgo" data-m="${ym}" class="${v ? '' : 'empty'}${ym === sel ? ' on' : ''}${ym === now ? ' now' : ''}" aria-label="${mn} ${y}">${mn.slice(0, 3)}<small>${v ? money(v) : '—'}</small></button>`; }).join('')}</div>
+      <button class="btn" data-act="mgo" data-m="${now}" style="margin-top:14px">This month · ${esc(monthLabel(now))}</button>`);
+  }
+  function monthGo(el) {
+    const k = mpick ? mpick.k : ''; mpick = null; closePicker();
+    if (el.dataset.y) ui.statsYear = Number(el.dataset.y); else ui.month = el.dataset.m;
+    if (k === 'act') { ui.actDay = null; render(); window.scrollTo(0, 0); }
+    else if (/^bview/.test(k)) { ui.bvSub = null; if (layer && layer.kind === 'bview') openBucketView(layer.id); render(); }
+    else render();
+  }
   function openBucketView(id) {
     const bi = bucketInfo(id);
     const yearMode = ui.statsPeriod === 'year'; const m = ui.month; const y = String(ui.statsYear);
@@ -1187,8 +1225,8 @@
     const list = sortDesc(all.filter(e => !ui.bvSub || keyFn(e) === ui.bvSub));
     const days = {}; for (const e of list) (days[e.date] = days[e.date] || []).push(e);
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px" class="row">${bicon(id, bi.color, 20)}<span style="margin-left:8px">${esc(bi.label)}</span></h1><span style="width:44px"></span></div>
-      <div class="between"><button class="iconbtn" data-act="bvnav" data-n="-1" aria-label="Previous">${ICON.left}</button><div style="font-weight:600">${esc(label)}</div><button class="iconbtn" data-act="bvnav" data-n="1" aria-label="Next" ${canNext ? '' : 'disabled style="opacity:.3"'}>${ICON.right || ICON.chev}</button></div>
+      ${crumb(TAB_NAME[ui.view])}<div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px" class="row">${bicon(id, bi.color, 20)}<span style="margin-left:8px">${esc(bi.label)}</span></h1><span style="width:44px"></span></div>
+      ${monthPill('bvnav', yearMode ? 'bviewy' : 'bview', String(label), canNext)}
       <div class="card"><div class="small muted">${isTravel ? 'Your share only' : 'Spent'}</div><div class="num" style="font-size:32px;margin-top:4px;color:var(--bright)">${money(total)}</div><div class="small muted" style="margin-top:4px">${all.length} expense${all.length === 1 ? '' : 's'}</div></div>
       ${isTravel ? `<div class="seg"><button class="${tab === 'trips' ? 'on' : ''}" data-act="bvtab" data-t="trips">Trips</button><button class="${tab === 'subs' ? 'on' : ''}" data-act="bvtab" data-t="subs">Spent on</button><button class="${tab === 'who' ? 'on' : ''}" data-act="bvtab" data-t="who">Who with</button></div>` : ''}
       ${rows.length ? `<div class="card"><div class="between" style="margin-bottom:8px"><span style="font-weight:600">${tab === 'trips' ? 'Trips' : tab === 'who' ? 'Who you went with' : 'Spent on'}</span>${ui.bvSub ? '<button class="minilink" data-act="bvsub" data-k="">Show all</button>' : `<span class="small muted">tap to ${tab === 'trips' ? 'open' : 'filter'}</span>`}</div>
@@ -1428,6 +1466,23 @@
     const t = activeTrip(); if (!t || (d.type !== 'expense' && d.type !== 'refund')) return '';
     return `<button data-act="triptoggle" class="pill" style="margin-top:10px;min-height:34px;padding:0 12px;font-size:12px;${d.tripTag ? 'border-color:#2C3E52;color:#9CC3E8;background:#111A24' : 'color:var(--muted)'}">${d.tripTag ? '✈ Part of ' + esc(t.country) + ' trip · tap to remove' : 'Not part of the trip · tap to add'}</button>`;
   }
+  // 1.17.4: Sterling noticed a place abroad: say so on the card, before Save
+  function awayLine(d) {
+    if (activeTrip() || !d.away || !d.away.id || (d.type !== 'expense' && d.type !== 'refund')) return '';
+    const c = countryById(d.away.id); if (!c) return '';
+    const where = d.away.place || c[1];
+    const quiet = (settings.notTrip || {})[d.away.id] && todayYmd() <= settings.notTrip[d.away.id];
+    const m = tripMatch(Object.assign({ date: d.date }, d.away));
+    const [msg, btn, w] = m ? [`Part of your ${m.place || m.country} trip?`, 'Add it', 'add:' + m.id]
+      : d.away.booking ? [`Planning a trip to ${where}?`, 'Plan the trip', 'later'] : [`Looks like ${where}`, 'Start a trip', 'now'];
+    return `<div class="awayline${quiet ? ' quiet' : ''}"><span>✈ ${esc(msg)}</span><button data-act="awaygo" data-w="${esc(w)}">${esc(btn)}</button></div>`;
+  }
+  // after Save: do what the card's trip button asked, or ask the usual question
+  function afterAway(a, ids, go) {
+    if (!go) { askTrip(a, ids); return; }
+    if (go.startsWith('add:')) { const t = tripById(go.slice(4)); if (!t) return; const ch = tagIntoTrip(t, ids, a, false); persist(); render(); sync(false); if (ch.length) { setUndo(() => { for (const o of ch) upsert(o); }); toast(`Added to ${tripName(t)}`, true); } return; }
+    planTripFrom(a, ids, go);
+  }
   function showQuickPreview() {
     const b = $('#say'); const text = b ? b.value.trim() : '';
     const qp = $('#quickPreview'); if (!qp) return;
@@ -1641,7 +1696,7 @@
         ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? `<div class="small muted" style="margin-top:6px">✨ ${d.fromScan ? 'Read' : 'Sorted'} by Gemini</div>` : ''}
         ${d.warnBucket && !d.choices && !d.missing ? '<div class="small" style="color:var(--warn);margin-top:6px">Not sure about the bucket. Tap to pick one.</div>' : ''}
       </button>
-      ${tripChip(d)}
+      ${tripChip(d)}${awayLine(d)}
       ${d.splitN && !(splitState(d) || {}).ok ? splitEditor(d) : ''}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
       ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
@@ -1817,11 +1872,11 @@
     const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); if (away) askTrip(away, [e.id]); return; }
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); if (away) afterAway(away, [e.id], d.awayGo); return; }
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
-    if (away) askTrip(away, [e.id]);
+    if (away) afterAway(away, [e.id], d.awayGo);
   }
   function upsert(e) {
     const i = entries.findIndex(x => x.id === e.id);
@@ -2942,6 +2997,10 @@
       case 'selmoveto': if (selIds) moveMany([...selIds], el.dataset.b); break;
       case 'bvsub': ui.bvSub = ui.bvSub === el.dataset.k ? null : (el.dataset.k || null); openBucketView(layer.id); break;
       case 'bvtab': ui.bvTab = el.dataset.t; ui.bvSub = null; openBucketView(layer.id); break;
+      case 'mpick': openMonthPicker(el.dataset.k); break;
+      case 'mpy': if (mpick) openMonthPicker(mpick.k, mpick.y + Number(el.dataset.n)); break;
+      case 'mgo': monthGo(el); break;
+      case 'awaygo': if (quickDraft) { quickDraft.awayGo = el.dataset.w; quickSave(); } break;
       case 'bvnav': { if (ui.statsPeriod === 'year') { const y = ui.statsYear + Number(el.dataset.n); if (y <= new Date().getFullYear()) ui.statsYear = y; } else { const m = shiftMonth(ui.month, Number(el.dataset.n)); if (m <= todayYmd().slice(0, 7)) ui.month = m; } ui.bvSub = null; openBucketView(layer.id); render(); break; }
       case 'person': openPerson(el.dataset.k); break;
       case 'repay': {

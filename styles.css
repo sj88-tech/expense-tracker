@@ -222,3 +222,31 @@ button.addlim{background:none;font:inherit;font-size:11.5px;color:var(--muted);m
 #selbar .selacts button:disabled{opacity:.4}
 body.selecting nav.tabs{visibility:hidden}
 body.selecting .snack{bottom:calc(84px + var(--safe-b))}
+
+/* 1.17.4: month pill (tap the month to pick one), "from …", trip line on the check card */
+.mpill{display:flex;align-items:center;justify-content:space-between;align-self:center;width:min(100%,300px);margin:0 auto;border:1px solid var(--line);background:var(--surface);border-radius:24px;padding:3px}
+.mpill .ar{width:40px;height:40px;border-radius:20px;border:0;background:none;color:var(--text);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.mpill .ar:disabled{opacity:.25}
+.mpill .ar svg{width:18px;height:18px}
+.mpill .mid{border:0;background:none;color:var(--text);font-weight:600;font-size:15px;min-height:40px;padding:0 12px;border-radius:16px;display:flex;align-items:center;gap:6px}
+.mpill .mid:active{background:#1E2126}
+.mpill .caret{color:var(--muted);font-size:12px}
+.myear{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.myear b{font-size:18px}
+.myear button{width:40px;height:40px;border-radius:20px;border:1px solid var(--line);background:none;color:var(--text);display:flex;align-items:center;justify-content:center}
+.myear button:disabled{opacity:.25}
+.myear button svg{width:16px;height:16px}
+.mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mgrid button{border:1px solid var(--line);background:none;color:var(--text);border-radius:12px;padding:9px 0;font-size:14px;min-height:52px}
+.mgrid button small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+.mgrid button.empty{color:var(--muted)}
+.mgrid button.now:not(.on){border-color:#9CC3E8}
+.mgrid button.on{background:var(--plat);color:#0B0C0E;border-color:var(--plat)}
+.mgrid button.on small{color:#0B0C0Eaa}
+.mgrid button.off{opacity:.25}
+.crumb{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);text-align:center;margin-bottom:-8px}
+.awayline{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:12px;background:#111A24;border:1px solid #2C3E52;color:#CFE3F7;font-size:13.5px}
+.awayline span{flex:1;min-width:0}
+.awayline button{border:0;background:#9CC3E8;color:#0B0C0E;font-weight:600;font-size:13px;border-radius:10px;min-height:36px;padding:0 12px;flex-shrink:0}
+.awayline.quiet{background:none;border-color:var(--line);color:var(--muted)}
+.awayline.quiet button{background:#1E2126;color:var(--text)}
