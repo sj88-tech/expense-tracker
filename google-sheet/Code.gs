@@ -128,10 +128,10 @@
 
   // Currencies said out loud. Order matters: specific names before generic ones ("sri lankan rupees" before "rupees").
   const CUR_WORDS = [
-    ['USD', /\b(usd|us dollars?|american dollars?)\b|\bus\$/], ['SGD', /\b(sgd|singapore dollars?|sing dollars?)\b|\bs\$/],
-    ['AUD', /\b(aud|australian dollars?)\b|\ba\$/], ['CAD', /\b(cad|canadian dollars?)\b/], ['HKD', /\b(hkd|hong kong dollars?)\b/], ['NZD', /\b(nzd|new zealand dollars?)\b/],
+    ['USD', /\b(usd|us dollars?|american dollars?)\b|\bus\$/], ['SGD', /\b(sgd|singapore dollars?|sing dollars?)\b|\bsg?\$/],
+    ['AUD', /\b(aud|australian dollars?)\b|\bau?\$/], ['CAD', /\b(cad|canadian dollars?)\b|\bca?\$/], ['HKD', /\b(hkd|hong kong dollars?)\b|\bhk\$/], ['NZD', /\b(nzd|new zealand dollars?)\b|\bnz\$/],
     ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
-    ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\b(php|pesos?)\b/], ['VND', /₫|\b(vnd|dong)\b/],
+    ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\bpesos?\b|\bphp\s?\d|\d\s?php\b/], ['VND', /₫|\bvnd\b|\d\s?dong\b/], // "php course", "Dong Phuong": only next to a number
     ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b/],
     ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b/],
     ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?=\s|\d|$)/]
@@ -1119,6 +1119,8 @@
     try { parts = splitParts(String(raw || '')); } catch (_) { parts = null; }
     if (!parts || parts.length < 2 || parts.length > 12) return [one];
     if (parts.some((p, i) => i > 0 && /^\s*(?:i|we|my|our|mine|maine|humne)\b/i.test(p.seg)) || parts.some(p => /\b(share|half)\b/i.test(p.text))) return [one];
+    // "groceries 1200, and 300 of that was for mom": a piece of an amount already said, not more spending
+    if (parts.some((p, i) => i > 0 && /\b(?:(?:out )?of (?:that|it|this|which|them|those|these)|out of which|(?:us|is) ?(?:me|mein|mai|mei) se)\b/i.test(p.seg))) return [one];
     const out = parts.map(p => parseText(p.text, ctx));
     // a total or a balance said with them is not money spent: "coffee 300 and cake 200, total 500", "1700 left", "had 2000 in my wallet"
     const SPENT = /\b(paid|pay|paying|spent|spend|bought|buy|gave|give|ordered|booked|purchased|transferred|sent|cleared|settled)\b/i;
@@ -1138,6 +1140,23 @@
       if (!String(parts[i].text).match(DATE_RE)) d.date = one.date;
       if (!d.away && one.away && d.currency === one.currency) d.away = Object.assign({}, one.away); // "in Bangkok: coffee 300 and cake 200"
     });
+    // "uber 250 to office and 50 tip": a tip, tax or fee said on its own belongs to the entry before it (the same words sums use)
+    const hasK = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    const FEE_ONLY = { test: seg => {
+      const w = String(seg || '').toLowerCase().replace(/[₹$€£¥฿₱₫₩]/g, ' ').replace(/\d[\d,]*(?:\.\d+)?/g, ' 0 ').split(/[^a-z0-9]+/).filter(Boolean);
+      if (w.filter(x => x === '0').length !== 1) return false;
+      const r = w.filter(x => x !== '0' && !/^(a|an|the|of|also|and|aur|then|phir|with|extra)$/.test(x) && !hasK(M_PRE, x) && !hasK(M_SUF, x) && !hasK(M_DOLLAR, x));
+      if (r.length === 1) return M_FEE1.test(r[0]);
+      return r.length === 2 && (((M_FEE1.test(r[0]) || M_FEE2.test(r[0])) && /^(fee|fees|charge|charges)$/.test(r[1])) || (r[0] === 'service' && r[1] === 'tax'));
+    } };
+    for (let i = out.length - 1; i > 0; i--) {
+      const d = out[i], pv = out[i - 1];
+      if (d.part.skip || pv.part.skip || !FEE_ONLY.test(String(parts[i].seg || '')) || !(pv.type === 'expense' || pv.type === 'refund') || pv.currency !== d.currency) continue;
+      const was = pv.amount; pv.amount = mRound(was + d.amount);
+      pv.math = (pv.math || mFmt(was)) + ' + ' + mFmt(d.amount);
+      out.splice(i, 1);
+    }
+    out.forEach((d, i) => { d.part.i = i; d.part.n = out.length; });
     const kept = out.filter(d => !d.part.skip);
     if (kept.length === 1) { kept[0].part = { i: 0, n: 1, text: kept[0].part.text }; return kept; } // "spent 300 on lunch, 1700 left": just the lunch
     return out;
@@ -1330,8 +1349,13 @@
   const cap = s => s && !/^[a-z][A-Z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s || '';
   const DNUMW = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?)';
   const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
+  // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
+  const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
+  const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?';
+  const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
+  const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
   function strip(raw) {
-    return String(raw || '').replace(/[“”"]/g, '').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(String(raw || '')).replace(/[“”"]/g, '').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {
@@ -1359,7 +1383,7 @@
       const FAM = ['Mom', 'Dad', 'Krishna'].concat(famPeople().map(p => cap(p.name)));
       while (i < ws.length && (FILLER.has(low[i]) || VERBS.has(low[i]) || CONNECT.has(low[i]) || ws[i] === ',' || /^(and|aur|&|also|plus)$/.test(low[i]) || (FAM.includes(ws[i]) && ws.slice(i + 1).some((w, k) => !FILLER.has(low[i + 1 + k]) && !CONNECT.has(low[i + 1 + k]) && !FAM.includes(w) && w !== ',')))) i++;
       for (; i < ws.length && head.length < 4; i++) {
-        if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i]) || /^(because|coz|cuz|since|kyunki|kyuki|kyonki)$/.test(low[i])) break;
+        if (CONNECT.has(low[i]) || ws[i] === ',' || FILLER.has(low[i]) || /^(because|coz|cuz|since|kyunki|kyuki|kyonki)$/.test(low[i]) || (low[i] === 'out' && low[i + 1] === 'of')) break;
         head.push(ws[i]);
       }
       const hl = head.map(h => h.toLowerCase());

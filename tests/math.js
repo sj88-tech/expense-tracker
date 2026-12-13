@@ -297,7 +297,6 @@ many('coffee 300 aur cake 200 costa mein', [300, 200], { parts: ['coffee 300 cos
 many('auto 20 and lunch 300', [20, 300], { titles: ['Auto', 'Lunch'] });
 many('chai for 15 and samosa for 20', [15, 20], { titles: ['Chai', 'Samosa'] });
 many('flight 5600 and hotel for 3 nights 6000', [5600, 6000], { titles: ['Flight', 'Hotel'] });
-many('paid 300 for coffee, also 50 tip', [300, 50], { titles: ['Coffee', 'Tip'] });
 one('dinner for 2 and drinks 1500', 1500, null);
 one('I spent 300 and she spent 200', 300, null);
 one('spent 500 on 2 pizzas and 1 coke', 500, null);
@@ -337,12 +336,13 @@ one('refund 500 and 90 gst', 590, '500 + 90', { type: 'refund' });
 
 /* ---- 1.18: a total or a balance said with the amounts is not money spent ---- */
 // one entry is left: that part alone, with its own words
-function kept(t, amount, title) {
+function kept(t, amount, title, math) {
   n++; XT.setRegions(['in']);
   const ds = XT.parseMany(t, IN), d = ds[0] || {}, why = [];
   if (ds.length !== 1) why.push('want 1 entry, got ' + ds.length);
   if (!near(d.amount, amount)) why.push('amount ' + amount);
   if (title && d.title !== title) why.push('title ' + title);
+  if (math !== undefined && (d.math || null) !== math) why.push('math ' + math);
   if (d.part && (d.part.n !== 1 || d.part.skip)) why.push('part should be the only one');
   if (d.title !== XT.describe(d.raw, d).title) why.push('describe(d.raw) gives "' + XT.describe(d.raw, d).title + '"');
   if (why.length) bad(t, why.join(', '), show(ds));
@@ -356,6 +356,39 @@ kept('had 2000 in my wallet, spent 300 on lunch', 300, 'Lunch');
 kept('groceries 1200 and 800 left in wallet', 1200, 'Groceries');
 many('paid balance 2000 for the sofa and 300 delivery', [2000, 300], { skips: [null, null] }); // "paid": a balance being paid is spending
 many('total bill 500 and parking 50', [500, 50], { skips: [null, null] }); // a total only at the end
+
+/* ---- 1.18: a tip or fee said after other words still joins its entry; "of that" is a piece, not more ---- */
+kept('uber 250 to office and 50 tip', 300, 'Uber', '250 + 50');
+kept('paid 300 for coffee, also 50 tip', 350, 'Coffee', '300 + 50'); // was two entries before the rule
+kept('lunch 400 with team and tip of 40', 440, 'Lunch', '400 + 40');
+kept('swiggy 450 at home and 40 delivery fee', 490, 'Swiggy', '450 + 40');
+many('dinner 3000 at Toit and 300 tip, uber 250', [3300, 250], { titles: ['Dinner', 'Uber'], maths: ['3000 + 300', null] });
+many('cab 300 to airport and 50 toll', [300, 50], { titles: ['Cab', 'Toll'] }); // a toll isn't an add-on
+kept('groceries 1200, and 300 of that was for mom', 1200, 'Groceries · for Mom', null);
+kept('groceries 1200 out of which 300 for mom', 1200, 'Groceries · for Mom', null);
+kept('groceries 1200, usme se 300 mom ke liye', 1200, null, null);
+kept('dinner S$30 at Lau Pa Sat and S$5 tip', 35, 'Dinner', '30 + 5');
+kept('swiggy 450 at home and 40 delivery charges', 490, 'Swiggy', '450 + 40');
+many('swiggy 450 at home and 40 delivery', [450, 40]); // "delivery" alone isn't a fee, as in sums
+many('dinner 3000 at Toit and 300 tip yesterday, uber 250', [3000, 300, 250]); // a tip with its own day stays its own entry
+
+/* ---- 1.18: the currency is not part of the title; HK$, C$, NZ$ are their own dollars ---- */
+one('dinner S$30 at Lau Pa Sat', 30, null, { cur: 'SGD', title: 'Dinner' });
+one('dinner 30 sgd', 30, null, { cur: 'SGD', title: 'Dinner' });
+one('dinner 30 singapore dollars', 30, null, { cur: 'SGD', title: 'Dinner' });
+one('grab S$ 12 to work', 12, null, { cur: 'SGD', title: 'Grab' });
+one('dinner EUR 30', 30, null, { cur: 'EUR', title: 'Dinner' });
+one('dinner €30', 30, null, { cur: 'EUR', title: 'Dinner' });
+one('taxi 500 baht', 500, null, { cur: 'THB', title: 'Taxi' });
+one('dinner THB 300', 300, null, { cur: 'THB', title: 'Dinner' });
+one('dinner 30 ringgit', 30, null, { cur: 'MYR', title: 'Dinner' });
+one('dinner 2000 yen', 2000, null, { cur: 'JPY', title: 'Dinner' });
+one('dinner HK$80', 80, null, { cur: 'HKD', title: 'Dinner' });
+one('dinner C$40', 40, null, { cur: 'CAD', title: 'Dinner' });
+one('dinner NZ$40', 40, null, { cur: 'NZD', title: 'Dinner' });
+one('php course 5000', 5000, null, { cur: 'INR' }); // a word, not pesos
+one('lunch 500 php', 500, null, { cur: 'PHP', title: 'Lunch' });
+one('dinner 30 sgd', 30, null, { cur: 'SGD', title: 'Dinner', sg: true });
 
 /* ---- what the Gemini instructions say about sums ---- */
 n++; if (!/300 \+ 200/.test(XT.AI.system({ buckets: [], today: '2026-12-12' }))) bad('Gemini instructions', 'should mention totals', '');
