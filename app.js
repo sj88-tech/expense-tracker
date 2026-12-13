@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.17.0';
+  const VERSION = '1.17.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -17,7 +17,7 @@
   if (!settings.buckets && (entries.length || settings.sheetUrl)) { settings.buckets = JSON.parse(JSON.stringify(window.XT.DEFAULT_BUCKETS)); settings.setupDone = true; }
   // 1.14.1: repair phones that 1.12–1.14 wrongly sent past setup. If nothing was ever logged or connected, show setup now.
   if (settings.setupDone && !settings.setupChecked && !entries.length && !settings.sheetUrl && !settings.name) { settings.setupDone = false; delete settings.buckets; delete settings.incomeSources; settings.incomeSources = ['Salary']; }
-  settings.setupChecked = true;
+  if (!settings.setupChecked) { settings.setupChecked = true; try { localStorage.setItem('xt_settings', JSON.stringify(settings)); } catch (_) {} }
   if (!Array.isArray(settings.unbacked)) {
     const since = settings.lastBackup || 0;
     const nb = entries.filter(e => (e.createdAt || 0) > since);
@@ -56,6 +56,7 @@
   const COUNTRY_DATA = 'af Afghanistan AFN|al Albania ALL|dz Algeria DZD|ad Andorra EUR|ao Angola AOA|ag Antigua and Barbuda XCD|ar Argentina ARS|am Armenia AMD|aw Aruba AWG|au Australia AUD|at Austria EUR|az Azerbaijan AZN|bs Bahamas BSD|bh Bahrain BHD|bd Bangladesh BDT|bb Barbados BBD|by Belarus BYN|be Belgium EUR|bz Belize BZD|bj Benin XOF|bt Bhutan BTN|bo Bolivia BOB|ba Bosnia and Herzegovina BAM|bw Botswana BWP|br Brazil BRL|bn Brunei BND|bg Bulgaria BGN|bf Burkina Faso XOF|bi Burundi BIF|kh Cambodia KHR|cm Cameroon XAF|ca Canada CAD|cv Cape Verde CVE|cf Central African Republic XAF|td Chad XAF|cl Chile CLP|cn China CNY|co Colombia COP|km Comoros KMF|cg Congo XAF|cd Congo (DRC) CDF|cr Costa Rica CRC|ci Côte d\'Ivoire XOF|hr Croatia EUR|cu Cuba CUP|cy Cyprus EUR|cz Czechia CZK|dk Denmark DKK|dj Djibouti DJF|dm Dominica XCD|do Dominican Republic DOP|ec Ecuador USD|eg Egypt EGP|sv El Salvador USD|gq Equatorial Guinea XAF|er Eritrea ERN|ee Estonia EUR|sz Eswatini SZL|et Ethiopia ETB|fj Fiji FJD|fi Finland EUR|fr France EUR|ga Gabon XAF|gm Gambia GMD|ge Georgia GEL|de Germany EUR|gh Ghana GHS|gr Greece EUR|gd Grenada XCD|gt Guatemala GTQ|gn Guinea GNF|gw Guinea-Bissau XOF|gy Guyana GYD|ht Haiti HTG|hn Honduras HNL|hk Hong Kong HKD|hu Hungary HUF|is Iceland ISK|in India INR|id Indonesia IDR|ir Iran IRR|iq Iraq IQD|ie Ireland EUR|il Israel ILS|it Italy EUR|jm Jamaica JMD|jp Japan JPY|jo Jordan JOD|kz Kazakhstan KZT|ke Kenya KES|ki Kiribati AUD|xk Kosovo EUR|kw Kuwait KWD|kg Kyrgyzstan KGS|la Laos LAK|lv Latvia EUR|lb Lebanon LBP|ls Lesotho LSL|lr Liberia LRD|ly Libya LYD|li Liechtenstein CHF|lt Lithuania EUR|lu Luxembourg EUR|mo Macau MOP|mg Madagascar MGA|mw Malawi MWK|my Malaysia MYR|mv Maldives MVR|ml Mali XOF|mt Malta EUR|mh Marshall Islands USD|mr Mauritania MRU|mu Mauritius MUR|mx Mexico MXN|fm Micronesia USD|md Moldova MDL|mc Monaco EUR|mn Mongolia MNT|me Montenegro EUR|ma Morocco MAD|mz Mozambique MZN|mm Myanmar MMK|na Namibia NAD|nr Nauru AUD|np Nepal NPR|nl Netherlands EUR|nz New Zealand NZD|ni Nicaragua NIO|ne Niger XOF|ng Nigeria NGN|kp North Korea KPW|mk North Macedonia MKD|no Norway NOK|om Oman OMR|pk Pakistan PKR|pw Palau USD|ps Palestine ILS|pa Panama PAB|pg Papua New Guinea PGK|py Paraguay PYG|pe Peru PEN|ph Philippines PHP|pl Poland PLN|pt Portugal EUR|pr Puerto Rico USD|qa Qatar QAR|ro Romania RON|ru Russia RUB|rw Rwanda RWF|kn Saint Kitts and Nevis XCD|lc Saint Lucia XCD|vc Saint Vincent and the Grenadines XCD|ws Samoa WST|sm San Marino EUR|st São Tomé and Príncipe STN|sa Saudi Arabia SAR|sn Senegal XOF|rs Serbia RSD|sc Seychelles SCR|sl Sierra Leone SLE|sg Singapore SGD|sk Slovakia EUR|si Slovenia EUR|sb Solomon Islands SBD|so Somalia SOS|za South Africa ZAR|kr South Korea KRW|ss South Sudan SSP|es Spain EUR|lk Sri Lanka LKR|sd Sudan SDG|sr Suriname SRD|se Sweden SEK|ch Switzerland CHF|sy Syria SYP|tw Taiwan TWD|tj Tajikistan TJS|tz Tanzania TZS|th Thailand THB|tl Timor-Leste USD|tg Togo XOF|to Tonga TOP|tt Trinidad and Tobago TTD|tn Tunisia TND|tr Turkey TRY|tm Turkmenistan TMT|tv Tuvalu AUD|ug Uganda UGX|ua Ukraine UAH|ae UAE AED|gb UK GBP|us USA USD|uy Uruguay UYU|uz Uzbekistan UZS|vu Vanuatu VUV|va Vatican City EUR|ve Venezuela VES|vn Vietnam VND|ye Yemen YER|zm Zambia ZMW|zw Zimbabwe ZWG';
   const COUNTRIES = COUNTRY_DATA.split('|').map(x => { const i = x.indexOf(' '), j = x.lastIndexOf(' '); const id = x.slice(0, i); return [id, x.slice(i + 1, j), x.slice(j + 1), PACKS[id]]; });
   const countryById = id => COUNTRIES.find(c => c[0] === id);
+  window.XT.setCountries(COUNTRIES.map(c => [c[0], c[1], c[2]]));
   const HOME = () => settings.home || 'INR';
   const curSym = c => {
     if (CUR[c]) return CUR[c][0];
@@ -76,7 +77,7 @@
   const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
-    return { currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: t ? t.pack || null : null };
+    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: t ? t.pack || null : null };
   }
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (t && t.pack) out.push(t.pack); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
@@ -288,7 +289,7 @@
     return `<div class="col" style="gap:18px">
       <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
-      ${tripBar()}
+      ${tripBar()}${awayCards()}
       ${recapCard()}
       <div class="card" style="padding:18px">
         <div class="small muted">Spent this month</div>
@@ -547,7 +548,7 @@
   function tripSpend(id) { let n = 0; for (const e of entries) if (e.trip === id) n += effect(e).spend; return n; }
   const tripCount = id => entries.filter(e => e.trip === id).length;
   const tripById = id => { const t = activeTrip(); return t && t.id === id ? t : (settings.trips || []).find(x => x.id === id) || null; };
-  const tripRange = t => { const a = niceDay(t.start).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); const e = t.end || todayYmd(); return e === t.start ? a : a + ' – ' + niceDay(e).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); };
+  const tripRange = t => { const a = niceDay(t.start).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); const e = t.end || (t.planned && t.start > todayYmd() ? t.start : todayYmd()); return e === t.start ? a : a + ' – ' + niceDay(e).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, ''); };
   // a past (or current) trip: see its expenses, rename it, delete it
   function openTripSheet(id) { closePicker(); openTripView(id); }
   const WHO = { solo: 'Solo', friends: 'Friends', family: 'Family' };
@@ -599,7 +600,7 @@
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px;min-width:0;overflow-wrap:anywhere;text-align:center">✈ ${esc(tripName(t))}</h1><span style="width:44px"></span></div>
       <div class="card"><div class="between"><span class="small muted">${active ? 'Spent so far' : 'Spent'} · your share</span><span class="whochip ${who}">${WHO[who]}</span></div>
         <div class="num" style="font-size:32px;margin-top:4px;color:var(--bright)">${money(sp)}</div>
-        <div class="small muted" style="margin-top:6px">${esc(tripRange(t))} · ${active ? `day ${d.day}${d.of ? ' of ' + d.of : ''}` : `${d.day} day${d.day === 1 ? '' : 's'}`}${sp && d.day ? ` · ${money(sp / d.day)} a day` : ''}</div>
+        <div class="small muted" style="margin-top:6px">${t.planned && t.start > todayYmd() ? `${esc(tripRange(t))} · starts in ${daysBetween(todayYmd(), t.start)} day${daysBetween(todayYmd(), t.start) === 1 ? '' : 's'}` : `${esc(tripRange(t))} · ${active ? `day ${d.day}${d.of ? ' of ' + d.of : ''}` : `${d.day} day${d.day === 1 ? '' : 's'}`}${sp && d.day ? ` · ${money(sp / d.day)} a day` : ''}`}</div>
         ${who === 'friends' || (t.group || []).length ? `<div class="between small" style="margin-top:10px;gap:8px"><span class="muted" style="min-width:0">${(t.group || []).length ? 'With ' + esc(t.group.join(', ')) : 'No one added yet'}</span><button class="minilink" data-act="tripgroup" data-id="${esc(id)}">${(t.group || []).length ? 'Edit' : 'Add people'}</button></div>` : ''}</div>
       ${kinds.length ? `<div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600">Spent on</span>${ui.tripKind ? `<button class="minilink" data-act="tripkind" data-k="">Show all</button>` : '<span class="small muted">tap to filter</span>'}</div>
         ${kinds.map(([k, v]) => `<button class="legrow" data-act="tripkind" data-k="${esc(k)}" style="display:block;width:100%;padding:6px 0;${ui.tripKind && ui.tripKind !== k ? 'opacity:.45' : ''}"><span class="between small"><span>${esc(k)}</span><span class="num">${money(v)}</span></span><span class="bar" style="display:block;margin-top:6px;height:5px"><i style="width:${Math.max(2, v / max * 100)}%;background:#8FB3D9"></i></span></button>`).join('')}</div>` : ''}
@@ -613,6 +614,7 @@
           <div class="field"><label>Who's going</label><div class="row" style="gap:6px">${['solo', 'friends', 'family'].map(w => `<button class="chip ${who === w ? 'on' : ''}" data-act="tripsetwho" data-w="${w}" style="min-height:34px">${WHO[w]}</button>`).join('')}</div></div></div>
         <div class="small muted" style="line-height:1.5">Amounts you say without a currency are in ${esc(t.currency)}. Food, rides, stays and outings go to ${bucketById('travel') ? 'Travel' : who === 'family' ? 'family travel' : 'your buckets as usual'}. Totals stay in ${esc(HOME())}.</div>
         <button class="btn" data-act="tripend">End trip</button>` : ''}
+      ${t.planned && !activeTrip() && !active ? `<button class="btn" data-act="tripgo" data-id="${esc(id)}">Start travel mode now</button>` : ''}
       <div class="list">
         <button class="item" data-act="triprename" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">Rename</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="tripdel" data-id="${esc(id)}" style="padding:14px 16px;color:var(--bad)"><span class="grow">Delete this trip…</span></button>
@@ -680,7 +682,7 @@
     else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
     settings.trips = prevTrips.filter(x => x.id !== id);
     const prevGone = (settings.tripsGone || []).slice(); settings.tripsGone = prevGone.concat([id]).slice(-100);
-    if (wasActive) { settings.trip = null; settings.homeTz = tz(); }
+    if (wasActive) { settings.trip = null; homeTzHere(); }
     if (ui.actTrip === id) ui.actTrip = null;
     settings.ctxAt = 0; persist(); closePicker();
     const back = layer && layer.kind === 'tripview' ? layer.from : null;
@@ -736,6 +738,7 @@
       </div>`;
       return;
     }
+    if (tripForm) { const sp = $('#tripStartPick'); if (sp) tripForm.startOn = sp.value; const pl = $('#tripPlace'); if (pl) tripForm.place = pl.value; }
     if (!tripForm) tripForm = { country: ((settings.trips || []).slice(-1)[0] || {}).countryId || (settings.homeCountry === 'sg' ? 'in' : 'sg'), len: '7', end: '', who: 'solo', group: [], place: '' };
     const f = tripForm; const c = countryById(f.country);
 
@@ -744,6 +747,9 @@
       <div class="cap">Where are you going?</div>
       <input class="setin" id="tripSearch" placeholder="Search any country" autocomplete="off" autocorrect="off" value="${esc(f.q || '')}">
       <div class="list" id="tripList">${tripListHtml(f)}</div>
+      <div class="cap">When?</div>
+      <div class="seg"><button class="${f.when !== 'later' ? 'on' : ''}" data-act="tripwhen" data-w="now">Now</button><button class="${f.when === 'later' ? 'on' : ''}" data-act="tripwhen" data-w="later">Later</button></div>
+      ${f.when === 'later' ? `<input class="setin" id="tripStartPick" type="date" min="${(() => { const d = new Date(); d.setDate(d.getDate() + 1); return ymd(d); })()}" value="${esc(f.startOn || '')}" aria-label="First day">${f.needStart ? '<div class="small" style="color:var(--bad);margin-top:-8px">Pick the first day of the trip</div>' : ''}` : ''}
       <div class="cap">How long?</div>
       <div class="chips">${[['3', '3 days'], ['7', '1 week'], ['14', '2 weeks'], ['pick', 'Pick date'], ['', 'Not sure']].map(([v, l]) => `<button class="chip ${f.len === v ? 'on' : ''}" data-act="tripl" data-l="${v}">${l}</button>`).join('')}</div>
       ${f.len === 'pick' ? `<input class="setin" id="tripEndPick" type="date" min="${todayYmd()}" value="${esc(f.end)}">` : ''}
@@ -754,7 +760,8 @@
       ${f.who === 'friends' ? groupPickerHtml(f.group) : ''}
       <div class="card small muted" style="line-height:1.5">Amounts you say without a currency will be in <b style="color:var(--text)">${esc(c[2])}</b>, converted to ${esc(HOME())} at ${rateFor(c[2]) ? `${esc(curSym(HOME()).trim())}${rateFor(c[2])} per 1 ${esc(c[2])}` : 'today’s rate'}. ${c[3] ? `Sterling also switches on its ${esc(c[1])} vocabulary.` : ''} Trip spending (food, rides, stays, tickets) is tagged to this trip so you can see its total. Home things like bills, Swiggy or Nykaa orders and money for family stay in ${esc(HOME())} and aren't tagged. You can switch any entry with one tap.</div>
       <div style="flex:1"></div>
-      <button class="btn" data-act="tripstart">Start travel mode</button>
+      ${f.tagIds && f.tagIds.length ? `<div class="small muted" style="line-height:1.5">The ${f.tagIds.length === 1 ? 'expense' : f.tagIds.length + ' expenses'} you just logged will go into this trip.</div>` : ''}
+      <button class="btn" data-act="tripstart">${f.when === 'later' ? 'Plan this trip' : 'Start travel mode'}</button>
     </div>`;
     if (!rateFor(c[2]) && !rateTried.has(c[2])) { rateTried.add(c[2]); fetchRates().then(() => { if (layer && layer.kind === 'trip' && !activeTrip() && rateFor(c[2])) openTrip(); }); }
   }
@@ -775,31 +782,129 @@
     const f = tripForm; const c = countryById(f.country); if (!c) return;
     const pick = $('#tripEndPick'); if (pick) f.end = pick.value;
     const pl = $('#tripPlace'); if (pl) f.place = pl.value.trim().slice(0, 40);
+    const sp = $('#tripStartPick'); if (sp) f.startOn = sp.value;
+    const later = f.when === 'later';
+    if (later && !(f.startOn && f.startOn > todayYmd())) { f.needStart = true; openTrip(); const x = $('#tripStartPick'); if (x) { x.style.borderColor = 'var(--bad)'; x.scrollIntoView({ block: 'center' }); } return; }
     if (f.who === 'friends' && gp && gp.list === f.group && $('#gpName') && $('#gpName').value.trim()) { const r = gpAdd($('#gpName').value); if (r === 'dupe') { openTrip(); return; } }
-    const start = todayYmd();
+    const start = later ? f.startOn : todayYmd();
     let end = null;
-    if (f.len === 'pick' && f.end) end = f.end;
-    else if (f.len && f.len !== 'pick') { const d = new Date(); d.setDate(d.getDate() + Number(f.len) - 1); end = ymd(d); }
-    const mon = new Date().toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+    if (f.len === 'pick' && f.end && f.end >= start) end = f.end;
+    else if (f.len && f.len !== 'pick') { const d = fromYmd(start); d.setDate(d.getDate() + Number(f.len) - 1); end = ymd(d); }
+    const mon = fromYmd(start).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
     if (!settings.homeTz) settings.homeTz = tz();
     const place = f.place ? f.place.charAt(0).toUpperCase() + f.place.slice(1) : null;
-    settings.trip = { id: 't_' + uid(), country: c[1], countryId: c[0], currency: c[2], pack: c[3] || null, start, end, who: f.who || 'solo', withFamily: f.who === 'family', group: f.who === 'friends' ? (f.group || []).slice() : [], place, name: `${place || c[1]} · ${mon}`, sawAway: tz() !== settings.homeTz };
-    tripForm = null; gp = null; settings.ctxAt = 0; persist(); closeLayer(); render(); sync(false); toast(`Travel mode on · ${place || c[1]}`);
+    const nt = { id: 't_' + uid(), country: c[1], countryId: c[0], currency: c[2], pack: c[3] || null, start, end, who: f.who || 'solo', withFamily: f.who === 'family', group: f.who === 'friends' ? (f.group || []).slice() : [], place, name: `${place || c[1]} · ${mon}`, sawAway: tz() !== settings.homeTz };
+    if (later) { nt.planned = true; nt.sawAway = false; settings.trips = (settings.trips || []).concat([nt]).sort((a, b) => a.start.localeCompare(b.start)).slice(-50); }
+    else settings.trip = nt;
+    const tagged = f.tagIds && f.tagIds.length ? tagIntoTrip(nt, f.tagIds, f.away, !later) : [];
+    if (tagged.length) setUndo(() => { for (const o of tagged) upsert(o); });
+    tripForm = null; gp = null; settings.ctxAt = 0; persist(); closeLayer(); render(); sync(false);
+    toast(later ? `Trip planned · ${place || c[1]} from ${dayLabel(start)}${tagged.length ? ' · ' + (tagged.length === 1 ? 'expense' : tagged.length + ' expenses') + ' added' : ''}` : `Travel mode on · ${place || c[1]}${tagged.length ? ' · ' + (tagged.length === 1 ? 'expense' : tagged.length + ' expenses') + ' moved in' : ''}`);
     if (!rateFor(c[2])) fetchRates().then(render);
   }
   function endTrip() {
     const t = activeTrip(); if (!t) return;
     const end = t.end && t.end < todayYmd() ? t.end : todayYmd();
     settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null }]).slice(-50);
-    settings.trip = null; settings.homeTz = tz(); settings.ctxAt = 0; persist();
+    settings.trip = null; homeTzHere(); settings.ctxAt = 0; persist();
     closeLayer(); render(); sync(false);
     const owed = Object.values(tripBalances(t.id)).filter(p => Math.abs(p.net) > 0.005);
     toast(`Welcome back · ${tripName(t)}: ${money(tripSpend(t.id))}${owed.length ? ` · ${owed.length} to settle up` : ''}`);
   }
+  /* ================= noticing a trip from what you log (1.17.1) ================= */
+  // "flights to Singapore", "grab Singapore $5", "300 baht": no trip on, so ask once (per country, every two weeks at most)
+  function tripMatch(a) {
+    return (settings.trips || []).find(t => t.countryId === a.id && ((t.planned && t.start >= a.date) || (a.date >= t.start && (!t.end || a.date <= t.end)))) || null;
+  }
+  function askTrip(a, ids) {
+    if (activeTrip() || !a || !a.id) return;
+    const until = (settings.notTrip || {})[a.id]; if (until && todayYmd() <= until) return;
+    const c = countryById(a.id); if (!c) return;
+    const where = a.place || c[1];
+    tripAsk = { a, ids };
+    const m = tripMatch(a);
+    if (m) {
+      showSheet(`<div class="grab"></div><h1 style="font-size:18px">Part of your ${esc(m.place || m.country)} trip?</h1>
+        <div class="small muted" style="margin-top:-6px;line-height:1.5">${esc(tripName(m))} · ${esc(tripRange(m))}</div>
+        <button class="btn" data-act="tripaskadd" data-id="${esc(m.id)}">Add it to the trip</button>
+        <button class="btn ghost" data-act="tripaskno">No, keep it separate</button>`);
+      return;
+    }
+    if (a.booking) {
+      showSheet(`<div class="grab"></div><h1 style="font-size:18px">Planning a trip to ${esc(where)}?</h1>
+        <div class="small muted" style="margin-top:-6px;line-height:1.5">Put this in a ${esc(where)} trip so it counts in the trip's total. If it's later, travel mode turns on when the trip starts.</div>
+        <button class="btn" data-act="tripaskplan" data-w="later">Yes, plan the trip</button>
+        <button class="btn ghost" data-act="tripaskplan" data-w="now">I'm there now</button>
+        <button class="btn ghost" data-act="tripaskno">Not a trip</button>`);
+      return;
+    }
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px">Are you in ${esc(where)}?</h1>
+      <div class="small muted" style="margin-top:-6px;line-height:1.5">Start travel mode: amounts you say without a currency will be in ${esc(c[2])}, and this ${a.curSaid ? '' : `goes in as ${esc(c[2])} and `}moves into the trip.</div>
+      <button class="btn" data-act="tripaskplan" data-w="now">Yes, start travel mode</button>
+      <button class="btn ghost" data-act="tripaskno">Not a trip</button>`);
+  }
+  let tripAsk = null;
+  // put the entries that started it into the trip: Travel bucket, and (when you're there now) the local currency
+  function tagIntoTrip(t, ids, a, now) {
+    const tv = bucketById('travel'); const MAP = window.XT.TMAP_TRIP; const changed = [];
+    for (const id of ids || []) {
+      const e = entries.find(x => x.id === id); if (!e || (e.type !== 'expense' && e.type !== 'refund')) continue;
+      const before = JSON.parse(JSON.stringify(e));
+      e.trip = t.id;
+      if (tv && (e.bucket === 'misc' || (e.bucket === 'personal' && (!e.sub || MAP[e.sub])))) { const want = e.bucket === 'misc' || !e.sub ? 'Misc' : MAP[e.sub]; e.bucket = 'travel'; e.sub = tv.subs.includes(want) ? want : (tv.subs.find(x => x.toLowerCase() === 'misc') || null); }
+      if (now && a && !a.curSaid && e.currency === HOME() && t.currency !== HOME()) {
+        const r = rateFor(t.currency);
+        if (r) { const said = e.origAmount != null ? e.origAmount : e.amount; e.currency = t.currency; e.origAmount = said; e.rate = r; e.amount = round2(said * r); }
+      }
+      upsert(e); changed.push(before);
+    }
+    return changed;
+  }
+  function planTripFrom(a, ids, when) {
+    const c = countryById(a.id); if (!c) return;
+    tripForm = { country: c[0], len: '7', end: '', who: 'solo', group: [], place: a.place || '', when, startOn: '', tagIds: ids.slice(), away: a };
+    closePicker(); closeLayer(); openTrip();
+  }
+  // a planned trip whose first day has come
+  function plannedDue() {
+    if (activeTrip()) return null; const d = todayYmd();
+    return (settings.trips || []).find(t => t.planned && t.start <= d && (!t.end || t.end >= d) && !(t.askAfter && d < t.askAfter)) || null;
+  }
+  function goPlanned(id) {
+    const i = (settings.trips || []).findIndex(t => t.id === id); if (i < 0 || activeTrip()) return;
+    const t = settings.trips[i]; settings.trips.splice(i, 1);
+    if (!settings.homeTz) settings.homeTz = tz();
+    settings.trip = Object.assign({}, t, { planned: false, askAfter: null, sawAway: tz() !== settings.homeTz });
+    settings.ctxAt = 0; persist(); render(); sync(false);
+    if (!rateFor(t.currency)) fetchRates().then(render);
+  }
+  // the phone's time zone tells you've landed somewhere (and which country, for the common ones)
+  const TZ_COUNTRY = { 'Asia/Singapore': 'sg', 'Asia/Bangkok': 'th', 'Asia/Dubai': 'ae', 'Asia/Kuala_Lumpur': 'my', 'Asia/Jakarta': 'id', 'Asia/Makassar': 'id', 'Asia/Ho_Chi_Minh': 'vn', 'Asia/Saigon': 'vn', 'Asia/Tokyo': 'jp', 'Asia/Seoul': 'kr', 'Asia/Hong_Kong': 'hk', 'Asia/Macau': 'mo', 'Asia/Taipei': 'tw', 'Asia/Shanghai': 'cn', 'Asia/Colombo': 'lk', 'Asia/Kathmandu': 'np', 'Asia/Katmandu': 'np', 'Asia/Thimphu': 'bt', 'Indian/Maldives': 'mv', 'Indian/Mauritius': 'mu', 'Asia/Manila': 'ph', 'Asia/Phnom_Penh': 'kh', 'Asia/Qatar': 'qa', 'Asia/Muscat': 'om', 'Asia/Riyadh': 'sa', 'Europe/London': 'gb', 'Europe/Paris': 'fr', 'Europe/Rome': 'it', 'Europe/Madrid': 'es', 'Europe/Amsterdam': 'nl', 'Europe/Berlin': 'de', 'Europe/Zurich': 'ch', 'Europe/Vienna': 'at', 'Europe/Prague': 'cz', 'Europe/Istanbul': 'tr', 'Europe/Athens': 'gr', 'Europe/Lisbon': 'pt', 'Europe/Dublin': 'ie', 'Australia/Sydney': 'au', 'Australia/Melbourne': 'au', 'Australia/Perth': 'au', 'Australia/Brisbane': 'au', 'Pacific/Auckland': 'nz', 'America/Toronto': 'ca', 'America/Vancouver': 'ca', 'Asia/Kolkata': 'in', 'Asia/Calcutta': 'in' };
+  const TZ_SAME = { 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Asia/Katmandu': 'Asia/Kathmandu' };
+  const sameTz = (a, b) => (TZ_SAME[a] || a) === (TZ_SAME[b] || b);
+  function awayTz() {
+    if (activeTrip() || plannedDue()) return null;
+    const now = tz(); if (!now || !settings.homeTz || sameTz(now, settings.homeTz) || settings.tzAsked === now) return null;
+    const id = TZ_COUNTRY[now]; const c = id ? countryById(id) : null;
+    if (c && c[0] === (settings.homeCountry || 'in')) return null;
+    return { zone: now, c };
+  }
+  function awayCards() {
+    const p = plannedDue();
+    if (p) return `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div><div style="font-weight:600;color:#CFE3F7">✈ Your ${esc(p.place || p.country)} trip starts ${p.start === todayYmd() ? 'today' : 'on ' + esc(dayLabel(p.start))}</div><div class="small muted" style="margin-top:4px">Turn on travel mode? Amounts you say will be in ${esc(p.currency)}.</div></div>
+      <div class="row" style="gap:8px"><button class="btn" data-act="tripgo" data-id="${esc(p.id)}" style="flex:1;min-height:42px;font-size:14px">Start travel mode</button><button class="btn ghost" data-act="tripgolater" data-id="${esc(p.id)}" style="flex:1;min-height:42px;font-size:14px">Not yet</button></div></div>`;
+    const z = awayTz();
+    if (z) return `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div><div style="font-weight:600;color:#CFE3F7">✈ Travelling${z.c ? ' in ' + esc(z.c[1]) : ''}?</div><div class="small muted" style="margin-top:4px">Your phone is on ${esc(z.c ? z.c[1] : z.zone.split('/').pop().replace(/_/g, ' '))} time.</div></div>
+      <div class="row" style="gap:8px"><button class="btn" data-act="tzstart" style="flex:1;min-height:42px;font-size:14px">Start a trip</button><button class="btn ghost" data-act="tzno" style="flex:1;min-height:42px;font-size:14px">Not travelling</button></div></div>`;
+    return '';
+  }
+
   // notice when the phone's time zone changes (you landed somewhere) and when it comes back
+  // back from a trip: this is home time, unless the phone is clearly still abroad
+  function homeTzHere() { const now = tz(); if (!now) return; const id = TZ_COUNTRY[now]; if (!id || id === (settings.homeCountry || 'in')) settings.homeTz = now; settings.tzAsked = now; }
   function checkTz() {
     const t = activeTrip(); const now = tz();
-    if (!t) { if (now) settings.homeTz = now; persist(); return; }
+    if (!t) { if (now && !settings.homeTz) { settings.homeTz = now; persist(); } return; }
     if (settings.homeTz && now && now !== settings.homeTz && !t.sawAway) { t.sawAway = true; persist(); }
   }
 
@@ -1396,7 +1501,7 @@
   }
   function aiContext() {
     const t = activeTrip();
-    return { today: todayYmd(), home: HOME(), local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
+    return { today: todayYmd(), home: HOME(), homeCountry: settings.homeCountry || 'in', local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
       buckets: BUCKETS.map(b => ({ id: b.id, label: b.label, subs: b.subs, words: b.words || '', subWords: b.subWords || {} })), corrections: (settings.corrections || []).slice(-25) };
   }
   async function aiCheck(d) {
@@ -1441,7 +1546,23 @@
       if (!a.tripRelated && d.currency !== HOME()) { d.currency = HOME(); d.rate = 1; }
       if (a.tripRelated && d.currency === HOME()) { d.currency = activeTrip().currency; d.rate = rateFor(d.currency) || d.rate; }
     }
+    // where it was spent: Gemini can spot a trip the rules missed, and the right local dollar
+    if (!activeTrip() && (d.type === 'expense' || d.type === 'refund')) aiAway(d, a);
     d.ai = true; d.suggested = { bucket: d.bucket, sub: d.sub || null };
+  }
+  function aiAway(d, a) {
+    const raw = String(d.raw || '').toLowerCase();
+    const id = a.country && /^[a-z]{2}$/i.test(a.country) ? a.country.toLowerCase() : null;
+    const c = id ? countryById(id) : null;
+    const said = window.XT.namedCurrency(raw);
+    const generic = !said && /\$|\bdollars?\b|\bbucks\b/.test(raw);
+    // "$5" with a place: take Gemini's local dollar; a currency you named yourself always stands
+    if (a.currency && /^[A-Z]{3}$/.test(a.currency) && a.currency !== d.currency && generic && c && c[2] === a.currency) { d.currency = a.currency; d.rate = rateFor(d.currency) || d.rate; }
+    if (!c || d.away) return;
+    const home = (settings.homeCountry || 'in').toLowerCase();
+    const booking = d.bucket === 'travel' && ['Flights', 'Stay', 'Visa & fees'].includes(d.sub);
+    if (c[0] === home && !booking && !/\b(trip|holiday|vacation|getaway)\b/.test(raw)) return;
+    d.away = { id: c[0], country: c[1], cur: c[2], place: null, how: 'gemini', booking, home: c[0] === home, curSaid: !!said || generic };
   }
   /* ---------- group splits (1.17) ---------- */
   // on a trip with a group, "split 4 ways" knows who's in it; "split" alone means everyone on the trip
@@ -1645,7 +1766,7 @@
   }
   function saveDraft() {
     readFields();
-    const d = draft;
+    const d = draft; const isNew = !editingId;
     if (!d.amount || d.amount <= 0) { toast('Add an amount'); return; }
     if (LOAN_TYPES.includes(d.type) && !d.person) { toast('Add who it was with'); const p = $('#f_person'); p && p.focus(); return; }
     if ((d.type === 'expense' || d.type === 'refund') && !bucketById(d.bucket)) { toast('Pick a bucket'); return; }
@@ -1690,9 +1811,11 @@
     const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
     const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); return; }
+    const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); if (away) askTrip(away, [e.id]); return; }
     toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
+    if (away) askTrip(away, [e.id]);
   }
   function upsert(e) {
     const i = entries.findIndex(x => x.id === e.id);
@@ -2400,7 +2523,7 @@
     if (!Array.isArray(list)) return;
     const have = new Set((settings.trips || []).map(t => t.id)); if (settings.trip) have.add(settings.trip.id);
     const gone = new Set(settings.tripsGone || []);
-    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [] }));
+    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: t.pack === 'in' || t.pack === 'sg' ? t.pack : null, planned: !!t.planned }));
     if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   }
   function adoptRemote(j) {
@@ -2761,6 +2884,14 @@
         openSplitwise(3); break; }
       case 'swcheck': openSplitwise(4); break;
       case 'swdo': swImport(); break;
+      case 'tripwhen': if (tripForm) { const sp = $('#tripStartPick'); if (sp) tripForm.startOn = sp.value; const pl = $('#tripPlace'); if (pl) tripForm.place = pl.value; tripForm.when = el.dataset.w; tripForm.needStart = false; openTrip(); } break;
+      case 'tripaskno': { const a = tripAsk && tripAsk.a; if (a) { settings.notTrip = Object.assign({}, settings.notTrip); const d = new Date(); d.setDate(d.getDate() + 14); settings.notTrip[a.id] = ymd(d); persist(); } tripAsk = null; closePicker(); break; }
+      case 'tripaskplan': if (tripAsk) { const { a, ids } = tripAsk; tripAsk = null; planTripFrom(a, ids, el.dataset.w); } break;
+      case 'tripaskadd': if (tripAsk) { const t = tripById(el.dataset.id); const { a, ids } = tripAsk; tripAsk = null; closePicker(); if (t) { const ch = tagIntoTrip(t, ids, a, false); persist(); render(); sync(false); if (ch.length) { setUndo(() => { for (const o of ch) upsert(o); }); toast(`Added to ${tripName(t)}`, true); } } } break;
+      case 'tripgo': goPlanned(el.dataset.id); if (layer && layer.kind === 'tripview') openTripView(el.dataset.id); toast('Travel mode on'); break;
+      case 'tripgolater': { const t = (settings.trips || []).find(x => x.id === el.dataset.id); if (t) { const d = new Date(); d.setDate(d.getDate() + 1); t.askAfter = ymd(d); persist(); render(); } break; }
+      case 'tzno': settings.tzAsked = tz(); persist(); render(); break;
+      case 'tzstart': { const z = awayTz(); settings.tzAsked = tz(); persist(); tripForm = null; if (z && z.c) tripForm = { country: z.c[0], len: '7', end: '', who: 'solo', group: [], place: '', when: 'now' }; openTrip(); break; }
       case 'settledo': doSettle(el.dataset.t, el.dataset.p, el.dataset.v === 'part'); break;
       case 'swbucket': { const id = el.dataset.id; closeSwipes(); editEntry(id); const e = entries.find(x => x.id === id); if (e && (e.type === 'expense' || e.type === 'refund')) { pickOpen = null; openPicker(); } break; }
       case 'sync': sync(true); break;

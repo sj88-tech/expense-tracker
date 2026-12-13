@@ -142,6 +142,8 @@
     if (/\$|\bdollars?\b|\bbucks\b/.test(t)) return dollar || 'USD';
     return null;
   }
+  // a currency named by name or symbol ("baht", "S$"), not just "$" or "dollars"
+  function namedCurrency(t) { for (const [code, re] of CUR_WORDS) if (re.test(t)) return code; return null; }
   function parseAmount(t, ctx) {
     ctx = ctx || {};
     const named = detectCurrency(t, ctx.dollar);
@@ -632,7 +634,89 @@
   }
 
   /* ---------- main ---------- */
+  /* ---------- places: noticing a trip in what you log (1.17.1) ---------- */
+  // Cities people travel to, by country. Country names come from the app (setCountries).
+  const CITY_DATA = 'sg:singapore|sentosa|changi|marina bay|orchard road;th:bangkok|phuket|pattaya|krabi|chiang mai|koh samui|koh phangan|phi phi;ae:dubai|abu dhabi|sharjah;my:kuala lumpur|penang|langkawi|malacca|melaka|genting|johor bahru;' +
+    'id:bali|jakarta|ubud|seminyak|canggu|lombok|nusa penida;vn:hanoi|ho chi minh|saigon|da nang|hoi an|ha long|halong|nha trang|phu quoc;jp:tokyo|kyoto|osaka|hokkaido|sapporo|nara|hiroshima|okinawa|fukuoka;kr:seoul|busan|jeju;' +
+    'cn:beijing|shanghai|shenzhen|guangzhou;hk:hong kong;mo:macau|macao;tw:taipei;lk:colombo|kandy|galle|ella|bentota;np:kathmandu|pokhara;bt:thimphu|paro;mv:maldives;mu:mauritius;' +
+    'gb:london|edinburgh|manchester|england|scotland|britain;fr:paris|nice|lyon;it:rome|milan|venice|florence|amalfi;es:barcelona|madrid|ibiza|seville;nl:amsterdam|holland;de:berlin|munich|frankfurt;ch:zurich|geneva|interlaken|lucerne|switzerland;' +
+    'at:vienna|salzburg;cz:prague;hu:budapest;tr:istanbul|cappadocia|antalya|turkiye;gr:athens|santorini|mykonos;pt:lisbon|porto;ie:dublin;be:brussels;' +
+    'us:new york|nyc|manhattan|san francisco|los angeles|las vegas|chicago|seattle|boston|washington dc|miami|orlando|hawaii|america;ca:toronto|vancouver|montreal|canada;au:sydney|melbourne|perth|brisbane|gold coast|cairns;nz:auckland|queenstown|wellington;' +
+    'qa:doha;om:muscat;sa:riyadh|jeddah|mecca|makkah|medina;eg:cairo;za:cape town|johannesburg;ke:nairobi|masai mara;ph:manila|boracay|cebu|palawan;kh:siem reap|angkor|phnom penh;la:luang prabang|vientiane;' +
+    'in:goa|manali|shimla|ladakh|leh|kerala|munnar|coorg|ooty|jaipur|udaipur|jodhpur|jaisalmer|rishikesh|andaman|havelock|pondicherry|puducherry|darjeeling|gangtok|kashmir|srinagar|gulmarg|varanasi|agra|hampi|gokarna|alleppey|kochi|kodaikanal|mussoorie|nainital|lonavala|mahabaleshwar|spiti|kasol|meghalaya|shillong|' +
+    'mumbai|bombay|delhi|bangalore|bengaluru|chennai|hyderabad|kolkata|pune|ahmedabad|amritsar|chandigarh|lucknow|indore|bhubaneswar|guwahati|mysore|mysuru|vizag|visakhapatnam';
+  // country names that are also everyday words or people's names
+  const NOT_COUNTRY = new Set(['jordan', 'chad', 'georgia', 'turkey', 'guinea', 'niger', 'mali', 'china', 'togo', 'peru', 'monaco', 'dominica', 'grenada', 'jersey']);
+  // food and brands named after places
+  const NOT_PLACE = /\b(singapore (noodles?|fried|sling|mei fun|chilli crab sauce)|dubai chocolate|london (dairy|pilsner)|paris baguette|hong kong (noodles?|style)|new york (cheesecake|style|burrito)|goa (sausage|curry|fish curry)|kerala (paratha|parotta|curry|style)|mysore (pak|masala|dosa)|hyderabadi|bombay (sandwich|duck|brasserie|canteen)|delhi (darbar|6|highway)|kashmiri|amritsari|bangalore days|chennai express|london bridge|jaipur rugs)\b/g;
+  const PLACE_DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD', 'TWD', 'BND']);
+  const CUR_COUNTRY = { SGD: 'sg', THB: 'th', JPY: 'jp', AED: 'ae', MYR: 'my', IDR: 'id', VND: 'vn', GBP: 'gb', AUD: 'au', CAD: 'ca', HKD: 'hk', NZD: 'nz', LKR: 'lk', NPR: 'np', KRW: 'kr', CNY: 'cn', CHF: 'ch', PHP: 'ph', INR: 'in' };
+  let PLACES = null, COUNTRY_INFO = {};
+  function setCountries(list) {
+    COUNTRY_INFO = {}; const out = [];
+    for (const c of list || []) { const id = String(c[0]).toLowerCase(); COUNTRY_INFO[id] = { id, name: c[1], cur: c[2] }; const n = String(c[1]).toLowerCase(); if (!NOT_COUNTRY.has(n)) out.push([n, id, c[1]]); }
+    for (const part of CITY_DATA.split(';')) { const [id, words] = part.split(':'); for (const w of words.split('|')) out.push([w, id, w.replace(/\b[a-z]/g, x => x.toUpperCase())]); }
+    out.push(['uk', 'gb', 'UK'], ['usa', 'us', 'USA'], ['uae', 'ae', 'UAE'], ['korea', 'kr', 'South Korea'], ['viet nam', 'vn', 'Vietnam']);
+    PLACES = out.sort((a, b) => b[0].length - a[0].length);
+  }
+  function findPlace(tt) {
+    if (!PLACES) return null;
+    const t = ' ' + tt.replace(NOT_PLACE, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    for (const [w, id, label] of PLACES) if (t.includes(' ' + w + ' ')) {
+      const info = COUNTRY_INFO[id]; if (!info) continue;
+      return { id, country: info.name, cur: info.cur, place: label.toLowerCase() === info.name.toLowerCase() ? null : label };
+    }
+    return null;
+  }
+  // a word that only makes sense in another country you've got words for ("grab" → Singapore)
+  const PACK_ONLY = {};
+  // brands and dishes you also find at home, and plain words, so they don't suggest a trip
+  const PACK_COMMON = new Set(['miniso', 'daiso', 'cotton on', 'charles keith', 'charles and keith', 'din tai fung', 'gong cha', 'koi', 'mr bean', 'jollibee', 'taobao', 'shopee', 'giant', 'finest', 'teh', 'mala', 'satay', 'prata', 'roti prata', 'chicken rice', 'fish soup', 'carrot cake', 'economy rice', 'wet market', 'prime supermarket', 'challenger', 'pedro', 'crystal jade', 'paradise dynasty', 'liho', 'chagee', 'zara', 'h m', 'uniqlo', 'decathlon', 'ikea', 'starbucks', 'mcdonalds', 'kfc']);
+  function packIds() { const p = new Set(); for (const c in LEX) for (const k in LEX[c]) if (k !== 'g') p.add(k); return [...p]; }
+  function foreignPack(tt) {
+    const nt = norm(tt);
+    for (const p of packIds()) {
+      if (REGIONS.includes(p)) continue;
+      if (!PACK_ONLY[p]) {
+        const mine = new Set(); for (const c in LEX) for (const r of ['g'].concat(packIds().filter(x => x !== p))) for (const w of (LEX[c][r] || '').split('|')) mine.add(norm(w.replace('*', '')).trim());
+        const out = [];
+        for (const c in LEX) { if (HOMEY.includes(c) || ['allowance', 'work', 'home', 'charity', 'mom', 'dad', 'krishna', 'maau', 'trip'].includes(c)) continue; for (const w of (LEX[c][p] || '').split('|')) { const n = norm(w.replace('*', '')).trim(); if (n.length > 2 && !mine.has(n) && !PACK_COMMON.has(n)) out.push(n); } }
+        PACK_ONLY[p] = out;
+      }
+      if (PACK_ONLY[p].some(w => nt.includes(' ' + w + ' '))) return p;
+    }
+    return null;
+  }
   function parseText(raw, ctx) {
+    ctx = ctx || {};
+    const tt = String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
+    const place = findPlace(tt);
+    const pack = ctx.onTrip ? null : place ? (packIds().includes(place.id) && !REGIONS.includes(place.id) ? place.id : null) : foreignPack(tt);
+    const packCountry = !place && pack && COUNTRY_INFO[pack] ? COUNTRY_INFO[pack] : null;
+    // "$5" next to Singapore is Singapore dollars
+    let c2 = ctx;
+    const near = place || (packCountry ? { cur: packCountry.cur } : null);
+    if (near && PLACE_DOLLARS.has(near.cur) && !CUR_WORDS.some(([, re]) => re.test(tt)) && /\$|\bdollars?\b|\bbucks\b/.test(tt)) c2 = Object.assign({}, ctx, { dollar: near.cur });
+    const keep = REGIONS;
+    if (pack) { REGIONS = REGIONS.concat([pack]); DET_CACHE.k = null; }
+    let d;
+    try { d = parseText0(raw, c2); } finally { if (pack) { REGIONS = keep; DET_CACHE.k = null; } }
+    if (d.type === 'expense' || d.type === 'refund') {
+      const home = String(ctx.homeCountry || 'in').toLowerCase();
+      const named = CUR_WORDS.find(([, re]) => re.test(tt));
+      const viaCur = named && CUR_COUNTRY[named[0]] && COUNTRY_INFO[CUR_COUNTRY[named[0]]] ? COUNTRY_INFO[CUR_COUNTRY[named[0]]] : null;
+      const det = detect(tt);
+      const booking = (d.bucket === 'travel' && ['Flights', 'Stay', 'Visa & fees'].includes(d.sub)) || det.has('flight') || det.has('stay') || det.has('visa');
+      const tripWord = /\b(trip|holiday|vacation|getaway|honeymoon)\b/.test(tt);
+      let a = null;
+      if (place) a = { id: place.id, country: place.country, cur: place.cur, place: place.place, how: 'place' };
+      else if (viaCur) a = { id: viaCur.id, country: viaCur.name, cur: viaCur.cur, place: null, how: 'currency' };
+      else if (packCountry) a = { id: packCountry.id, country: packCountry.name, cur: packCountry.cur, place: null, how: 'word' };
+      if (a && (a.id !== home || booking || tripWord)) { a.booking = booking; a.home = a.id === home; a.curSaid = !!named || /\$|\bdollars?\b|\bbucks\b/.test(tt); d.away = a; }
+    }
+    return d;
+  }
+  function parseText0(raw, ctx) {
     ctx = ctx || {};
     const today = ctx.today || new Date();
     const people = ctx.people || [];
@@ -906,7 +990,7 @@
     amount: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
     bucket: { type: 'STRING' }, sub: { type: 'STRING', nullable: true }, person: { type: 'STRING', nullable: true },
     title: { type: 'STRING' }, note: { type: 'STRING', nullable: true },
-    splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, tripRelated: { type: 'BOOLEAN', nullable: true }, confident: { type: 'BOOLEAN' } },
+    splitPerson: { type: 'STRING', nullable: true }, splitShare: { type: 'NUMBER', nullable: true }, tripRelated: { type: 'BOOLEAN', nullable: true }, country: { type: 'STRING', nullable: true }, confident: { type: 'BOOLEAN' } },
     required: ['type', 'bucket', 'title', 'confident'] };
   function aiSystem(c) {
     var lines = (c.buckets || []).map(function (b) {
@@ -928,6 +1012,8 @@
       'note: only if the user gave extra detail worth keeping, as one clean sentence in English; otherwise null.',
       'amount: the number in the user\'s words (e.g. "4.5k" = 4500, "two lakh" = 200000); currency as an ISO code. date as YYYY-MM-DD (resolve "yesterday" etc.), null if not said.',
       'If the user split a bill with someone, set splitPerson and splitShare (their share; half if not said).',
+      'country: for an expense, the two-letter ISO country code (lower case) of where the money was spent, or of the destination for a flight, hotel, visa or other trip booking, when a place, a currency or a local brand outside the user\'s home country (' + (c.homeCountry || 'in') + ') makes it clear (e.g. "grab 12" or "kopi" = sg, "300 baht" = th, "flights to Dubai" = ae). For trips inside the home country, the home code only if it is a trip booking or a trip is mentioned. null for everyday spending at home, online subscriptions and when unsure. Food named after a place ("Singapore noodles", "Dubai chocolate") is not a place.',
+      'currency: "$" or "dollars" said together with a place that uses its own dollar means that dollar ("Singapore $5" = SGD, "taxi Sydney 30 dollars" = AUD).',
       'confident: false if the note is ambiguous.',
       (c.corrections && c.corrections.length ? 'The user corrected these before; follow their preferences:\n' + c.corrections.map(function (x) { return '- "' + x.t + '" -> ' + x.b + (x.s ? ' / ' + x.s : ''); }).join('\n') : '')
     ].join('\n');
@@ -958,7 +1044,7 @@
   }
   const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, system: aiSystem, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
 
-  g.XT = { splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
