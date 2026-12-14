@@ -311,6 +311,22 @@ try:
       check('B067 …once it lands: 8 entries and her name', len(E(pg)) == 8 and S(pg).get('name') == 'Asha' and 'Restored 8 entries' in pg.inner_text('body'), (len(E(pg)), S(pg).get('name')))
       c.close()
 
+    # ---------- B107: restoring from a new, empty sheet isn't a restore; setup carries on as a new phone ----------
+    if want('B107'):
+      sh = Sheet()
+      c, pg = fresh_restore(sh)
+      pg.click('#layer [data-act=do_restore]'); pg.wait_for_timeout(2500)
+      st = S(pg)
+      check('B107 an empty sheet says there\'s nothing to restore', 'nothing to restore' in pg.inner_text('#layer'), pg.inner_text('#layer')[:300])
+      check('B107 …no "Restored 0 entries", setup not done, link not kept', 'Restored 0' not in pg.inner_text('body') and not st.get('setupDone') and not st.get('sheetUrl'), (st.get('setupDone'), st.get('sheetUrl')))
+      check('B107 …and nothing was sent to the sheet', not sh.posts() and sh.ctx is None, len(sh.posts()))
+      pg.click('#layer [data-act=su_back0]'); pg.wait_for_timeout(300)
+      pg.fill('#su_name', 'Kabir')
+      for _ in range(5): pg.click('#layer [data-act=su_next]'); pg.wait_for_timeout(250)
+      st = S(pg); ids_ = [b['id'] for b in st.get('buckets') or []]
+      check('B107 …back in setup, a Singapore user gets SGD, the new bucket layout and the seen flags', st.get('setupDone') and st.get('home') == 'SGD' and st.get('name') == 'Kabir' and 'travel' in ids_ and 'famtravel' not in ids_ and st.get('seen121'), (st.get('home'), st.get('name'), ids_, st.get('seen121')))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

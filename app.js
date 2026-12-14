@@ -3996,7 +3996,7 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
-    lastPull = { at: Date.now() };
+    lastPull = { at: Date.now(), has: j.entries.length > 0 || !!j.ctx || (Array.isArray(j.buckets) && j.buckets.length > 0) };
     // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
     if (v !== was || !settings.scriptSeen) { if (v >= 118 && v > was) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
@@ -4772,6 +4772,10 @@ Don't add any other actions, questions, fields or headers.`;
           if (!(lastPull && lastPull.at >= t0)) {
             settings.sheetUrl = was || ''; persist();
             busyDone(el, null, 'Couldn’t get your entries from the sheet yet. Check your internet and tap Restore again.'); break;
+          }
+          if (!lastPull.has) { // a new, empty sheet: nothing to bring back, so setup carries on as for a new phone
+            settings.sheetUrl = was || ''; persist();
+            busyDone(el, null, 'This sheet is empty, so there’s nothing to restore. Go back to set up Sterling, then connect this sheet in Settings › Backup.'); break;
           }
           busyDone(el); setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`);
         } finally { restoring = false; }
