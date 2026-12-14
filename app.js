@@ -254,13 +254,21 @@
 
   /* ================= ui state ================= */
   const ui = { view: 'home', month: todayYmd().slice(0, 7), actMode: 'list', actDay: null, actFilter: 'all', statsPeriod: 'month', statsYear: new Date().getFullYear(), statsBucket: null };
+  // 1.22: when the month (or year) changes while Sterling is open, Activity and Stats move on too, unless you'd picked another month yourself
+  let seenMonth = ui.month;
+  function followMonth() {
+    const nm = todayYmd().slice(0, 7); if (nm === seenMonth) return;
+    if (ui.month === seenMonth) { ui.month = nm; ui.actDay = null; }
+    if (ui.statsYear === Number(seenMonth.slice(0, 4))) ui.statsYear = Number(nm.slice(0, 4));
+    seenMonth = nm;
+  }
   let wnArmed = false, wnQueued = false; // 1.21: What's new may show later, back on Home
   let layer = null; // {kind:'capture'|'review'|'picker'|'person'|'settings'}
   let draft = null; let editingId = null; let parsedCat = null; let deleteArmed = false;
 
   /* ================= rendering: shell ================= */
   function render() {
-    const app = $('#app');
+    const app = $('#app'); followMonth();
     if (wnArmed && !wnQueued && !layer && ui.view === 'home') { wnQueued = true; setTimeout(() => { wnQueued = false; if (!layer && ui.view === 'home' && !$('#pickerSheet') && !selIds) maybeWhatsNew(); }, 600); }
     if (ui.view === 'home') app.innerHTML = viewHome();
     else if (ui.view === 'activity') app.innerHTML = viewActivity();
@@ -434,10 +442,12 @@
     toast(n > 0 ? `Monthly budget: ${money(n)}` : 'Monthly budget removed', true);
   }
   // the bar under "Spent this month": only your monthly budget, never the bucket budgets added up
+  // 1.22: on the last day it says "Last day", not "0 days left"
+  const daysLeftTxt = n => n > 0 ? `${n} day${n === 1 ? '' : 's'} left` : 'Last day';
   function monthBudgetBar(m, daysLeft) {
-    const o = MB(); const days = `<span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span>`;
+    const o = MB(); const days = `<span>${daysLeftTxt(daysLeft)}</span>`;
     if (!(o.amount > 0)) return `<div class="ghostbar" style="margin-top:12px" aria-hidden="true"></div>
-      <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>`;
+      <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeftTxt(daysLeft)}</span></div>`;
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
     const left = o.amount - p.counted, over = left < 0; // 1.22: over is decided on the money, not the rounded percent (₹40 over ₹10,000 is over)
     const col = over ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
@@ -447,7 +457,7 @@
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
       <div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
-      <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeft} day${daysLeft === 1 ? '' : 's'} left${ICON.chev}</span></div></button>`;
+      <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeftTxt(daysLeft)}${ICON.chev}</span></div></button>`;
   }
 
   /* ---------- bucket budgets: set from Home or Settings in one small sheet ---------- */
@@ -769,8 +779,10 @@
   const BILL_RX = [[3, /\b(?:every|each)\s+(?:3|three)\s+months?\b|\bquarterly\b|\bevery\s+quarter\b|\bhar\s+teen\s+mahine\b/i],
     [12, /\b(?:every|each|per)\s+year\b|\byearly\b|\bannually\b|\bhar\s+saal\b/i],
     [1, /\b(?:every|each|per)\s+month\b|\bmonthly\b|\ba\s+month\b|\bhar\s+mahin[ae]\b|\bmahine\s+ka\b/i]];
+  // 1.22: "a month ago/back", "twice a month", "for a month" aren't something you pay every month
+  const NOT_BILL = /\b(?:twice|thrice|once|for)\s+a\s+month\b|\ba\s+month\s+(?:ago|back|before|earlier)\b/gi;
   function billWords(text) {
-    const t = String(text || ''); const hit = BILL_RX.find(([, rx]) => rx.test(t)); if (!hit) return null;
+    const t = String(text || ''); const hit = BILL_RX.find(([, rx]) => rx.test(t.replace(NOT_BILL, ' '))); if (!hit) return null;
     const dm = t.match(/\b(?:on|by)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i) || t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
     const day = dm && Number(dm[1]) >= 1 && Number(dm[1]) <= 31 ? Number(dm[1]) : /\blast\s+day\b/i.test(t) ? 31 : null;
     return { every: hit[0], day };
@@ -786,6 +798,9 @@
     const ba = d && d.billAsk; if (!ba || d.off || d.ph || !(d.type === 'expense' || d.type === 'investment')) return '';
     const day = ba.day || Number(String(d.date || todayYmd()).slice(8)), have = billsAll().find(b => b.name.toLowerCase() === String(d.title || '').toLowerCase());
     const when = (ba.every === 1 ? 'every month' : ba.every === 3 ? 'every 3 months' : 'every year') + ' on the ' + (day >= 31 ? 'last day' : ordN(day));
+    // 1.22: that bill is already logged for this month: say so, rather than offer to mark it (saving adds a second entry)
+    const dm = String(d.date || todayYmd()).slice(0, 7);
+    if (have && billEntry(have, dm)) return `<div class="askbox billask" role="group" aria-label="Already logged">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${esc(have.name)} is already logged for ${MONTHS[Number(dm.slice(5)) - 1]}</div><div class="small muted" style="line-height:1.5">Saving this adds a second entry.</div></div>`;
     const opt = (v, b, sub) => `<button class="askopt${(ba.on ? '1' : '0') === v ? ' on' : ''}" data-act="billask" data-i="${i}" data-v="${v}" aria-pressed="${(ba.on ? '1' : '0') === v}"><b>${b}</b><span>${sub}</span></button>`;
     return `<div class="askbox billask" role="group" aria-label="Add it to your bills?">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${have ? `This month’s ${esc(have.name)}?` : 'Add it to your bills?'}</div>
       ${have ? opt('1', 'Yes, it’s this month’s', 'Marked as logged in Stats → Bills') : opt('1', 'Yes, add it to my bills', `Sterling reminds you ${when}`)}${opt('0', 'Just log this one', 'Nothing else changes')}</div>`;
@@ -801,6 +816,8 @@
     const b = { id: 'b' + uid().slice(-10), name: name.slice(0, 60), amount: e.amount, type: e.type, bucket: e.type === 'investment' ? 'investments' : e.bucket, sub: e.sub || null, day: ba.day || Number(e.date.slice(8)), every: ba.every, start: m, auto: false, about: false, at: Date.now() };
     settings.bills = billsAll().concat([b]); touchSetup(); e.billId = b.id; madeBills.push(b.id);
   }
+  // 1.22: read back an amount typed (or filled in) the home money's way: Indonesia and Vietnam write Rp150.000 with a "." between thousands
+  function amtIn(v) { return numIn(v); } // 1.22: g3's numIn already reads Rp150.000 / 1.500.000 ₫ the home money's way
   const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
   const monthsApart = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
   function billDue(b, m) {
@@ -808,7 +825,13 @@
     return `${m}-${String(Math.min(b.day || 1, daysIn(m))).padStart(2, '0')}`;
   }
   function billNext(b) { const m = todayYmd().slice(0, 7); for (let i = 0; i < 13; i++) { const mm = shiftMonth(m, i); const d = billDue(b, mm); if (d && (i || billState(b, mm) !== 'paid')) return d; } return null; }
-  const billEntry = (b, m) => entries.find(e => e.billId === b.id && e.date.slice(0, 7) === m);
+  // 1.22: an entry logged for month m (id bill_<id>_<m>) and later moved to another month still counts for m when that other
+  // month is already paid by another entry or isn't a bill month (paid early); otherwise it counts as the month it was moved to
+  const billKey = (b, m) => `bill_${b.id}_${m}`.slice(0, 60);
+  function billEntry(b, m) {
+    const own = entries.filter(e => e.billId === b.id);
+    return own.find(e => e.date.slice(0, 7) === m) || own.find(e => { const dm = e.date.slice(0, 7); return e.id === billKey(b, m) && (!billDue(b, dm) || own.some(x => x !== e && x.date.slice(0, 7) === dm)); });
+  }
   const billSkipped = (b, m) => ((settings.billSkips || {})[b.id] || []).includes(m);
   function billState(b, m) {
     m = m || todayYmd().slice(0, 7);
@@ -817,23 +840,34 @@
     const t = todayYmd(); return due < t ? 'late' : due === t ? 'today' : 'soon';
   }
   const billOpen = st => st === 'soon' || st === 'today' || st === 'late';
-  const billsDueNow = () => billsAll().filter(b => { const s = billState(b); return s === 'today' || s === 'late'; });
+  // 1.22: last month's bill that fell due (after it was added) and was neither logged nor skipped is still waiting on the 1st
+  function billLateMonth(b) {
+    const p = shiftMonth(todayYmd().slice(0, 7), -1), due = billDue(b, p);
+    return due && !billEntry(b, p) && !billSkipped(b, p) && !(b.at && ymd(new Date(b.at)) > due) ? p : null;
+  }
+  const billMonth = b => billLateMonth(b) || todayYmd().slice(0, 7);
+  const billSkipLabel = m => m === todayYmd().slice(0, 7) ? '' : 'Skip ' + MONTHS[Number(m.slice(5)) - 1];
+  const billsDueNow = () => billsAll().filter(b => { if (billLateMonth(b)) return true; const s = billState(b); return s === 'today' || s === 'late'; });
   const billAmt = b => (b.about ? '~' : '') + money(b.amount);
   const billDay = ds => { const d = fromYmd(ds); return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }); };
   function billWhen(b) {
-    const m = todayYmd().slice(0, 7), s = billState(b, m), e = billEntry(b, m);
+    const m = billMonth(b), s = billState(b, m), e = billEntry(b, m);
     if (s === 'paid') return `Logged · ${esc(billDay(e.date))}`;
     if (s === 'skipped') return 'Skipped this month';
     if (s === 'today') return '<span style="color:var(--warn)">Due today</span>';
     if (s === 'late') return `<span style="color:var(--warn)">Was due ${esc(billDay(billDue(b, m)))}</span>`;
     const n = billNext(b); return n ? esc(billDay(n)) : '';
   }
+  // 1.22: a bill left in a bucket that was deleted logs into where that bucket's things went
+  const billBucket = b => bucketById(b.bucket) || !(settings.redirects || {})[b.bucket] || !bucketById(settings.redirects[b.bucket]) ? b.bucket : settings.redirects[b.bucket];
   // logging it makes an ordinary entry (same id on both phones, so it's never there twice)
-  function logBill(b, quiet) {
-    const m = todayYmd().slice(0, 7), due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
+  function logBill(b, quiet, m, amt) {
+    m = m || todayYmd().slice(0, 7); const due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
     const old = billEntry(b, m); if (old) return old;
-    const e = { id: `bill_${b.id}_${m}`.slice(0, 60), date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
-      trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
+    // 1.22: never write over an entry that was moved to another month; the same next id on both phones, so still never doubled
+    let id = billKey(b, m); for (let k = 2; entries.some(x => x.id === id); k++) id = billKey(b, m).slice(0, 56) + '_' + k;
+    const e = { id, date, type: b.type === 'investment' ? 'investment' : 'expense', amount: amt > 0 ? amt : b.amount, currency: HOME(), origAmount: null, rate: null,
+      trip: null, bucket: b.type === 'investment' ? 'investments' : billBucket(b), sub: billBucket(b) === b.bucket ? b.sub || null : null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
     upsert(e);
     if (settings.billSkips && settings.billSkips[b.id]) settings.billSkips[b.id] = settings.billSkips[b.id].filter(x => x !== m);
     persist(); if (!quiet) sync(false);
@@ -842,19 +876,35 @@
   // "Log it for me": on or after the day, once per month, only from the month the bill was added
   function autoBills() {
     const m = todayYmd().slice(0, 7), done = [];
-    for (const b of billsAll()) if (b.auto && billOpen(billState(b, m)) && billState(b, m) !== 'soon' && (!b.at || ymd(new Date(b.at)) <= billDue(b, m))) done.push(logBill(b, true) && b);
+    for (const b of billsAll()) if (b.auto) {
+      const p = billLateMonth(b); if (p) done.push(logBill(b, true, p) && b); // 1.22: last month's, if it was missed
+      if (billOpen(billState(b, m)) && billState(b, m) !== 'soon' && (!b.at || ymd(new Date(b.at)) <= billDue(b, m))) done.push(logBill(b, true) && b);
+    }
     if (done.length) { persist(); sync(false); toast(done.length === 1 ? `Logged ${done[0].name}, ${money(done[0].amount)}, for you` : `Logged ${done.length} bills for you`); }
     return done.length;
   }
   function saveBills(list) { settings.bills = list; touchSetup(); persist(); sync(false); }
+  // 1.22: deleting what "Log it for me" logged counts that month as handled (a skip, which syncs), so it isn't logged again
+  function billDelMarks(ids) {
+    const m0 = todayYmd().slice(0, 7), out = [];
+    for (const b of billsAll()) if (b.auto) for (const m of [m0, shiftMonth(m0, -1)]) { const e = billEntry(b, m); if (e && ids.includes(e.id)) out.push([b, m]); }
+    return out;
+  }
+  function billMarkSkips(marks, on) {
+    if (on) marks = marks.filter(([b, m]) => !billEntry(b, m) && !billSkipped(b, m)); if (!marks.length) return marks;
+    const sk = settings.billSkips = Object.assign({}, settings.billSkips);
+    for (const [b, m] of marks) sk[b.id] = on ? [...new Set((sk[b.id] || []).concat([m]))].slice(-24) : (sk[b.id] || []).filter(x => x !== m);
+    touchSetup(); return marks;
+  }
 
   // the same amount at about the same time of the month, three months running: worth offering as a bill
   function spottedBills() {
-    const m = todayYmd().slice(0, 7), since = shiftMonth(m, -3), have = new Set(billsAll().map(b => b.name.toLowerCase())), no = new Set(settings.billNo || []);
+    const spotKey = t => String(t || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const m = todayYmd().slice(0, 7), since = shiftMonth(m, -3), have = new Set(billsAll().map(b => spotKey(b.name))), no = new Set(settings.billNo || []); // 1.22: the same key as the titles ("Cult.fit" = "cult fit")
     const by = {};
     for (const e of entries) {
       if (e.type !== 'expense' || e.billId || e.date.slice(0, 7) < since || e.date.slice(0, 7) > m) continue;
-      const k = String(e.title || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); if (!k || k.length < 3) continue;
+      const k = spotKey(e.title); if (!k || k.length < 3) continue;
       (by[k] = by[k] || []).push(e);
     }
     const out = [];
@@ -895,7 +945,7 @@
     if (S > limit) return Object.assign(r, { state: 'bad', tag: 'Over budget', short: `Over by ${money(S - limit)}`, line: `You’re ${money(S - limit)} over this budget.${U ? ` ${money(U)} of bills still to come.` : ''}` });
     if (S + U > limit) return Object.assign(r, { state: 'warn', tag: 'Bills take you over', short: `Bills take you over by ${money(S + U - limit)}`, line: `Bills still to come (${money(U)}) take you ${money(S + U - limit)} over, even with no other spending.` });
     if (d < 5) return Object.assign(r, { state: 'mute', tag: 'Too early to tell', short: '', line: `It’s only the ${ord(d)}. Sterling starts reading your pace from the 5th, so one big day doesn’t set off alarms.` });
-    if (!left) return Object.assign(r, { state: 'ok', tag: 'Made it', short: `${money(limit - S)} left`, line: `Last day of the month and you’re ${money(limit - S)} under. Nice.` });
+    if (!left) return Object.assign(r, { state: 'ok', tag: 'Made it', short: `${money(limit - S)} left`, line: `Last day of the month and you’re ${money(limit - S - U)} under${U ? `, after ${money(U)} of bills due today` : ''}. Nice.` }); // 1.22: bills due today count
     if (overDay) return Object.assign(r, { state: 'warn', tag: `Over by the ${ord(overDay)}`, short: `At this rate, over by the ${ord(overDay)}`, line: `At this rate you’ll go over around the <b>${ord(overDay)}</b>. Keep to <b>${money(keepTo)} a day</b> to stay in budget${U ? ` (that’s after ${money(U)} of bills still to come)` : ''}.` });
     return Object.assign(r, { state: 'ok', tag: 'On track', short: `On track · ${money(keepTo)} a day free`, line: `On track. About <b>${money(keepTo)} a day</b> is free to spend${U ? ', after the bills still to come' : ''}.` });
   }
@@ -948,7 +998,7 @@
     const monthCard = p ? `<div class="card" id="budMonth" style="padding:16px">
         <div class="between"><span style="font-weight:600;font-size:14px">${esc(MONTHS[Number(m.slice(5)) - 1])} budget</span><button class="slink" data-act="monthbud" style="min-height:30px">Change</button></div>
         ${gaugeHtml(p)}<div style="margin-top:12px">${paceBox(p)}</div></div>
-      <div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:14px">Where ${esc(MONTHS[Number(m.slice(5)) - 1])} is heading</span><span class="small muted">${p.left} day${p.left === 1 ? '' : 's'} left</span></div>${paceChart(p)}</div>`
+      <div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:14px">Where ${esc(MONTHS[Number(m.slice(5)) - 1])} is heading</span><span class="small muted">${daysLeftTxt(p.left)}</span></div>${paceChart(p)}</div>`
       : `<div class="card" id="budMonth" style="padding:16px"><div style="font-weight:600;color:var(--bright)">Set a monthly budget</div><div class="small muted" style="margin-top:4px;line-height:1.5">Sterling then shows what’s left, and whether you’ll make it to the end of the month at the rate you’re going.</div><button class="btn" data-act="monthbud" style="margin-top:12px;min-height:46px;font-size:14px">Set a monthly budget</button></div>`;
     const cards = withB.map(b => {
       const lim = Number(bud[b.id]), q = paceFor(b.id, lim), spent = byB[b.id] ? byB[b.id].total : 0, pct = Math.min(100, Math.max(0, spent) / lim * 100);
@@ -968,23 +1018,24 @@
 
   function billsHomeCard() {
     const due = billsDueNow(); if (!due.length) return '';
-    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
+    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket), bm = billMonth(b); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
       <div class="grow"><div class="t">${esc(b.name)} · <span class="num">${billAmt(b)}</span></div><div class="s">${billWhen(b)}${b.about ? ' · check the amount' : ''}</div>
-      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" style="min-height:36px;padding:0 12px;font-size:13px">Not this month</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
+      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}" data-m="${bm}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" data-m="${bm}" style="min-height:36px;padding:0 12px;font-size:13px">${billSkipLabel(bm) || 'Not this month'}</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
   }
   /* ---------- Stats → Bills ---------- */
   function billRow(b) {
-    const s = billState(b), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
+    const bm = billMonth(b), s = billState(b, bm), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
     return `<div class="item billrow" data-act="billopen" data-id="${esc(b.id)}" role="button" tabindex="0" style="cursor:pointer${due ? ';background:#1C1912' : ''}"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
       <div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(BILL_EVERY[b.every || 1])}${b.auto ? ' · logs itself' : ''}${b.type === 'investment' ? ' · not spending' : ''}</div></div>
-      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="billlog" data-id="${esc(b.id)}">Log it</button>` : ''}</div>`;
+      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}" data-m="${bm}">Log it</button>` : ''}</div>`;
   }
   function viewBills() {
     const m = todayYmd().slice(0, 7), all = billsAll().slice();
     const seg = ui.billSeg === 'paid' ? 'paid' : 'up';
     const thisM = all.filter(b => billDue(b, m)).sort((a, b) => billDue(a, m).localeCompare(billDue(b, m)));
-    const up = thisM.filter(b => billOpen(billState(b, m))), paid = thisM.filter(b => !billOpen(billState(b, m)));
-    const later = all.filter(b => !billDue(b, m)).sort((a, b) => String(billNext(a)).localeCompare(String(billNext(b))));
+    const late = all.filter(b => billLateMonth(b)); // 1.22: last month's, still waiting
+    const up = late.concat(thisM.filter(b => !late.includes(b) && billOpen(billState(b, m)))), paid = thisM.filter(b => !late.includes(b) && !billOpen(billState(b, m)));
+    const later = all.filter(b => !billDue(b, m) && !late.includes(b)).sort((a, b) => String(billNext(a)).localeCompare(String(billNext(b))));
     const toPay = up.filter(b => b.type !== 'investment').reduce((s, b) => s + b.amount, 0);
     const list = seg === 'paid' ? paid : up;
     const spots = seg === 'up' ? spottedBills() : [];
@@ -998,11 +1049,11 @@
         <div class="list" style="margin-top:10px">${spots.map((s, i) => `<div class="item"><div class="grow"><div class="t">${esc(s.name)} · ${money(s.amount)}</div><div class="s">Around the ${s.day}${[0, 'st', 'nd', 'rd'][s.day % 10 > 3 || (s.day > 10 && s.day < 14) ? 0 : s.day % 10] || 'th'} · ${s.months} months</div></div><button class="addlim" data-act="billspot" data-i="${i}">+ Add</button><button class="link" data-act="billnospot" data-i="${i}" aria-label="Not a bill" style="min-height:30px;color:var(--muted)">✕</button></div>`).join('')}</div></div>` : ''}
       <div class="small muted" style="line-height:1.5;text-align:center;padding:0 6px">Nothing is logged on its own unless you choose that for a bill. On the day, Home asks “Log it?”.</div>`;
   }
-  let billDraft = null;
+  let billDraft = null, billTapHold = 0;
   function openBill(id, seed) {
     const b = id ? billsAll().find(x => x.id === id) : null;
     billDraft = b ? Object.assign({}, b) : Object.assign({ id: '', name: '', amount: '', bucket: 'personal', sub: null, type: 'expense', day: Number(todayYmd().slice(8)), every: 1, auto: false, about: false }, seed || {});
-    const v = billDraft, s = b ? billState(b) : '';
+    const v = billDraft, bm = b ? billMonth(b) : '', s = b ? billState(b, bm) : '';
     const bks = BUCKETS.filter(x => x.id !== 'investments');
     const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
     showSheet(`<div class="grab"></div>
@@ -1020,7 +1071,8 @@
       <div class="cap">On the day</div>
       <div class="list" role="radiogroup"><button class="radio ${!v.auto ? 'on' : ''}" role="radio" aria-checked="${!v.auto}" data-act="billmode" data-a="0"><span class="o"></span><span><span style="display:block;font-weight:600">Ask me to log it</span><span class="small muted" style="display:block;margin-top:2px">Recommended. Home shows “Log it?” on the day, so the amount is always right.</span></span></button>
         <button class="radio ${v.auto ? 'on' : ''}" role="radio" aria-checked="${!!v.auto}" data-act="billmode" data-a="1"><span class="o"></span><span><span style="display:block;font-weight:600">Log it for me</span><span class="small muted" style="display:block;margin-top:2px">For fixed amounts. Sterling adds it on the day and tells you.</span></span></button></div>
-      ${b && billOpen(s) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="billlog" data-id="${esc(b.id)}" style="min-height:46px;font-size:14px">Log it now</button><button class="btn ghost" data-act="billskip" data-id="${esc(b.id)}">Skip this month</button></div>` : ''}
+      ${b && billOpen(s) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="billlog" data-id="${esc(b.id)}" data-m="${bm}" style="min-height:46px;font-size:14px">Log it now</button><button class="btn ghost" data-act="billskip" data-id="${esc(b.id)}" data-m="${bm}">${billSkipLabel(bm) || 'Skip this month'}</button></div>` : ''}
+      ${b && s === 'skipped' ? `<button class="btn ghost" data-act="billlog" data-id="${esc(b.id)}" data-m="${bm}">Log it now</button>` : ''}
       <button class="btn ${b && billOpen(s) ? 'ghost' : ''}" data-act="billsave">${b ? 'Save changes' : 'Add bill'}</button>
       ${b ? `<button class="btn ghost" data-act="billdel" data-id="${esc(b.id)}" style="color:var(--bad)">Delete this bill</button>` : ''}`);
   }
@@ -2127,7 +2179,9 @@
     renderQuick(quickDraft);
   }
   function stopListening() { /* the built-in mic is gone; kept so older calls stay harmless */ }
-  const draftCtx = () => Object.assign({ today: new Date(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx());
+  // 1.22: a Siri note is read on the day it was said ("yesterday" from then too), not the day it's opened
+  function sayDay() { const n = siriCur && layer && layer.kind === 'capture' ? siriNotes().find(x => x.id === siriCur) : null; return n && n.at > 0 && n.at < Date.now() ? new Date(n.at) : new Date(); }
+  const draftCtx = () => Object.assign({ today: sayDay(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx());
   function buildDraft(text) {
     window.XT.setRegions(activeRegions());
     const d = parseText(text, draftCtx());
@@ -2436,7 +2490,7 @@
   }
   function aiContext() {
     const t = activeTrip();
-    return { today: todayYmd(), home: HOME(), homeCountry: settings.homeCountry || 'in', local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
+    return { today: ymd(sayDay()), home: HOME(), homeCountry: settings.homeCountry || 'in', local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
       buckets: BUCKETS.map(b => ({ id: b.id, label: b.label, subs: b.subs, words: b.words || '', subWords: b.subWords || {} })), corrections: (settings.corrections || []).slice(-25) };
   }
   async function aiCheck(d) {
@@ -2796,7 +2850,7 @@
     const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     persist(); closeLayer(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
-    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
+    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}${newBills.length ? ' · added to your bills' : ''}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
     // 1.19: only the entries said abroad go into the trip ("phone EMI 1200, Japan trip 200": the EMI stays home)
     if (lead) { const mine = list.map((d, i) => d.away && d.away.id === lead.away.id && firsts[i] && (firsts[i].type === 'expense' || firsts[i].type === 'refund') ? firsts[i] : null).filter(Boolean); if (mine.length) afterAway(Object.assign({ date: mine[0].date }, lead.away), mine.map(e => e.id), go); }
   }
@@ -3021,7 +3075,7 @@
     const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary, undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary + (newBills.length ? ' · added to your bills' : ''), undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : (out.length > 1 ? 'Saved' + owesLine : 'Saved') + (newBills.length ? ' · added to your bills' : ''), true);
     draft = null; editingId = null; parsedCat = null;
@@ -3090,8 +3144,10 @@
     const copy = JSON.parse(JSON.stringify(old));
     const linked = old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== id && (x.type === 'lent' || x.type === 'borrowed')).map(x => JSON.parse(JSON.stringify(x))) : [];
     undoSpot = { date: old.date, title: old.title || bucketInfo(old.bucket).label };
+    const marks = billDelMarks([id]);
     removeEntry(id); for (const x of linked) removeEntry(x.id);
-    const restore = () => { upsert(copy); linked.forEach(upsert); };
+    const skips = billMarkSkips(marks, true);
+    const restore = () => { upsert(copy); linked.forEach(upsert); billMarkSkips(skips, false); };
     const joined = delRun && undoFn === delRun.fn && strip && Date.now() < delRun.until;
     const fns = joined ? delRun.fns.concat(restore) : [restore], n = joined ? delRun.n + 1 : 1;
     const fn = () => fns.forEach(f => f());
@@ -3121,8 +3177,10 @@
       for (const x of [old].concat(linked)) if (!gone.some(g => g.id === x.id)) gone.push(JSON.parse(JSON.stringify(x)));
     }
     if (!gone.length) { endSelect(); return; }
+    const marks = billDelMarks(gone.map(g => g.id));
     for (const g of gone) removeEntry(g.id);
-    setUndo(() => gone.forEach(upsert)); delRun = null;
+    const skips = billMarkSkips(marks, true);
+    setUndo(() => { gone.forEach(upsert); billMarkSkips(skips, false); }); delRun = null;
     const n = ids.filter(id => gone.some(g => g.id === id)).length;
     undoSpot = { date: sortDesc(gone.slice())[0].date };
     selIds = null; document.body.classList.remove('selecting'); { const b = $('#selbar'); if (b) b.remove(); }
@@ -3497,8 +3555,10 @@
   function deleteBucket(to, moves) {
     const e = bEdit || (bDel && bucketById(bDel.id) && { id: bDel.id }); if (!e || e.id === 'misc') return;
     to = bucketById(to) && to !== e.id ? to : 'misc';
-    const snap = { buckets: JSON.parse(JSON.stringify(BUCKETS)), redirects: Object.assign({}, settings.redirects), budgets: Object.assign({}, settings.budgets), learn: JSON.parse(JSON.stringify(learn)), entries: [] };
+    const snap = { buckets: JSON.parse(JSON.stringify(BUCKETS)), redirects: Object.assign({}, settings.redirects), budgets: Object.assign({}, settings.budgets), learn: JSON.parse(JSON.stringify(learn)), entries: [], bills: [] };
     let moved = 0;
+    // 1.22: its bills go where its things go
+    for (const b of billsAll()) if (b.bucket === e.id) { snap.bills.push({ id: b.id, bucket: b.bucket, sub: b.sub || null }); b.bucket = to; b.sub = null; }
     for (const x of entries) if (x.bucket === e.id) {
       snap.entries.push(JSON.parse(JSON.stringify(x)));
       const m = moves && moves.get(x.id);
@@ -3516,6 +3576,7 @@
     setUndo(() => {
       window.XT.setBuckets(snap.buckets); settings.redirects = snap.redirects; window.XT.setRedirects(snap.redirects); settings.budgets = snap.budgets; learn = snap.learn;
       for (const o of snap.entries) { const x = entries.find(y => y.id === o.id); if (x) { x.bucket = o.bucket; x.sub = o.sub; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
+      for (const o of snap.bills) { const b = billsAll().find(y => y.id === o.id); if (b) { b.bucket = o.bucket; b.sub = o.sub; } }
       saveBuckets(); if (layer && layer.kind === 'settings') openSettings('buckets');
     });
     undoSpot = { near: '.list:has([data-act=editbucket])' };
@@ -4400,6 +4461,8 @@ Don't add any other actions, questions, fields or headers.`;
       return;
     }
     const a = el.dataset.act;
+    // 1.22: a quick second tap on Log it / Not this month / ✕ lands on the next bill's button, which moved up under the finger; it's ignored
+    if (['billlog', 'billskip', 'billnospot', 'billopen'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
     switch (a) {
       case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
       case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
@@ -4578,13 +4641,15 @@ Don't add any other actions, questions, fields or headers.`;
       case 'billabout': { const on = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', String(on)); if (billDraft) billDraft.about = on; break; }
       case 'billsave': saveBillDraft(); break;
       case 'billlog': {
-        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break;
-        const had = billEntry(b, todayYmd().slice(0, 7)); const e = logBill(b); closePicker(); billDraft = null;
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const bm = /^\d{4}-\d{2}$/.test(el.dataset.m || '') ? el.dataset.m : billMonth(b);
+        // 1.22: "Log it now" in the bill's sheet logs the amount typed there (the bill itself keeps its amount)
+        const f = el.closest('#pickerSheet') && $('#bl_amt'), ta = f && f.value !== f.defaultValue ? amtIn(f.value) : 0;
+        const had = billEntry(b, bm); const e = logBill(b, false, bm, ta > 0 ? Math.round(ta * 100) / 100 : 0); closePicker(); billDraft = null;
         if (!had) setUndo(() => removeEntry(e.id));
         render(); toast(`Logged ${b.name}, ${money(e.amount)}`, !had); break;
       }
       case 'billskip': {
-        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const m = todayYmd().slice(0, 7);
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const m = /^\d{4}-\d{2}$/.test(el.dataset.m || '') ? el.dataset.m : billMonth(b);
         const sk = settings.billSkips = Object.assign({}, settings.billSkips); sk[b.id] = [...new Set((sk[b.id] || []).concat([m]))].slice(-24);
         saveBills(billsAll()); closePicker(); render();
         setUndo(() => { settings.billSkips[b.id] = (settings.billSkips[b.id] || []).filter(x => x !== m); touchSetup(); });
@@ -4907,6 +4972,9 @@ Don't add any other actions, questions, fields or headers.`;
           const jm = j.settings.monthBudget; if (jm && Number(jm.amount) > 0 && !(MB().amount > 0)) settings.monthBudget = { amount: Number(jm.amount), family: !!jm.family, invest: !!jm.invest };
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
           { const have = new Set(billsAll().map(b => b.id)); const add = (cleanBills(j.settings.bills) || []).filter(b => !have.has(b.id)); if (add.length) { settings.bills = billsAll().concat(add); touchSetup(); } }
+          // 1.22: and the months you skipped (so a skipped bill isn't logged), and the spotted bills you said no to
+          { const js = j.settings.billSkips; if (js && typeof js === 'object') { const o = Object.assign({}, settings.billSkips); for (const [k, v] of Object.entries(js)) if (Array.isArray(v)) { const id = String(k).slice(0, 24); o[id] = [...new Set((o[id] || []).concat(v.filter(x => /^\d{4}-\d{2}$/.test(x))))].sort().slice(-24); } settings.billSkips = o; touchSetup(); } }
+          if (Array.isArray(j.settings.billNo)) settings.billNo = [...new Set((settings.billNo || []).concat(j.settings.billNo.filter(x => typeof x === 'string').map(x => x.slice(0, 60))))].slice(-60);
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         if (layer && layer.kind === 'setup') {
@@ -4931,7 +4999,7 @@ Don't add any other actions, questions, fields or headers.`;
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    openedAt = Date.now(); touchedAt = 0;
+    openedAt = Date.now(); touchedAt = 0; followMonth();
     checkTz(); refreshRate().then(offerRateFix); Promise.resolve(sync(false)).catch(() => {}).then(() => { try { if (autoBills() && !layer) render(); } catch (_) {} });
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
     const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings' || ['bucket', 'bdel', 'swx', 'trip', 'restore', 'setup', 'script', 'sheetguide'].includes(layer.kind) || (layer.kind === 'capture' && !!(quickDraft || quickMany || scanJobs.length || (($('#say') || {}).value || '').trim()))); // 1.19

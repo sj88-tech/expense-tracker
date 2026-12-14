@@ -136,7 +136,7 @@ try:
     check('top card: Earned · Owed to you · Net balance tiles', tiles == ['Earned', 'Owed to you', 'Net balance'], tiles)
     check('…Net balance = earned − spent, and says so', '₹45,000' in net and 'earned − spent' in net and 'invested' not in net, net)
     bl = pg.inner_text('#homeBudget') if pg.locator('#homeBudget').count() else ''
-    check('budget line says what the numbers are', 'left of your ₹55,000 monthly budget' in bl and 'days left' in bl.replace('day left', 'days left'), bl)
+    check('budget line says what the numbers are', 'left of your ₹55,000 monthly budget' in bl and ('days left' in bl.replace('day left', 'days left') or 'Last day' in bl), bl)
     check('the old Earned line and per-day hint are gone', pg.locator('#topCard .minilink').count() == 0 and 'a day' not in pg.inner_text('#topCard'))
     pg.click('#homeBudget'); pg.wait_for_timeout(250)
     check('tapping the budget bar opens Stats › Budgets', 'on' in (pg.get_attribute('[data-act=statstab][data-t=budget]', 'class') or '') and pg.locator('#app .gwrap').count() == 1)
