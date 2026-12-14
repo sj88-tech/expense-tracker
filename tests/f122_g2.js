@@ -41,5 +41,16 @@ for (const [t, who, amt] of [['gave Priya 1000 back', 'Priya', 1000], ['gave pri
   ck('B025 "yesterday borrowed 2000" is still you borrowing', y.type === 'borrowed' && !y.person, brief(y));
 }
 
+/* ---------- B026: lists said without commas keep every amount ---------- */
+for (const [t, want] of [['movie 600 popcorn 300', 900], ['coffee 300 cake 200', 500], ['lunch 300 coffee 100 and cab 200', 600], ['Paid electricity 1840 water 300 and gas 1100', 3240], ['mom 2000 dad 1000', 3000], ['tea 20 tea 20 tea 20', 60], ['coffee 200 an cab 300', 500], ['coffee 200 after that cab 300', 500]]) {
+  const g = XT.groupMany(M(t), t), sum = g.reduce((a, d) => a + d.amount, 0);
+  ck(`B026 "${t}" adds up to ${want}`, Math.abs(sum - want) < 0.01 && g.length >= 1, g.map(d => [d.amount, d.title]));
+}
+{
+  const g = M('mom 2000 dad 1000');
+  ck('B026 "mom 2000 dad 1000": Given to Mom 2000 and Given to Dad 1000', g.length === 2 && g[0].title === 'Given to Mom' && g[1].title === 'Given to Dad', g.map(brief));
+  for (const [t, a] of [['300 to 400 for dinner', 1], ['uber 250 to office', 1], ['bus 23 fare 40', 1], ['2 coffees 300', 1], ['coffee 300 or 400', 1]]) ck(`B026 "${t}" stays one entry`, M(t).length === a, list(t));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

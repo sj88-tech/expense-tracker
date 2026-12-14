@@ -866,7 +866,7 @@
       else if (isW(p, /^(between|among|amongst|into|in)$/) && isW(p2, /^(split|it)$/)) nm = 'count';
       else if (isW(n, M_UNIT)) nm = 'count';
       else if (isW(n, 'of') && isW(n2, /^(us|them|you)$/)) nm = 'count';
-      else if (a.int && a.v <= 20 && isW(n, /./) && !M_FOLLOW.test(n.v) && !M_DISC.test(n.v) && !M_FEE.test(n.v) && !M_PER.test(n.v)) nm = 'count';
+      else if (a.int && a.v <= 20 && isW(n, /./) && !(isW(p, /./) && p.v === n.v) && !M_FOLLOW.test(n.v) && !M_DISC.test(n.v) && !M_FEE.test(n.v) && !M_PER.test(n.v)) nm = 'count';
       a.nm = nm;
     }
     // "dinner for 2 and drinks 1500": next to a much bigger amount, a small "for 2" is how many people
@@ -1151,6 +1151,8 @@
   // several amounts joined by "and" / "aur" / "&" / commas: one note per amount, with what they share (where, when, which currency)
   const M_SEP = /^(and|aur|also|then|phir|fir|afterwards|later|so|along)$/;
   const M_SHARE = /^(at|in|from|via|during|using|through|yesterday|today|tonight|kal|aaj|last|this)$/;
+  const LIST_LEAD = /^(an|n|then|after|that|phir|fir|also)$/; // "coffee 200 an cab 300" ("and" misheard), "coffee 200 after that cab 300"
+  const LIST_NOT = /^(no|not|nope|sorry|actually|wait|oops|nahi|nahin|mean|meant|rather|correction|instead|than|but|or|x|times|into|minus|less|per|each|ka|ki|ke|se|ko|ne|of|out|till|until|upto|till|every|month|months|week|weeks|year|years|day|days|night|nights|time|times|baar|liye|wala|wali|wale|hai|tha|thi|left|remaining|balance)$/;
   function splitParts(raw, scan) {
     const S = scan || mathScan(raw, true); if (!S) return null;
     const { seq, groups } = S;
@@ -1164,8 +1166,21 @@
     for (let u = 0; u < units.length - 1; u++) {
       let k = units[u].j1 + 1; const stop = units[u + 1].j0;
       // right after the amount: cut there ("coffee 300 and cake and cookies 200"); otherwise at the last one ("300 at Marks and Spencer and 200 at Zara")
-      if (!isSep(seq[k])) { k = stop - 1; while (k > units[u].j1 && !isSep(seq[k])) k--; if (k <= units[u].j1) return null; while (isSep(seq[k - 1]) && k - 1 > units[u].j1) k--; }
-      let k2 = k; while (k2 < stop && isSep(seq[k2])) k2++;
+      let k2 = -1;
+      if (!isSep(seq[k])) {
+        k = stop - 1; while (k > units[u].j1 && !isSep(seq[k])) k--;
+        if (k <= units[u].j1) {
+          // 1.22: "movie 600 popcorn 300", "coffee 200 an cab 300": a thing and its amount said again with no "and" or comma.
+          // Only words in between, naming the next thing (not "to", "or", "per", a fee, a discount, a currency or a correction)
+          const gap = seq.slice(units[u].j1 + 1, stop);
+          let g0 = 0; while (g0 < gap.length && isW(gap[g0], LIST_LEAD) && !(g0 === 0 && gap.length === 1)) g0++;
+          const rest = gap.slice(g0);
+          if (!(rest.length && gap.every(t => t.k === 'w') && rest.every(t => !M_STOP.test(t.v) && !M_FEE.test(t.v) && !M_DISC.test(t.v) && !Object.prototype.hasOwnProperty.call(M_SUF, t.v) && !LIST_NOT.test(t.v)))) return null;
+          k = units[u].j1 + 1; k2 = k + g0;
+        }
+        else while (isSep(seq[k - 1]) && k - 1 > units[u].j1) k--;
+      }
+      if (k2 < 0) { k2 = k; while (k2 < stop && isSep(seq[k2])) k2++; }
       if (seq.slice(k, k2).some(t => t.k === 'w' || t.v === '&')) words++;
       cuts.push([k, k2]);
     }

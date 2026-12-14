@@ -224,7 +224,7 @@ one('dinner 1200, 300 each', 1200, null);
 one('dinner 4 people 1500 each split', 1500, null);
 one('netflix 649 per month', 649, null);
 one('300, 200', 300, null);
-one('coffee 300 cake 200', 300, null);
+// 1.22 (B026): "coffee 300 cake 200" is two things said without "and"; it used to keep 300 and drop the cake (see f122_g2.js)
 one('300 or 400 for dinner', 400, null);
 one('I paid back Rahul 500', 500, null, { type: 'repaid_by_me' });
 one('mom medicines 1200 and', 1200, null);
