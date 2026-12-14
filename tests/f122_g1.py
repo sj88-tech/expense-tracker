@@ -121,6 +121,14 @@ try:
       check(f'B003 "{t}" is saved today', e.get('date') == today, (today, e))
     c.close()
 
+    # B032: "pounds", "francs" and "aussie dollars" after an amount are that money
+    c, pg = phone()
+    for t, cur, a in [('coffee 4 pounds', 'GBP', 4), ('taxi 15 francs', 'CHF', 15), ('dinner 45 aussie dollars', 'AUD', 45)]:
+      card = say(pg, t); e = last(pg)
+      if pg.locator('[data-act=tripaskno]').count(): pg.click('[data-act=tripaskno]'); pg.wait_for_timeout(200)  # "Are you in UK?": not a trip
+      check(f'B032 "{t}" is saved as {cur} {a}', e.get('currency') == cur and e.get('origAmount') == a, (e, card[:120]))
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

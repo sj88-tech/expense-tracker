@@ -76,5 +76,19 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   }
 }
 
+/* ---------- B032: pounds, francs, aussie and kiwi dollars, won ---------- */
+{
+  const cases = [['coffee 4 pounds', 4, 'GBP', 'Coffee'], ['fish and chips 12 pounds', 12, 'GBP', 'Fish and chips'], ['taxi 15 francs', 15, 'CHF', 'Taxi'],
+    ['dinner 45 aussie dollars', 45, 'AUD', 'Dinner'], ['dinner 45 kiwi dollars', 45, 'NZD', 'Dinner'], ['bibimbap 15000 won', 15000, 'KRW', 'Bibimbap'],
+    ['2 pounds of chicken 400', 400, 'INR', 'Chicken'], ['chicken 2 pounds 400', 400, 'INR', null], ['gym 2000 lost 5 pounds', 2000, 'INR', null], ['coffee 4 pounds sterling', 4, 'GBP', 'Coffee']];
+  for (const [t, a, c, ti] of cases) { const d = P(t); check('B032 "' + t + '": ' + c + ' ' + a + (ti ? ' "' + ti + '"' : ''), d.amount === a && d.currency === c && (!ti || d.title === ti), pick(d)); }
+  // weights and "won" as a verb are not money
+  for (const [t, a] of [['gym 2000 lost 15 pounds', 2000], ['we 2 won the match 500', 500], ['lottery ticket 100 won 500', 500]]) { const d = P(t); check('B032 "' + t + '" stays ' + a + ' INR', d.amount === a && d.currency === 'INR', pick(d)); }
+  // several entries in one note
+  for (const [t, want] of [['taxi 15 francs and coffee 6 francs', '15 CHF Taxi;6 CHF Coffee'], ['dinner 45 kiwi dollars and cab 20 kiwi dollars', '45 NZD Dinner;20 NZD Cab'], ['coffee 4 pounds, cab 12 pounds', '4 GBP Coffee;12 GBP Cab']]) {
+    const got = XT.parseMany(t, {}).map(x => x.amount + ' ' + x.currency + ' ' + x.title).join(';'); check('B032 "' + t + '" → ' + want, got === want, got);
+  }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

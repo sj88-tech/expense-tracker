@@ -154,11 +154,11 @@
   // Currencies said out loud. Order matters: specific names before generic ones ("sri lankan rupees" before "rupees").
   const CUR_WORDS = [
     ['USD', /\b(usd|us dollars?|american dollars?)\b|\bus\$/], ['SGD', /\b(sgd|singapore dollars?|sing dollars?)\b|\bsg?\$/],
-    ['AUD', /\b(aud|australian dollars?)\b|\bau?\$/], ['CAD', /\b(cad|canadian dollars?)\b|\bca?\$/], ['HKD', /\b(hkd|hong kong dollars?)\b|\bhk\$/], ['NZD', /\b(nzd|new zealand dollars?)\b|\bnz\$/],
-    ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
+    ['AUD', /\b(aud|australian dollars?|aussie dollars?)\b|\bau?\$/], ['CAD', /\b(cad|canadian dollars?)\b|\bca?\$/], ['HKD', /\b(hkd|hong kong dollars?)\b|\bhk\$/], ['NZD', /\b(nzd|new zealand dollars?|kiwi dollars?)\b|\bnz\$/],
+    ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b|(?<!\b(?:lost|lose|losing|gained|gain|weigh|weighs|weighed|weighing)\s+[\d.]*)\d\s?pounds?\b(?!\s*\d|\s+(?:of|chicken|mutton|meat|beef|pork|lamb|fish|prawns?|shrimps?|salmon|rice|flour|atta|sugar|dal|potatoes|onions|tomatoes|apples|bananas|grapes|coffee beans|cheese|butter|paneer|veggies|vegetables)\b)/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
     ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\bpesos?\b|\bphp\s?\d|\d\s?php\b/], ['VND', /₫|\bvnd\b|\d\s?dong\b/], // "php course", "Dong Phuong": only next to a number
-    ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b/],
-    ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b/],
+    ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b|\d\s?won\b(?!\s*\d|\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\b)/],
+    ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b|\d\s?francs?\b/],
     ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?![a-z])/]
   ];
   // The currency a sentence names, or null. "dollars" alone means the local dollar when travelling (e.g. SGD), else US dollars.
@@ -781,8 +781,8 @@
   const M_SYM = { '₹': 'INR', '$': '$', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '฿': 'THB', '₱': 'PHP', '₫': 'VND', '₩': 'KRW' };
   const M_DOLLAR = { s: 'SGD', sg: 'SGD', us: 'USD', a: 'AUD', au: 'AUD', c: 'CAD', ca: 'CAD', hk: 'HKD', nz: 'NZD' };
   const M_PRE = { rs: 'INR', inr: 'INR', sgd: 'SGD', usd: 'USD', aud: 'AUD', cad: 'CAD', hkd: 'HKD', nzd: 'NZD', eur: 'EUR', gbp: 'GBP', jpy: 'JPY', thb: 'THB', myr: 'MYR', rm: 'MYR', idr: 'IDR', php: 'PHP', vnd: 'VND', aed: 'AED', lkr: 'LKR', npr: 'NPR', krw: 'KRW', cny: 'CNY', rmb: 'CNY', chf: 'CHF' };
-  const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
-  const M_CUR2 = { 'singapore dollar': 'SGD', 'sing dollar': 'SGD', 'us dollar': 'USD', 'american dollar': 'USD', 'australian dollar': 'AUD', 'aussie dollar': 'AUD', 'canadian dollar': 'CAD', 'hong kong dollar': 'HKD', 'new zealand dollar': 'NZD', 'sri lankan rupee': 'LKR', 'nepali rupee': 'NPR', 'nepalese rupee': 'NPR', 'swiss franc': 'CHF', 'indian rupee': 'INR', 'thai baht': 'THB', 'japanese yen': 'JPY', 'malaysian ringgit': 'MYR', 'indonesian rupiah': 'IDR', 'uae dirham': 'AED' };
+  const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', franc: 'CHF', francs: 'CHF', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
+  const M_CUR2 = { 'singapore dollar': 'SGD', 'sing dollar': 'SGD', 'us dollar': 'USD', 'american dollar': 'USD', 'australian dollar': 'AUD', 'aussie dollar': 'AUD', 'canadian dollar': 'CAD', 'hong kong dollar': 'HKD', 'new zealand dollar': 'NZD', 'kiwi dollar': 'NZD', 'sri lankan rupee': 'LKR', 'nepali rupee': 'NPR', 'nepalese rupee': 'NPR', 'swiss franc': 'CHF', 'indian rupee': 'INR', 'thai baht': 'THB', 'japanese yen': 'JPY', 'malaysian ringgit': 'MYR', 'indonesian rupiah': 'IDR', 'uae dirham': 'AED' };
   const mCur2 = (T, j) => { for (const n of [3, 2]) { const ws = T.slice(j, j + n); if (ws.length === n && ws.every(x => x && x.k === 'w')) { const c = M_CUR2[ws.map(x => x.v).join(' ').replace(/s$/, '')]; if (c) return [c, n]; } } return null; };
   const M_SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100, million: 1e6 };
   const M_NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -1884,7 +1884,7 @@
   const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
   // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
   const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
-  const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?';
+  const T_NAMES = '(?:singapore|sing|us|american|australian|aussie|canadian|hong kong|new zealand|kiwi) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|francs?|won(?!\\s*\\d|\\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\\b)';
   const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
   function strip(raw) {
