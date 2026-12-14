@@ -743,10 +743,14 @@
   }
   // cities whose names are also everyday words or people's names: only a place when said like one ("in Nice", "Milan trip")
   const PLACE_AMBIG = /^(nice|ella|milan|florence|medina|nara|kandy|galle|paro)$/;
+  // 1.22: a place right before one of these is a thing you buy ("brussels sprouts", "brazil nuts", "japan jersey", "canada goose jacket")
+  const PLACE_THING = /^(sprouts?|nuts?|jerseys?|kit|shirts?|tea|oil|rum|hats?|cotton|goose|cream|fog|libre|united)$/;
   function findPlace(tt) {
     if (!PLACES) return null;
     const t = ' ' + tt.replace(NOT_PLACE, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    const tripSaid = /\b(trip|travel|travelling|traveling|holiday|vacation|tour|flights?|hotel|hostel|airbnb|visa)\b/.test(t);
     for (const [w, id, label] of PLACES) if (t.includes(' ' + w + ' ')) {
+      if (!tripSaid && PLACE_THING.test((t.slice(t.indexOf(' ' + w + ' ') + w.length + 2).split(' ')[0]) || '') && !new RegExp('\\b(?:in|at|from|to|visit|visiting|around|near|reached|landed|left)\\s+(?:the\\s+)?' + w + '\\b').test(t)) continue;
       if (PLACE_AMBIG.test(w) && !new RegExp('\\b(?:in|at|from|to|visit|visiting|around|near|reached|landed|left)\\s+(?:the\\s+)?' + w + '\\b|\\b' + w + '\\s+(?:trip|airport|station|hotel|beach)\\b').test(t)) continue; // 1.19: "a nice lunch", "lunch with Ella"
       const info = COUNTRY_INFO[id]; if (!info) continue;
       return { id, country: info.name, cur: info.cur, place: label.toLowerCase() === info.name.toLowerCase() ? null : label };

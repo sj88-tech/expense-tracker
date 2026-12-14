@@ -51,4 +51,19 @@ XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']));
   check('B111 with Travel: flight goes to Travel · Flights, no offer', n.bucket === 'travel' && n.sub === 'Flights' && !n.missing, { b: n.bucket, s: n.sub, m: n.missing });
 }
 
+/* ---------- B099: at home, buys named after places (Brussels sprouts, a Brazil jersey, Canada Goose) aren't a trip ---------- */
+{
+  XT.setRegions(['in']); XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']));
+  const ctx = { homeCountry: 'in', currency: 'INR', dollar: 'USD', homePack: 'in', tripPack: null, onTrip: false, incomeSources: ['Salary'], people: [] };
+  for (const n of ['brussels sprouts 200', 'brazil nuts 400', 'boston cream donut 150', 'manchester united jersey 3500', 'real madrid jersey 3000', 'argentina jersey 2500', 'japan jersey 2000', 'panama hat 900', 'kenya tea 300', 'morocco oil 900', 'egypt cotton bedsheet 2000', 'london fog jacket 4000', 'jamaica rum 1500', 'cuba libre 400', 'canada goose jacket 30000']) {
+    const d = XT.parseText(n, ctx);
+    check(`B099 "${n}" at home: rupees, no "Are you in…?"`, !d.away && d.currency === 'INR', { away: d.away && d.away.country, cur: d.currency });
+  }
+  // still noticed when said like a place or a trip (L083)
+  for (const [n, c] of [['brussels trip 20000', 'Belgium'], ['flights to brazil 80000', 'Brazil'], ['hotel in boston 30000', 'USA'], ['tea in kenya 300', 'Kenya'], ['coffee in tokyo 500', 'Japan'], ['japan trip 100000', 'Japan'], ['jersey shopping in madrid 3000', 'Spain']]) {
+    const d = XT.parseText(n, ctx);
+    check(`B099 …"${n}" is still noticed as ${c}`, d.away && d.away.country === c, d.away);
+  }
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);
