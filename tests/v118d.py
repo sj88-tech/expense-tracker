@@ -137,14 +137,14 @@ try:
     cd = typein(pg, 'taxi in Bangkok 300 and MRT in Singapore 2.50')
     rows = pg.locator('#quickPreview .mrow').all_inner_texts()
     check('two countries in one note: two rows, the Singapore one in S$ (cents)', len(rows) == 2 and 'S$2.50' in rows[1], [cd, rows])
-    q = 'Rupees or baht?' if 'Rupees or baht?' in cd else 'Rupees or Singapore dollars?'
-    other, mine = (1, 0) if q == 'Rupees or baht?' else (0, 1)
+    # 1.22: with several entries each question names its entry ("Taxi: rupees or baht?"); tap Rupees in the baht box
+    other, mine = 1, 0
     before = rows[other]
-    pg.click('#quickPreview [data-act=curpick][data-c=INR]'); pg.wait_for_timeout(200)
+    pg.click('#quickPreview [data-act=curpick][data-l=THB][data-c=INR]'); pg.wait_for_timeout(200)
     rows = pg.locator('#quickPreview .mrow').all_inner_texts()
-    check('…"Rupees" in the box only switches the rows of that country', rows[other] == before and rows[mine].split('\n')[-1].strip().startswith('₹'), [q, before, rows])
+    check('…"Rupees" in the box only switches the rows of that country', rows[other] == before and rows[mine].split('\n')[-1].strip().startswith('₹'), [before, rows])
     cd = card(pg)
-    check('…and each country gets its own question: "Rupees or baht?" and "Rupees or Singapore dollars?"', cd.count('Rupees or baht?') == 1 and cd.count('Rupees or Singapore dollars?') == 1 and pg.locator('#quickPreview .askbox').count() == 2, cd)
+    check('…and each country gets its own question: "Taxi: rupees or baht?" and "MRT: rupees or Singapore dollars?"', cd.count('Taxi: rupees or baht?') == 1 and cd.count('MRT: rupees or Singapore dollars?') == 1 and pg.locator('#quickPreview .askbox').count() == 2, cd)
     pg.click('#quickPreview [data-act=curpick][data-l=THB][data-c=THB]'); pg.wait_for_timeout(200)
     rows = pg.locator('#quickPreview .mrow').all_inner_texts()
     check('…baht in the first box: the taxi is ฿300, the MRT stays S$2.50', len(rows) == 2 and '฿300' in rows[0] and 'S$2.50' in rows[1], rows)

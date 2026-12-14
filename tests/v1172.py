@@ -168,8 +168,8 @@ try:
     pg.reload(); pg.wait_for_timeout(800); check('5 the card is still there after reopening', 'Welcome back from Singapore' in pg.inner_text('#app'))
     pg.click('#app [data-act=tripopen][data-id=t_s]'); pg.wait_for_timeout(150)
     check('5 See the trip opens it', 'Settle up' in pg.inner_text('#layer') and 'Hawker' in pg.inner_text('#layer'))
-    pg.click('#layer [data-act=close]'); pg.wait_for_timeout(100); pg.click('#app [data-act=welcomex]'); pg.wait_for_timeout(100)
-    check('5 ✕ dismisses it for good', 'Welcome back' not in pg.inner_text('#app'))
+    pg.click('#layer [data-act=close]'); pg.wait_for_timeout(100); pg.click('#needsYou [data-act=nyx][data-k^="welcome:"]'); pg.wait_for_timeout(500)
+    check('5 ✕ dismisses it', 'Welcome back' not in pg.inner_text('#app'))
     pg.reload(); pg.wait_for_timeout(800); check('5 …even after reopening', 'Welcome back' not in pg.inner_text('#app'))
     # offline and a failed sync
     pg.evaluate("(()=>{const s=JSON.parse(localStorage.xt_settings);s.sheetUrl='"+URL+"';localStorage.xt_settings=JSON.stringify(s)})()"); pg.reload(); pg.wait_for_timeout(1200)

@@ -68,11 +68,11 @@ try:
     pg.reload(); pg.wait_for_timeout(400)
 
     # ---- recap card on Home (first week of December -> November recap) ----
-    card = pg.locator('#app [data-act=recap]')
-    check('recap card shown', card.count() == 1 and 'November recap is ready' in card.inner_text())
+    card = pg.locator('#recapCard')  # 1.22: a Needs-you card, with See it, ✕ and Remind me later
+    check('recap card shown', card.count() == 1 and 'November recap is ready' in card.inner_text() and card.locator('[data-act=recap]').count() == 1)
     print('card:', card.inner_text().replace('\n', ' / '))
     check('card counts things worth a look', '2 things worth a look' in card.inner_text())
-    card.click(); pg.wait_for_timeout(600)
+    card.locator('[data-act=recap]').click(); pg.wait_for_timeout(600)
     r = pg.inner_text('.overlay')
     print('recap:', r.replace('\n', ' / ')[:500])
     check('spent this month', '₹12,000' in r)

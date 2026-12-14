@@ -96,12 +96,39 @@
   function rateFor(c) {
     if (!c || c === HOME()) return 1;
     if (settings.ratesFor && settings.ratesFor !== HOME()) return null; // looked up for another home currency
+    const my = myRate(c); if (my) return my.rate; // 1.22: a rate you typed is kept until you clear it or tap "Use today's rate"
     const r = settings.rates && settings.rates[c]; if (r && r > 0) return r;
     if (c === 'USD' && HOME() === 'INR' && settings.usdRate) return settings.usdRate;
     return null;
   }
   // the home currency changed (setup, a restore, Settings): rates kept for the old one are wrong now
-  function homeRates() { if (settings.ratesFor === HOME()) return; settings.rates = {}; settings.ratesFor = HOME(); settings.rateDate = null; }
+  function homeRates() { if (settings.ratesFor === HOME()) return; settings.rates = {}; settings.ratesFor = HOME(); settings.rateDate = null; settings.myRates = {}; settings.ratesLive = {}; }
+  // 1.22 (the owner's call): rates you type, per currency: { USD: { rate, at } }, kept across the daily lookup
+  function myRate(c) { const m = settings.myRates && settings.myRates[c]; return m && m.rate > 0 && settings.ratesFor === HOME() ? m : null; }
+  const RATE_OLD = 7 * 864e5;
+  const oldRates = () => Object.keys(settings.myRates || {}).filter(c => c !== HOME() && myRate(c) && Date.now() - (myRate(c).at || 0) >= RATE_OLD);
+  // back to today's looked-up rate (fetched now if there isn't one yet)
+  async function rateToday(c) {
+    const my = myRate(c); if (!my) return;
+    let live = (settings.ratesLive || {})[c];
+    if (!(live > 0)) { await fetchRates([c]); live = (settings.ratesLive || {})[c]; }
+    if (!(live > 0)) { snack('Couldn’t get today’s rate. Check your connection and try again.', 'warn'); return; }
+    const prev = { my: Object.assign({}, my), rate: (settings.rates || {})[c], usd: settings.usdRate, trips: (settings.trips || []).filter(t => t.currency === c && t.rateManual).map(t => t.id) };
+    settings.myRates = Object.assign({}, settings.myRates); delete settings.myRates[c];
+    settings.rates = Object.assign({}, settings.rates, { [c]: live }); if (c === 'USD' && HOME() === 'INR') settings.usdRate = live;
+    for (const t of settings.trips || []) if (t.currency === c) delete t.rateManual;
+    const tr = activeTrip(); if (tr && tr.currency === c) delete tr.rateManual;
+    settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings(layer.sec); sync(false);
+    setUndo(() => { settings.myRates = Object.assign({}, settings.myRates, { [c]: prev.my }); settings.rates = Object.assign({}, settings.rates, { [c]: prev.rate }); settings.usdRate = prev.usd; for (const t of settings.trips || []) if (prev.trips.includes(t.id)) t.rateManual = true; const a = activeTrip(); if (a && prev.trips.includes(a.id)) a.rateManual = true; settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings(layer.sec); });
+    undoSpot = null; snack(`Using today’s rate: ${curSym(HOME())}${live} per 1 ${c}`, 'undo');
+  }
+  // a line under the rate boxes in Settings → Money & travel (and a trip's rate)
+  function myRateLine(c) {
+    const my = myRate(c); if (!my) return '';
+    const old = Date.now() - (my.at || 0) >= RATE_OLD;
+    const when = my.at ? niceDay(ymd(new Date(my.at))).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '') : '';
+    return `<div class="small ${old ? '' : 'muted'}" data-rateline="${esc(c)}" style="margin-top:-8px;line-height:1.5;${old ? 'color:var(--warn)' : ''}">${old ? `Your ${esc(c)} rate is a week old. ` : `Your own ${esc(c)} rate${when ? ', typed ' + esc(when) : ''}. `}<button class="link" data-act="ratetoday" data-c="${esc(c)}" style="padding:0;min-height:0;${old ? 'color:var(--warn);' : ''}text-decoration:underline;text-underline-offset:3px">Use today’s rate${old ? '?' : ''}</button></div>`;
+  }
   const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD', 'TWD', 'BND', 'FJD', 'XCD', 'BSD', 'BBD', 'BZD', 'GYD', 'JMD', 'LRD', 'NAD', 'SBD', 'SRD', 'TTD']); // every trip country whose money is a dollar
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
@@ -370,7 +397,7 @@
         </div>
         <div style="text-align:center;margin-top:2px"><button class="link" data-act="capture" data-m="type" style="text-decoration:underline;text-underline-offset:3px">or type it</button></div>
       </div>
-      ${(() => { const n = [siriHomeCard(), billsHomeCard(), homeCards(), awayCards(), recapCard(), backupCard()].filter(x => x && x.trim()).join(''); return n ? `<div class="col" id="needsYou" style="gap:10px"><h2>Needs you</h2>${n}</div>` : ''; })()}
+      ${(() => { const n = [sheetCard(), backupCard(), siriHomeCard(), billsHomeCard(), homeCards(), awayCards(), recapCard(), rateCard()].filter(x => x && x.trim()).join(''); return n ? `<div class="col" id="needsYou" style="gap:10px"><h2>Needs you</h2>${n}</div>` : ''; })()}
       <div>
         <div class="between"><h2>This month</h2><button class="slink" data-act="limits">Budgets${ICON.chev}</button></div>
         ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to give it a monthly budget, and Sterling warns you at 90% and when you go over.</div>`}
@@ -533,9 +560,8 @@
   function recapCard() {
     const m = recapMonth(); if (!m || settings.recapSeen === m) return '';
     const r = recapData(m);
-    return `<button class="card row" data-act="recap" data-m="${m}" style="gap:12px;width:100%;text-align:left;background:#111A24;border-color:#2C3E52;padding:12px 14px;color:#CFE3F7">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9CC3E8" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 15v-3M12 15V9M16 15v-5"/></svg>
-      <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">Your ${MONTHS[Number(m.slice(5)) - 1]} recap is ready</span><span class="small muted">${money(r.spend)} spent${r.look.length ? ` · ${r.look.length} thing${r.look.length === 1 ? '' : 's'} worth a look` : ''}</span></span><span class="muted">${ICON.chev}</span></button>`;
+    return nyCard({ key: 'recap:' + m, cls: 'blue', ic: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9CC3E8" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 15v-3M12 15V9M16 15v-5"/></svg>',
+      title: `Your ${MONTHS[Number(m.slice(5)) - 1]} recap is ready`, sub: `${money(r.spend)} spent${r.look.length ? ` · ${r.look.length} thing${r.look.length === 1 ? '' : 's'} worth a look` : ''}`, go: 'See it', act: 'recap', data: { m }, id: 'recapCard' });
   }
   const insightHtml = ins => ins ? `<div class="card row" style="gap:10px;align-items:flex-start"><span style="color:var(--plat)">✨</span><span style="font-size:14px;line-height:1.5">${esc(ins)}</span></div>` : '';
   // 1.19: the recap lists what your answers left out, so a wrong one is one tap to fix
@@ -1039,10 +1065,10 @@
   }
 
   function billsHomeCard() {
-    const due = billsDueNow(); if (!due.length) return '';
-    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket), bm = billMonth(b); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
-      <div class="grow"><div class="t">${esc(b.name)} · <span class="num">${billAmt(b)}</span></div><div class="s">${billWhen(b)}${b.about ? ' · check the amount' : ''}</div>
-      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}" data-m="${bm}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" data-m="${bm}" style="min-height:36px;padding:0 12px;font-size:13px">${billSkipLabel(bm) || 'Not this month'}</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
+    const due = billsDueNow().filter(b => !nyHidden(`bill:${b.id}:${billMonth(b)}`)); if (!due.length) return '';
+    return `<div class="col" id="billsDue" style="gap:8px">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket), bm = billMonth(b);
+      return nyCard({ key: `bill:${b.id}:${bm}`, cls: 'grey', extra: 'item', ic: `<span class="badge" style="background:${alpha(bi.color, .14)};width:30px;height:30px">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 16)}</span>`,
+        title: `${esc(b.name)} · <span class="num">${billAmt(b)}</span>`, sub: `${billWhen(b)}${b.about ? ' · check the amount' : ''} · ${esc(bi.label)}`, go: 'Log it', act: b.about ? 'billopen' : 'billlog', data: { id: b.id, m: bm } }); }).join('')}</div>`;
   }
   /* ---------- Stats → Bills ---------- */
   function billRow(b) {
@@ -1469,12 +1495,11 @@
     return { zone: now, c };
   }
   function awayCards() {
+    const PLANE = '<span style="font-size:17px;color:#9CC3E8">✈</span>';
     const p = plannedDue();
-    if (p) return `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div><div style="font-weight:600;color:#CFE3F7">✈ Your ${esc(p.place || p.country)} trip starts ${p.start === todayYmd() ? 'today' : 'on ' + esc(dayLabel(p.start))}</div><div class="small muted" style="margin-top:4px">Turn on travel mode? Amounts you say will be in ${esc(p.currency)}.</div></div>
-      <div class="row" style="gap:8px"><button class="btn" data-act="tripgo" data-id="${esc(p.id)}" style="flex:1;min-height:42px;font-size:14px">Start travel mode</button><button class="btn ghost" data-act="tripgolater" data-id="${esc(p.id)}" style="flex:1;min-height:42px;font-size:14px">Not yet</button></div></div>`;
+    if (p) return nyCard({ key: 'tripgo:' + p.id, cls: 'blue', ic: PLANE, title: `Your ${esc(p.place || p.country)} trip starts ${p.start === todayYmd() ? 'today' : 'on ' + esc(dayLabel(p.start))}`, sub: `Turn on travel mode? Amounts you say will be in ${esc(p.currency)}.`, go: 'Start travel mode', act: 'tripgo', data: { id: p.id } });
     const z = awayTz();
-    if (z) return `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div><div style="font-weight:600;color:#CFE3F7">✈ Travelling${z.c ? ' in ' + esc(z.c[1]) : ''}?</div><div class="small muted" style="margin-top:4px">Your phone is on ${esc(z.c ? z.c[1] : z.zone.split('/').pop().replace(/_/g, ' '))} time.</div></div>
-      <div class="row" style="gap:8px"><button class="btn" data-act="tzstart" style="flex:1;min-height:42px;font-size:14px">Start a trip</button><button class="btn ghost" data-act="tzno" style="flex:1;min-height:42px;font-size:14px">Not travelling</button></div></div>`;
+    if (z) return nyCard({ key: 'tz:' + z.zone, cls: 'blue', ic: PLANE, title: `Travelling${z.c ? ' in ' + esc(z.c[1]) : ''}?`, sub: `Your phone is on ${esc(z.c ? z.c[1] : z.zone.split('/').pop().replace(/_/g, ' '))} time.`, go: 'Start a trip', act: 'tzstart' });
     return '';
   }
 
@@ -2293,6 +2318,14 @@
     if (d.math) d.mathOf = d.amount;
     const bw = (d.type === 'expense' || d.type === 'investment') && !d.flowAsk && !d.flowSet && !d.fromScan ? billWords(text) : null; // 1.21
     if (bw) { d.billAsk = Object.assign(bw, { on: true }); const tt = stripBillWords(d.title); if (tt) d.title = tt; }
+    // 1.22 (the owner's call): said as a bill, "on the 25th" is only the due day; this payment is dated today,
+    // unless another day was said too ("Netflix 649 every month on the 25th, paid yesterday")
+    if (bw && bw.day) {
+      const rest = String(text || '').replace(/\b(?:on|by)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b/gi, ' ').replace(/\b\d{1,2}(?:st|nd|rd|th)\b/gi, ' ');
+      let other = null; try { other = parseText(rest, draftCtx()).date; } catch (_) {}
+      d.date = other || ymd(sayDay());
+    }
+    whoDetect(d, text);
     wantRate(d);
     return d;
   }
@@ -2754,6 +2787,56 @@
     else if (quickDraft) renderQuick(quickDraft);
   }
   // 1.19: the yellow note for a card bill, an EMI, cash or a wallet: on the card, or under its own row in a list
+  /* ---------- 1.22 (the owner's calls): two questions on the check card ---------- */
+  // "Settled with Rahul 500": the way People shows (he owes you: he paid you; you owe him: you paid him), and the card says which way.
+  // "Rahul paid 500 for lunch" (no split said): Not my spending · I owe Rahul · I'll pay my half.
+  // A pick re-reads the note as if you'd said it that way, so it saves exactly like those words would.
+  function whoDetect(d, text) {
+    if (d.whoAsk || d.type !== 'expense' || d.split || d.splitN || d.amount == null) return;
+    const t = String(text || '');
+    // "settled with X" / "settled up with X", or "settled X" when X is someone you know
+    const sm = t.match(/\bsettled?\s+(?:up\s+)?with\s+([A-Za-z][A-Za-z.'-]{1,30})\b/i) || (m => m && people().some(p => personKey(p) === personKey(m[1])) ? m : null)(t.match(/\bsettled?\s+(?:up\s+)?([A-Za-z][A-Za-z.'-]{1,30})\b/i));
+    if (sm && !/^(?:up|with|the|a|my|it|bill|card|account|loan|him|her|them)$/i.test(sm[1])) {
+      const known = people().find(p => personKey(p) === personKey(sm[1]));
+      const name = known || sm[1].charAt(0).toUpperCase() + sm[1].slice(1);
+      const p = loanBook()[personKey(name)], net = p ? p.net : 0;
+      d.whoAsk = { kind: 'settle', person: name, base: t, net, pick: net > 0.5 ? 'in' : 'out' };
+      whoApply(d, d.whoAsk.pick, true); return;
+    }
+    // someone else paid, and nothing says how to share it
+    let payer = null;
+    try { const sp = parseText(t + ' split 2 ways', draftCtx()); payer = sp && sp.splitN && sp.splitN.payer && !/^(?:you|i|me|we)$/i.test(sp.splitN.payer) ? sp.splitN.payer : null; } catch (_) {}
+    if (payer && new RegExp('\\b' + payer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+paid\\b', 'i').test(t)) d.whoAsk = { kind: 'paidfor', person: payer, base: t, pick: null };
+  }
+  function whoApply(d, pick, first) {
+    const w = d.whoAsk; if (!w) return d;
+    const amt = d.currency && d.currency !== HOME() ? `${d.amount} ${d.currency}` : String(d.amount);
+    let n = null;
+    if (w.kind === 'settle') n = parseText(pick === 'in' ? `${w.person} paid me back ${amt}` : `paid ${w.person} back ${amt}`, draftCtx());
+    else if (pick === 'owe') n = parseText(`borrowed ${amt} from ${w.person}`, draftCtx());
+    else if (pick === 'half') n = parseText(w.base + ' split 2 ways', draftCtx());
+    else if (pick === 'none') n = Object.assign(parseText(w.base, draftCtx()), { type: 'transfer', bucket: 'transfers', sub: null });
+    if (!n) return d;
+    const keep = { date: d.date, currency: d.currency, rate: d.rate, trip: d.trip, tripTag: d.tripTag, tripTouched: d.tripTouched, away: d.away, fromQuick: d.fromQuick, raw: d.raw, note: d.note };
+    for (const k of ['type', 'bucket', 'sub', 'person', 'split', 'splitN', 'paidBy']) d[k] = n[k] == null ? null : n[k];
+    if (w.kind === 'paidfor') { const what = String(parseText(w.base, draftCtx()).title || ''); d.title = pick === 'none' ? (what ? `${what} · ${w.person} paid` : `${w.person} paid`) : pick === 'owe' ? `Borrowed from ${w.person}` : (what || n.title); if (pick === 'owe' && what && !keep.note) keep.note = what; }
+    else d.title = n.title;
+    Object.assign(d, keep); d.amount = d.amount == null ? n.amount : d.amount;
+    if (pick === 'half') { const sp = parseText(w.base + ' split 2 ways', draftCtx()); d.splitN = sp.splitN; d.split = null; }
+    w.pick = pick; if (!first) w.touched = true;
+    d.warnPerson = false; d.warnBucket = false;
+    return d;
+  }
+  function whoBox(d, i) {
+    const w = d && d.whoAsk; if (!w || d.off || d.ph) return '';
+    const a = d.currency !== HOME() ? fmtCur(d.currency, d.amount) : money2(d.amount), P = esc(w.person);
+    const opt = (v, b, sub) => `<button class="askopt${w.pick === v ? ' on' : ''}" data-act="whopick" data-i="${i}" data-v="${v}" aria-pressed="${w.pick === v}"><b>${b}</b><span>${sub}</span></button>`;
+    if (w.kind === 'settle') {
+      const why = w.net > 0.5 ? `People shows ${P} owes you ${money2(w.net)}.` : w.net < -0.5 ? `People shows you owe ${P} ${money2(-w.net)}.` : `People shows nothing open with ${P}.`;
+      return `<div class="askbox whobox" id="whoBox" role="group" aria-label="Which way?"><div class="q">Settled with ${P}: which way?</div><div class="small" style="color:#C9BFA6;line-height:1.5;margin:-2px 0 4px">${why}</div>${opt('in', `${P} paid you ${a}`, 'Got back · not spending')}${opt('out', `You paid ${P} ${a}`, 'Paid back · not spending')}</div>`;
+    }
+    return `<div class="askbox whobox" id="whoBox" role="group" aria-label="Did ${P} pay for you?"><div class="q">Did ${P} pay for you?</div>${opt('none', 'Not my spending', `${P} treated you · not in your spending`)}${opt('owe', `I owe ${P}`, `${a}, to pay back`)}${opt('half', 'I’ll pay my half', `${money2(d.amount / 2)} spending, and you owe ${P} that`)}</div>`;
+  }
   function flowBox(d, i, name) {
     const f = d && d.flowAsk; if (!f || d.off || d.ph) return '';
     const a = d.amount == null ? '' : d.currency !== HOME() ? fmtCur(d.currency, d.amount) : money2(d.amount);
@@ -2784,7 +2867,7 @@
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
     const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
     const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
-    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}${flowBox(d, -1)}${billAskBox(d, -1)}
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}${flowBox(d, -1)}${whoBox(d, -1)}${billAskBox(d, -1)}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -2842,7 +2925,7 @@
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings') ? esc(statusOf(d)[0]) : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
-          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(niceDay(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
+          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(niceDay(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${d.split ? `<span class="s" style="color:var(--warn)">Split · ${esc(d.split.person)} owes you ${money2(d.split.share || 0)}</span>` : d.splitN ? `<span class="s" style="color:var(--warn)">Split ${d.splitN.n} ways</span>` : ''}${mathLine(d)}</span>
           <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}${d.billAsk && billAskBox(d, i) ? `<div class="mflow">${billAskBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
     }).join('');
     const lead = on.find(d => d.away) || {};
@@ -2850,7 +2933,7 @@
       <div class="between"><div class="num" style="font-size:22px;font-weight:500;color:var(--bright)">${plural(on.length, 'entry', 'entries')}${known ? ' · ' + money2(tots.reduce((a, v) => a + v, 0)) : ''}</div></div>
       <div class="list mlist">${rows}</div>
       ${awayLine(lead)}
-      ${list.some(d => d.fromScan || d.ph) ? '' : '<button class="mone" data-act="manyone">Make it one entry</button>'}
+      ${list.some(d => d.fromScan || d.ph || d.split || d.splitN) ? '' : '<button class="mone" data-act="manyone">Make it one entry</button>'}
       <button class="btn" data-act="quicksave" style="min-height:46px;font-size:15px"${on.length ? '' : ' disabled'}>${needs ? `Fix ${needs === 1 ? 'it' : needs} & save` : `Save ${on.length === 1 ? 'it' : 'all ' + on.length}`}</button>
     </div>`;
     setCapUI();
@@ -2929,6 +3012,7 @@
   function quickSave() {
     if (quickMany) { saveMany(); return; }
     const d = quickDraft; if (!d) return;
+    if (d.whoAsk && !d.whoAsk.pick) { fieldError('#whoBox', `Pick one first: did ${d.whoAsk.person} pay for you?`); return; }
     if (whereWait(d)) { fieldError('#where' + (d.scanN || 0), 'Pick where this bill is from first'); return; }
     if (d.splitN && !(splitState(d) || {}).ok && d.amount != null) { fieldError('#splitBox', (splitState(d) || {}).need || 'Finish the split'); return; }
     if (d.amount != null && d.currency !== HOME() && !(d.rate > 0)) { d.rate = rateFor(d.currency) || null; if (!d.rate) { draft = d; editingId = null; openReview(); fieldError('#f_rate', `Add the ${d.currency} rate`); return; } }
@@ -2959,7 +3043,7 @@
     transfer: ['Not spending', '#C9CDD2', 'var(--line)']
   };
   // 1.19: "Card bill · not spending", "Savings · not spending"
-  const statusOf = d => d.type === 'transfer' ? [(d.sub === 'Between accounts' ? 'Transfer' : d.sub || 'Transfer') + ' · not spending', '#C9CDD2', 'var(--line)']
+  const statusOf = d => d.type === 'transfer' && d.whoAsk && d.whoAsk.pick === 'none' ? [`Paid by ${d.whoAsk.person} · not spending`, '#C9CDD2', 'var(--line)'] : d.type === 'transfer' ? [(d.sub === 'Between accounts' ? 'Transfer' : d.sub || 'Transfer') + ' · not spending', '#C9CDD2', 'var(--line)']
     : d.type === 'investment' && d.sub === 'Savings' ? ['Savings · not spending', '#C9CDD2', 'var(--line)'] : STATUS[d.type];
   function openReview() {
     layer = { kind: 'review' }; deleteArmed = false;
@@ -3514,7 +3598,7 @@
       <div class="list">
         ${settingsRow('buckets', '▦', 'Buckets, income & budgets', `${BUCKETS.length} bucket${BUCKETS.length === 1 ? '' : 's'} · ${settings.incomeSources.length} income source${settings.incomeSources.length === 1 ? '' : 's'}${nLim ? ` · ${nLim} budget${nLim === 1 ? '' : 's'}` : ''}`)}
         ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
-        ${settingsRow('sheet', '⇅', 'Backup', backupSummary(), !!(backupDue() && backupDue().late))}
+        ${settingsRow('sheet', '⇅', 'Backup' + (backupHiddenDot() ? '<span class="dot" aria-label="needs you"></span>' : ''), backupSummary(), !!(backupDue() && backupDue().late) || !!sheetStuck())}
         ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
         ${settingsRow('siri', '◉', 'Siri', !settings.sheetUrl ? 'Needs the Google Sheet copy' : siriScriptOld() ? 'Update your sheet script first' : siriNotes().length ? plural(siriNotes().length, 'note', 'notes') + ' waiting' : 'Say “Hey Siri, Sterling”', !!(settings.sheetUrl && siriScriptOld()))}
         ${settingsRow('advanced', '⋯', 'Advanced', 'Your name, quick open, learned words')}
@@ -3568,42 +3652,58 @@
       <div class="cap">Home currency</div>
       <div class="list">
         <div class="field"><label>Home</label><select id="homeCountry">${COUNTRIES.map(c => `<option value="${c[0]}" ${settings.homeCountry === c[0] ? 'selected' : ''}>${esc(c[1])} · ${c[2]}</option>`).join('')}</select></div>
-        ${[...new Set(['USD', t && t.currency].filter(c => c && c !== HOME()))].map(c => `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${c}</label><input data-rate="${c}" inputmode="decimal" value="${esc(rateFor(c) || '')}" placeholder="rate"></div>`).join('')}
+        ${[...new Set(['USD', t && t.currency, ...Object.keys(settings.myRates || {})].filter(c => c && c !== HOME()))].map(c => `<div class="field"><label>${esc(curSym(HOME()).trim())} per 1 ${c}</label><input data-rate="${c}" inputmode="decimal" value="${esc(rateFor(c) || '')}" placeholder="rate"></div>`).join('')}
       </div>
-      <div class="small muted" style="margin-top:-8px;line-height:1.5">${settings.rateDate ? 'Rates from ' + esc(settings.rateDate === todayYmd() ? 'today' : niceDay(settings.rateDate).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '')) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies convert at daily rates; type a rate to use your own.</div>
+      ${[...new Set(['USD', t && t.currency, ...Object.keys(settings.myRates || {})].filter(c => c && c !== HOME()))].map(myRateLine).join('')}
+      <div class="small muted" style="margin-top:-8px;line-height:1.5">${settings.rateDate ? 'Rates from ' + esc(settings.rateDate === todayYmd() ? 'today' : niceDay(settings.rateDate).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '')) + '. ' : ''}Totals are kept in ${esc(HOME())}. Other currencies convert at daily rates; type a rate to use your own (it stays until you clear the box).</div>
       <div class="cap" style="margin-top:6px">Travel</div>
       ${t ? `<button class="card row" data-act="trip" style="text-align:left;width:100%;border-color:#2C3E52;background:#111A24;gap:12px"><span style="font-size:20px">✈</span><span style="flex:1"><span style="display:block;font-weight:600;color:#CFE3F7">${esc(t.country)} · day ${tripDays(t).day}</span><span class="small muted">${money(tripSpend(t.id))} so far · logging in ${esc(t.currency)}</span></span><span class="muted">${ICON.chev}</span></button>`
         : `<button class="btn ghost" data-act="trip">✈ Start a trip</button><div class="small muted" style="margin-top:-8px;line-height:1.5">While travelling, amounts use the local currency and trip spending is tagged to the trip.</div>`}
       ${past.length ? `<div class="cap" style="margin-top:4px">Past trips</div><div class="list">${past.map(x => `<button class="triprow" data-act="tripopen" data-id="${esc(x.id)}"><span>✈</span><span class="grow" style="flex:1;min-width:0"><span style="display:block;font-size:14px">${esc(x.name || x.country)}</span><span class="small muted">${esc(tripRange(x))} · ${tripCount(x.id)} expense${tripCount(x.id) === 1 ? '' : 's'}</span></span><span class="num small">${money(tripSpend(x.id))}</span><span class="muted">${ICON.chev}</span></button>`).join('')}</div>` : ''}`;
     } else if (sec === 'sheet') {
-      const d = backupDue(); const n = (settings.unbacked || []).length; const mode = backupRemind();
+      // 1.22: with a Google Sheet, it is your main copy and comes first; the iCloud file is an optional extra (Off or Monthly).
+      // Without one: the file first, then the offer of a live copy in Google Sheets.
+      const d = backupDue(); const n = (settings.unbacked || []).length; const mode = backupRemind(); const st = sheetStuck(); const on = !!settings.sheetUrl;
       const radio = (k, t, h) => `<button class="radio ${mode === k ? 'on' : ''}" data-act="remind" data-m="${k}" role="radio" aria-checked="${mode === k}"><span class="o"></span><span class="grow"><span style="display:block;font-size:15px">${t}</span><span class="small muted">${h}</span></span></button>`;
-      body = `${head('Backup')}
-      <div class="card">
-        <div class="between"><span class="small muted">Last backup</span><span class="small" style="color:${d && d.late ? 'var(--warn)' : 'var(--muted)'}">${settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet'}</span></div>
-        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : settings.sheetUrl ? 'aren’t in a backup file yet. Your Google Sheet has a copy' : 'live only on this phone'}.`}</div>
+      const lastFile = settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet';
+      // a critical card taken off Home still shows here
+      const nudge = !on && nyHidden('backup') && d ? `<div class="nyc ${d.late ? 'amber' : 'blue'}" id="backupNudge" style="padding-right:16px"><div class="top"><span class="ic">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : d.late ? d.days + ' days not backed up' : 'Back up today'}</b><span class="s">Off Home for now. It comes back there in a few days if it’s still not done.</span></span></div></div>` : '';
+      const fileCard = on ? `<div class="card" id="fileCard">
+        <div style="font-size:15px;color:var(--bright);font-weight:600">Extra copy on iCloud Drive <span class="pill2">optional</span></div>
+        <div class="small muted" style="margin-top:6px;line-height:1.5">A file you keep yourself, in case you ever lose access to your Google account. Once a month is plenty.</div>
+        <button class="btn ghost" data-act="backup" style="margin-top:12px">${DOC_ICON} Save a file now</button>
+        <div class="small muted" style="margin-top:8px">Last file: ${esc(lastFile)}</div>
+<div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
+      </div>` : `<div class="card" id="fileCard">
+        <div class="between"><span class="small muted">Last backup</span><span class="small" style="color:${d && d.late ? 'var(--warn)' : 'var(--muted)'}">${esc(lastFile)}</span></div>
+        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : 'live only on this phone'}.`}</div>
         <button class="btn" data-act="backup" style="margin-top:14px">${DOC_ICON} Back up now</button>
-        <div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
-      </div>
-      <div><div class="cap" style="margin-bottom:8px">Remind me</div><div class="list" role="radiogroup">${radio('daily', 'Daily, when something’s new', 'Recommended. Only on days you logged something.')}${radio('weekly', 'Weekly', 'If anything changed in the last week')}${radio('off', 'Off', settings.sheetUrl ? 'Your Google Sheet keeps a live copy' : 'You back up when you want')}</div></div>
-      <div class="list">
-        <label class="item" style="cursor:pointer"><span class="grow"><span style="display:block;font-size:15px">Restore from a backup file</span><span class="small muted">Adds anything missing, never duplicates</span></span><span class="muted">${ICON.chev}</span><input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
-        <button class="item" data-act="csv"><span class="grow"><span style="display:block;font-size:15px">Download as a spreadsheet (CSV)</span><span class="small muted">Opens in Excel or Numbers</span></span><span class="muted">${ICON.chev}</span></button>
-      </div>
-      <details class="card" id="sheetBox" ${settings.sheetUrl || ui.sheetOpen ? 'open' : ''}><summary style="cursor:pointer;font-size:15px">Google Sheet copy <span class="small muted">· optional</span></summary>
+<div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
+      </div>`;
+      const remind = on
+        ? `<div><div class="cap" style="margin-bottom:8px">Remind me to save a file</div><div class="list" role="radiogroup">${radio('off', 'Off', 'Recommended: your Google Sheet keeps a live copy')}${radio('monthly', 'Monthly', 'Early in the month, if anything changed')}</div></div>`
+        : `<div><div class="cap" style="margin-bottom:8px">Remind me</div><div class="list" role="radiogroup">${radio('daily', 'Daily, when something’s new', 'Recommended. Only on days you logged something.')}${radio('weekly', 'Weekly', 'If anything changed in the last week')}${radio('off', 'Off', 'You back up when you want')}</div></div>`;
+      const sheetBox = `      <details class="card" id="sheetBox" ${settings.sheetUrl || ui.sheetOpen ? 'open' : ''}><summary style="cursor:pointer;font-size:15px">${settings.sheetUrl ? `<span class="between" style="display:inline-flex;width:calc(100% - 20px);vertical-align:middle"><span style="color:var(--bright);font-weight:600">Google Sheet</span><span class="pill2${st ? ' warn' : ''}">Your main copy</span></span>` : '<span style="color:var(--bright);font-weight:600">Get a live copy in Google Sheets</span>'}</summary>
         ${settings.sheetUrl ? `
-          <div style="color:var(--good);font-weight:600;margin-top:12px">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
+          ${st ? `<div style="color:var(--warn);font-weight:600;margin-top:12px" id="sheetState">${esc(sheetStuckLine(st).replace('Your Google Sheet hasn’t updated', 'Not updated'))}</div><div class="small muted" style="margin-top:4px;line-height:1.5">${plural(st.n, 'change', 'changes')} waiting. Usually it’s just the connection; Sync now tries again.${nyHidden('sheet') ? ' Off Home for now; it comes back if this doesn’t clear.' : ''}</div>`
+          : `<div style="color:var(--good);font-weight:600;margin-top:12px" id="sheetState">✓ Connected to your Google Sheet · up to date</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>`}
         ${scriptOld() ? `<div id="setScript" style="margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid #2C3E52;background:#111A24"><div style="color:#CFE3F7;font-weight:600;font-size:14px">Sheet script update</div>
           <div class="small muted" style="margin-top:3px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div><div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP_TXT()}</div>
           <button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button></div>`
         : (settings.scriptV || 0) >= scriptWant() ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
           <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
           <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
-        : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Only if you want an automatic live copy and a dashboard on your laptop. Sterling doesn’t need it for anything else. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
+        : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Every entry saved there automatically, so no reminders to back up, plus a dashboard on your laptop. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
           ${sheetSteps('guideUrl', 'guide_connect')}`}
         ${settings.sheetUrl ? `<div class="small muted" style="margin-top:12px;line-height:1.5">If you ever delete Sterling from your home screen or move to a new phone, nothing in your sheet is lost. Add Sterling again and tap <b style="color:var(--text)">Restore from your Google Sheet</b> on the first screen.</div>${FIND_LINK.replace('Can’t find your sheet link?', 'Where’s my sheet link?')}` : ''}
         <div class="warnbox" style="margin-top:12px">Keep your sheet link private: anyone who has it can read and add to your entries. Backup files contain it too, so don’t share them.</div>
       </details>`;
+      body = `${head('Backup')}
+      ${nudge}${on ? sheetBox + fileCard + remind : fileCard + remind + sheetBox}
+      <div class="list">
+        <label class="item" style="cursor:pointer"><span class="grow"><span style="display:block;font-size:15px">Restore from a backup file</span><span class="small muted">Adds anything missing, never duplicates</span></span><span class="muted">${ICON.chev}</span><input type="file" id="restore" accept=".json,application/json" style="display:none"></label>
+        <button class="item" data-act="csv"><span class="grow"><span style="display:block;font-size:15px">Download as a spreadsheet (CSV)</span><span class="small muted">Opens in Excel or Numbers</span></span><span class="muted">${ICON.chev}</span></button>
+      </div>`;
     } else if (sec === 'gemini') {
       const sw = (k, name, hint) => { const on = settings[k] !== false; return `<div class="item" style="padding:12px 16px"><span class="grow"><span class="t" style="display:block;font-size:15px;white-space:normal">${name}</span><span class="s" style="display:block;white-space:normal">${hint}</span></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${name}" data-act="aitog" data-k="${k}"><span></span></button></div>`; };
       const GCLOUD_URL = 'https://console.cloud.google.com/apis/credentials';
@@ -4181,9 +4281,11 @@
   function backupSummary() {
     const d = backupDue();
     const last = settings.lastBackup ? (ymd(new Date(settings.lastBackup)) === todayYmd() ? 'Backed up today' : 'Last backup ' + dayLabel(ymd(new Date(settings.lastBackup))).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '')) : 'Not backed up yet';
-    return (d && d.late ? `<span style="color:var(--warn)">${esc(last)}</span>` : esc(last)) + (settings.sheetUrl ? ' · Google Sheet on' : '');
+    if (settings.sheetUrl) { const st = sheetStuck(); return st ? `<span style="color:var(--warn)">Google Sheet · ${esc(sheetStuckLine(st).replace('Your Google Sheet hasn’t updated', 'not updated'))}</span>` : 'Google Sheet · up to date'; } // 1.22: the sheet is your main copy
+    return d && d.late ? `<span style="color:var(--warn)">${esc(last)}</span>` : esc(last);
   }
-  const backupRemind = () => settings.backupRemind || (settings.sheetUrl ? 'off' : 'daily');
+  // 1.22: with your Google Sheet connected, the file is an extra copy: Off or Monthly (an earlier Daily/Weekly turns itself off)
+  const backupRemind = () => settings.sheetUrl ? (settings.backupRemind === 'monthly' ? 'monthly' : 'off') : (settings.backupRemind === 'monthly' ? 'weekly' : settings.backupRemind || 'daily');
   // null = nothing to ask; otherwise how many entries aren't in a backup file yet and since when
   function backupDue() {
     const mode = backupRemind(); const n = (settings.unbacked || []).length;
@@ -4193,19 +4295,108 @@
     const days = Math.round((fromYmd(todayYmd()) - fromYmd(ymd(new Date(last || settings.unbackedSince || now)))) / DAY);
     if (mode === 'daily' && last && days === 0) return null;
     if (mode === 'weekly' && days < 7) return null;
+    if (mode === 'monthly') { if (last && ymd(new Date(last)).slice(0, 7) === todayYmd().slice(0, 7)) return null; return { n, days, late: false, never: !last, file: true }; }
     return { n, days, late: days >= 7, never: !last };
   }
   const DOC_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>';
   function backupCard() {
     const d = backupDue(); if (!d) return '';
     const n = `${d.n} ${d.n === 1 ? 'entry' : 'entries'}`;
-    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} ${settings.sheetUrl ? 'not in a backup file yet' : 'live only on this phone'}</span></span><span class="go">Back up</span></button>`;
-    return `<button class="bk due" data-act="backup"><span style="color:#9CC3E8">${DOC_ICON}</span><span class="grow"><b>Back up today</b><span class="small" style="color:#9CC3E8">${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive</span></span><span class="go">Back up</span></button>`;
+    // the monthly extra file, if you asked for it with a Google Sheet: an everyday card
+    if (d.file) return nyCard({ key: 'file', cls: 'grey', extra: 'bk due', ic: DOC_ICON, title: 'Save this month’s extra copy', sub: `${n} changed · saves to iCloud Drive`, go: 'Save a file', act: 'backup' });
+    if (d.late) return nyCard({ key: 'backup', cls: 'amber', extra: 'bk late', ic: `<span style="color:var(--warn)">${DOC_ICON}</span>`, title: d.never ? 'Not backed up yet' : `${d.days} days not backed up`, sub: `${n} live only on this phone`, go: 'Back up', act: 'backup' });
+    return nyCard({ key: 'backup', cls: 'blue', extra: 'bk due', ic: `<span style="color:#9CC3E8">${DOC_ICON}</span>`, title: 'Back up today', sub: `${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive`, go: 'Back up', act: 'backup' });
   }
 
   /* ================= sync ================= */
+  /* ================= 1.22: Needs you ================= */
+  // Every card: ✕ (or a swipe left) takes it off Home in one tap, with Undo; "Remind me later" brings it back tomorrow, in 3 or in 7 days.
+  // Critical ones (no backup / Google Sheet stuck / Siri notes) come back after 14 days if still not done, and stay where they
+  // belong meanwhile (Settings → Backup, with a dot; Speak). Everyday ones stay off Home for the rest of this month.
+  // settings.nyHide = { card key: until (ms) }
+  const NY_CRIT = ['sheet', 'backup', 'siri'];
+  const nyCrit = k => NY_CRIT.includes(k);
+  function nyHidden(k) { const u = (settings.nyHide || {})[k]; return !!u && Date.now() < u; }
+  function nyTidy() { const h = settings.nyHide || {}, now = Date.now(); let ch = false; for (const k of Object.keys(h)) if (!(h[k] > now)) { delete h[k]; ch = true; } return ch; }
+  const nyDayAhead = n => { const d = fromYmd(todayYmd()); d.setDate(d.getDate() + n); return +d; };
+  const nyMonthEnd = () => +fromYmd(shiftMonth(todayYmd().slice(0, 7), 1) + '-01');
+  function nyWhere(k) {
+    if (k.startsWith('bill:')) return 'It’s still on your bills.';
+    if (k === 'siri') return 'They’re still waiting on Speak.';
+    if (k === 'sheet' || k === 'backup' || k === 'file') return 'It’s still in Settings → Backup.';
+    if (k.startsWith('recap:')) return 'It’s still in Stats.';
+    if (k.startsWith('rate:')) return 'It’s still in Settings → Money & travel.';
+    return '';
+  }
+  function nyHide(k, until, msg) {
+    const h = settings.nyHide = Object.assign({}, settings.nyHide), prev = h[k];
+    h[k] = until; persist();
+    const el = document.querySelector(`.nyc[data-card="${CSS.escape(k)}"]`);
+    const done = () => { render(); setUndo(() => { const g = settings.nyHide = Object.assign({}, settings.nyHide); if (prev) g[k] = prev; else delete g[k]; }); undoSpot = null; snack(msg, 'undo'); };
+    if (el) { el.classList.add('gone'); setTimeout(done, 220); } else done();
+  }
+  function nyDismiss(k) {
+    const w = nyWhere(k);
+    if (nyCrit(k)) nyHide(k, Date.now() + 14 * 864e5, `Removed from Home. Back in 14 days if it’s still not done.${w ? ' ' + w : ''}`);
+    else nyHide(k, nyMonthEnd(), `Removed from Home for this month.${w ? ' ' + w : ''}`);
+  }
+  function nyLater(k) {
+    const w = nyWhere(k);
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px;text-align:center">Remind me later</h1>${w ? `<div class="small muted" style="text-align:center">${w}</div>` : ''}
+      <div class="list">${[[1, 'Tomorrow', 'tomorrow'], [3, 'In 3 days', 'in 3 days'], [7, 'In 7 days', 'in 7 days']].map(([n, t, say]) => `<button class="item" data-act="nylaterok" data-k="${esc(k)}" data-n="${n}" data-say="${say}" style="padding:14px 16px"><span class="grow" style="font-size:15px">${t}</span></button>`).join('')}</div>
+      <button class="btn ghost" data-act="closepicker">Cancel</button>`);
+  }
+  // o: { key, cls: blue|amber|grey, ic, title, sub, go, act, data: {…}, id, extra }
+  function nyCard(o) {
+    if (nyHidden(o.key)) return '';
+    const data = Object.entries(o.data || {}).map(([k, v]) => ` data-${k}="${esc(String(v))}"`).join('');
+    return `<div class="nyc ${o.cls}${o.extra ? ' ' + o.extra : ''}" data-card="${esc(o.key)}"${o.id ? ` id="${o.id}"` : ''}><div class="top"><span class="ic" aria-hidden="true">${o.ic}</span><span class="grow"><b>${o.title}</b>${o.sub ? `<span class="s">${o.sub}</span>` : ''}</span><button class="x" data-act="nyx" data-k="${esc(o.key)}" aria-label="Remove from Home">✕</button></div>
+      <div class="acts"><button class="go" data-act="${o.act}"${data}>${o.go}</button><button class="later" data-act="nylater" data-k="${esc(o.key)}">Remind me later</button></div></div>`;
+  }
+  // swipe a card left: the same as ✕
+  { let drag = null;
+    document.addEventListener('pointerdown', e => { const c = e.target.closest && e.target.closest('.nyc'); if (!c || e.target.closest('button') || !c.dataset.card) return; drag = { c, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId }; });
+    document.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (dx < -10) { drag.on = true; drag.c.classList.add('drag'); } else return; }
+      drag.dx = Math.min(0, dx); drag.c.style.transform = `translateX(${drag.dx}px)`; drag.c.style.opacity = String(Math.max(.2, 1 + drag.dx / 300));
+    });
+    const up = () => { if (!drag) return; const { c, dx, on } = drag; drag = null; if (!on) return; c.classList.remove('drag'); c.style.transform = ''; c.style.opacity = ''; if (dx < -90) nyDismiss(c.dataset.card); };
+    document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  }
+  const SYNC_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>';
+  // the Google Sheet is stuck: changes have waited 3 hours or more
+  function sheetStuck() {
+    if (!settings.sheetUrl) return null;
+    const w = queue.filter(o => !o.fill); if (!w.length) return null;
+    const oldest = Math.min(...w.map(o => o.at || Date.now()));
+    if (Date.now() - oldest < 3 * 3600e3) return null;
+    return { n: w.length, since: settings.lastSync || 0 };
+  }
+  function sheetStuckLine(st) {
+    if (!st.since) return 'Your Google Sheet hasn’t updated yet';
+    const d = ymd(new Date(st.since)), t = todayYmd();
+    const when = d === t ? 'this morning' : daysBetween(d, t) === 1 ? 'yesterday' : daysBetween(d, t) < 7 ? dayLabel(d).split(',')[0] : dayLabel(d).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, '');
+    return `Your Google Sheet hasn’t updated since ${when}`;
+  }
+  function sheetCard() {
+    const st = sheetStuck(); if (!st) return '';
+    return nyCard({ key: 'sheet', cls: 'amber', ic: SYNC_ICON, title: sheetStuckLine(st), sub: `${plural(st.n, 'change', 'changes')} waiting to go to the sheet`, go: 'Sync now', act: 'sync', id: 'sheetStuck' });
+  }
+  // something critical is off Home for now: Settings → Backup gets an amber dot
+  // 1.22 (the owner's call): a rate you typed a week ago: an everyday card, one tap back to today's rate
+  function rateCard() {
+    const c = oldRates()[0]; if (!c) return '';
+    const live = (settings.ratesLive || {})[c];
+    return nyCard({ key: 'rate:' + c, cls: 'grey', ic: '<span style="font-size:16px;color:#C9CDD2">⇄</span>', title: `Your ${esc(c)} rate is a week old`, sub: `Use today’s rate? You typed ${esc(curSym(HOME()))}${myRate(c).rate}${live > 0 ? ` · today’s is ${esc(curSym(HOME()))}${live}` : ''}`, go: 'Use today’s rate', act: 'ratetoday', data: { c }, id: 'rateCard' });
+  }
+  const backupHiddenDot = () => (nyHidden('backup') && !!backupDue()) || (nyHidden('sheet') && !!sheetStuck());
+
   function enqueue(op, resend) {
+    const was = queue.find(o => o.id === op.id);
     queue = queue.filter(o => o.id !== op.id);
+    if (!op.at) op.at = was && was.at ? was.at : Date.now(); // 1.22: how long it has been waiting
     queue.push(op);
     if (!resend) markChanged(op.id);
   }
@@ -4485,8 +4676,11 @@
       } catch (_) {}
     }
     if (!got) return false;
+    settings.ratesLive = Object.assign({}, out); // today's looked-up rates, before your own go on top
     // keep a rate you typed yourself for the currency of your current trip
     const t = activeTrip(); if (t && t.rateManual && settings.ratesFor === home && settings.rates[t.currency]) out[t.currency] = settings.rates[t.currency];
+    // 1.22: and any rate you typed in Settings
+    if (settings.ratesFor === home) for (const c of Object.keys(settings.myRates || {})) { const m = settings.myRates[c]; if (m && m.rate > 0) out[c] = m.rate; }
     settings.rates = out; settings.ratesFor = home; settings.rateDate = todayYmd(); if (home === 'INR' && out.USD) settings.usdRate = out.USD; persist(); return true;
   }
   async function refreshRate() {
@@ -4641,10 +4835,9 @@
     const w = settings.welcome; const wt = w && tripById(w.trip);
     if (wt && todayYmd() <= w.until) {
       const owed = Object.values(tripBalances(wt.id)).filter(p => Math.abs(p.net) > 0.005).length;
-      out += `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div class="between" style="align-items:flex-start;gap:10px"><div><div style="font-weight:600;color:#CFE3F7">✈ Welcome back from ${esc(wt.place || wt.country)}</div><div class="small muted" style="margin-top:4px">${money(tripSpend(wt.id))} spent${owed ? ` · ${owed} ${owed === 1 ? 'person' : 'people'} to settle up with` : ''}</div></div><button class="iconbtn" data-act="welcomex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>
-        <div class="row" style="gap:8px"><button class="btn" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">See the trip</button>${owed ? `<button class="btn ghost" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">Settle up</button>` : ''}</div></div>`;
+      out += nyCard({ key: 'welcome:' + wt.id, cls: 'blue', ic: '<span style="font-size:17px;color:#9CC3E8">✈</span>', title: `Welcome back from ${esc(wt.place || wt.country)}`, sub: `${money(tripSpend(wt.id))} spent${owed ? ` · ${owed} ${owed === 1 ? 'person' : 'people'} to settle up with` : ''}`, go: owed ? 'Settle up' : 'See the trip', act: 'tripopen', data: { id: wt.id } });
     }
-    const past = pastFlows(); if (past.length) out += `<button class="card row" data-act="pastopen" style="gap:12px;width:100%;text-align:left;background:#111A24;border-color:#2C3E52;padding:12px 14px;color:#CFE3F7"><span style="font-size:18px" aria-hidden="true">⇄</span><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">${plural(past.length, 'past entry', 'past entries')} may not be spending</span><span class="small muted">${esc(pastKinds(past))} · ${money(past.reduce((a, x) => a + x.e.amount, 0))} · Review</span></span><span style="color:#9CC3E8">›</span></button>`;
+    const past = pastFlows(); if (past.length) out += nyCard({ key: 'past', cls: 'blue', ic: '<span style="font-size:18px;color:#9CC3E8">⇄</span>', title: `${plural(past.length, 'past entry', 'past entries')} may not be spending`, sub: `${esc(pastKinds(past))} · ${money(past.reduce((a, x) => a + x.e.amount, 0))}`, go: 'Review', act: 'pastopen' });
     if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
     return out;
   }
@@ -4703,10 +4896,7 @@
   }
   function siriHomeCard() {
     const list = siriNotes(); if (!list.length) return '';
-    return `<div class="card row" id="siriWaiting" style="gap:12px;border-color:#2C3E52;background:#111A24;padding:12px 12px 12px 14px">${SIRI_DOT}
-      <div style="flex:1;min-width:0"><div style="font-weight:600;color:var(--bright)">${list.length === 1 ? '1 note from Siri is waiting' : list.length + ' notes from Siri are waiting'}</div>
-      <div class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">“${esc(list[0].text)}”</div></div>
-      <button class="btn" data-act="sirichk" style="width:auto;flex-shrink:0;min-height:42px;padding:0 18px;font-size:14px">Check</button></div>`;
+    return nyCard({ key: 'siri', cls: 'blue', ic: SIRI_DOT, title: list.length === 1 ? '1 note from Siri is waiting' : list.length + ' notes from Siri are waiting', sub: `“${esc(list[0].text)}”`, go: 'Review', act: 'sirichk', id: 'siriWaiting', extra: 'siri' });
   }
   // what to paste into the Shortcuts app: it builds the shortcut from this
   function siriPrompt(link) {
@@ -4760,7 +4950,7 @@ Don't add any other actions, questions, fields or headers.`;
     }
     const a = el.dataset.act;
     // 1.22: a quick second tap on Log it / Not this month / ✕ lands on the next bill's button, which moved up under the finger; it's ignored
-    if (['billlog', 'billskip', 'billnospot', 'billopen'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
+    if (['billlog', 'billskip', 'billnospot', 'billopen', 'nyx'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
     switch (a) {
       case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
       case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
@@ -4788,6 +4978,10 @@ Don't add any other actions, questions, fields or headers.`;
         const box = el.dataset.open === 'sheet' && $('#sheetBox'); if (box) try { box.scrollIntoView({ block: 'start' }); } catch (_) {} break; } // 1.22: Siri's button lands on the sheet steps
       case 'quicksave': quickSave(); break;
       case 'sirichk': { const n = siriNotes()[0]; if (n) openSiriNote(n.id); break; }
+      case 'nyx': nyDismiss(el.dataset.k); break;
+      case 'ratetoday': await rateToday(el.dataset.c); break;
+      case 'nylater': nyLater(el.dataset.k); break;
+      case 'nylaterok': closePicker(); nyHide(el.dataset.k, nyDayAhead(Number(el.dataset.n) || 1), `Back on Home ${el.dataset.say}.`); break;
       case 'sirinext': { const l = siriNotes(); const i = l.findIndex(n => n.id === siriCur); const n = l[(i + 1) % l.length]; if (n) openSiriNote(n.id); break; }
       case 'siridel': { if (siriCur) siriDone(siriCur); const n = siriNotes()[0]; if (!n || !openSiriNote(n.id)) { closeLayer(); if (n) render(); else openCapture(''); } toast('Siri note deleted'); break; }
       case 'siricopy': try { await navigator.clipboard.writeText(siriPrompt(settings.sheetUrl)); ui.siriCopied = 'prompt'; openSettings('siri'); } catch (_) { toast('Couldn’t copy. Press and hold the text to copy it.'); } break;
@@ -4808,6 +5002,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'pastleave': settings.seen119past = true; pastFlows.v = null; persist(); closePicker(); render(); toast('Left as they were'); break;
       case 'leftadd': { const e = entries.find(x => x.id === el.dataset.id); if (e && e.type === 'transfer' && layer && layer.kind === 'recap') { layer.added[e.id] = e.sub; e.type = 'expense'; e.bucket = 'misc'; e.sub = null; if (settings.recapInsight) delete settings.recapInsight[layer.m]; enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(false); openRecap(layer.m); } break; }
       case 'leftundo': { const e = entries.find(x => x.id === el.dataset.id); if (e && layer && layer.kind === 'recap' && layer.added[e.id]) { e.type = 'transfer'; e.bucket = 'transfers'; e.sub = layer.added[e.id]; delete layer.added[e.id]; if (settings.recapInsight) delete settings.recapInsight[layer.m]; enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(false); openRecap(layer.m); } break; }
+      case 'whopick': { const d = quickDraft; if (d && d.whoAsk) { whoApply(d, el.dataset.v); renderQuick(quickDraft); } break; }
       case 'flowpick': { const i = Number(el.dataset.i); const d = i >= 0 ? quickMany && quickMany[i] : quickDraft; if (d && d.flowAsk) { setFlow(d, el.dataset.v); d.flowAsk.touched = true; flowRemember(d); d.titleEdited = d.titleEdited || false; renderQuick(quickDraft); } break; }
       case 'curpick': { const c = el.dataset.c, l = el.dataset.l; const rs = (quickMany || (quickDraft ? [quickDraft] : [])).filter(d => d.curAsk && (!l || d.curAsk.local === l)); rs.forEach(d => setMoney(d, c)); if (rs[0]) curPickMem = { local: rs[0].curAsk.local, sel: c, at: Date.now() }; if (quickDraft) renderQuick(quickDraft); break; }
       case 'askkeep': askAnswer(false); break;
@@ -5110,7 +5305,7 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true); persist(); await sync(true); busyDone(el); break;
       case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
-      case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
+      case 'remind': settings.backupRemind = ['daily', 'weekly', 'off', 'monthly'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); render(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
       case 'sheetguide': openSettings('sheet'); break;
       case 'guide_done': closeLayer(); render(); toast('You’re set. Tap the mic to log your first one.'); break;
@@ -5181,9 +5376,16 @@ Don't add any other actions, questions, fields or headers.`;
         const oldSet = bucketById('famtravel') || settings.travel117 === 'kept';
         window.XT.DEFAULT_BUCKETS.map(d => d.id === 'famtravel' && !oldSet ? window.XT.TRAVEL_BUCKET : d).forEach((d, i) => {
           const have = bucketById(d.id);
-          if (!have) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(d))); if (settings.redirects) delete settings.redirects[d.id]; added++; return; }
+          if (!have) {
+            const nb = JSON.parse(JSON.stringify(d));
+            // 1.22 (the owner's call): Family comes back with just Health Insurance and Others: no "Mom Allowance" for a mom you never named
+            // (the old set, kept since 1.17, still gets its old Family)
+            if (d.id === 'family' && !oldSet) nb.subs = nb.subs.filter(x => ['Health Insurance', 'Others'].includes(x));
+            const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, nb); if (settings.redirects) delete settings.redirects[d.id]; added++; return;
+          }
           // 1.22: a Family bucket with one sub per person (the starter set) doesn't get the old 'Mom/Dad/Brother Allowance' subs too
-          const perPerson = d.id === 'family' && !have.subs.some(s => / Allowance$/.test(s)) && have.subs.some(s => !['Health Insurance', 'Others'].includes(s));
+          // 1.22: and one brought back with just Health Insurance and Others doesn't get them on the next tap either (the old set still does)
+          const perPerson = d.id === 'family' && !have.subs.some(s => / Allowance$/.test(s)) && (!oldSet || have.subs.some(s => !['Health Insurance', 'Others'].includes(s)));
           for (const s of d.subs) if (!(perPerson && / Allowance$/.test(s)) && !have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
         });
         saveBuckets(); openSettings(); render();
@@ -5252,7 +5454,8 @@ Don't add any other actions, questions, fields or headers.`;
     if (t.id === 'gpName' && gp) { gp.typed = t.value; return; }
     if (t.id === 'tripPlace' && tripForm) { tripForm.place = t.value; return; }
     if (t.id === 'tripSearch' && tripForm) { tripForm.q = t.value; const l = $('#tripList'); if (l) l.innerHTML = tripListHtml(tripForm); return; }
-    if (t.dataset && t.dataset.rate) { const n = numIn(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
+    if (t.dataset && t.dataset.rate) { const c = t.dataset.rate, n = numIn(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [c]: n }); if (c === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === c) tr.rateManual = true; settings.myRates = Object.assign({}, settings.myRates, { [c]: { rate: n, at: Date.now() } }); settings.ratesFor = settings.ratesFor || HOME(); settings.ctxAt = 0; persist(); }
+      else if (!String(t.value).trim() && myRate(c)) { const live = (settings.ratesLive || {})[c]; settings.myRates = Object.assign({}, settings.myRates); delete settings.myRates[c]; if (live > 0) { settings.rates = Object.assign({}, settings.rates, { [c]: live }); if (c === 'USD' && HOME() === 'INR') settings.usdRate = live; } const tr = activeTrip(); if (tr && tr.currency === c) delete tr.rateManual; settings.ctxAt = 0; persist(); } } // 1.22: an empty box: back to today's rate
   });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'bl_type') { const r = $('#bl_bucketRow'); if (r) r.style.display = ev.target.value === 'investment' ? 'none' : ''; }
@@ -5356,7 +5559,7 @@ Don't add any other actions, questions, fields or headers.`;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); });
 
   /* ================= boot ================= */
-  if (binTidy()) persist(); // 1.22: what has been in Recently deleted 7 days is gone for good
+  if (binTidy() | nyTidy()) persist(); // 1.22: what has been in Recently deleted 7 days is gone for good; cards hidden till now come back
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();

@@ -191,7 +191,7 @@ one('split 600 3 ways', 600, null, { splitN: 3 });
 one('dinner 3000 split with priya', 3000, null, { split: 'Priya' });
 one('Rahul and Priya owe me 300', 300, null);
 one('dinner 3000 and priya owes me 1200', 3000, null, { split: 'Priya' });
-one('cab 900 split 3 ways and 200 tip', 900, null, { splitN: 3 });
+many('cab 900 split 3 ways and 200 tip', [900, 200]); // 1.22 (the owner's call, changes L026): a split said with other things saves every item
 one('on 12-12 lunch 300', 300, null);
 one('lunch 300 on 12/12', 300, null);
 one('5-6 people dinner 3000', 3000, null);
@@ -421,7 +421,7 @@ grouped('lunch 450 and dinner 800 yesterday', [1250], { titles: ['Lunch & dinner
 grouped('coffee 300 and cake 200 at Costa', [500], { titles: ['Coffee & cake · at Costa'] });
 grouped('milk 60 and cab 200 and bread 45', [105, 200], { titles: ['Milk & bread', 'Cab'] }); // joined where the first one was
 grouped('Rahul paid 600 for lunch and coffee 200', [600]); // someone else paying: never joined or cut
-grouped('lunch 300 with Priya split equally and coffee 50', [300]); // a split stays one entry
+grouped('lunch 300 with Priya split equally and coffee 50', [300, 50]); // 1.22 (the owner's call): the split lunch and the coffee are two entries
 grouped('milk 60, bread 45, curd 40, apples 180, bananas 50', [375], { titles: ['Milk, bread, curd, apples & bananas'], pieces: [5] }); // fruit and curd are groceries too
 grouped('kela 40, chawal 120 and namak 20', [180], { pieces: [3] }); // Hindi staples
 grouped('zorblax 100 and quintar 200', [100, 200]); // two things Sterling doesn't know are never joined

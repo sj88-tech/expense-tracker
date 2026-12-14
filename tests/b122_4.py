@@ -165,6 +165,7 @@ try:
     pg.click('#layer [data-act=save]'); pg.wait_for_timeout(400)
     new = [x for x in entv(pg) if x['amount'] == 450]
     check('L095 …the saved entry keeps no raw dictation field', len(new) == 1 and 'raw' not in new[0], new)
+    pg.wait_for_timeout(1000)  # 1.22: "✓ Saved" shows on the button for a moment, then it's back to Speak
     closeL(pg); closeL(pg)
     tab(pg, 'activity')
     if new:

@@ -118,8 +118,12 @@ try:
       check('B001 …with November\'s ids', ids == ['bill_bnet_2026-11', 'bill_bsip_2026-11'], ids)
       home = ph.pg.locator('#billsDue').inner_text() if ph.pg.locator('#billsDue').count() else ''
       check('B001 Home still shows November\'s rent as late', 'Rent' in home and 'Was due Sat, 28 Nov' in home, home)
-      check('B001 …with a skip button that names November', 'Skip November' in home, home)
+      # 1.22 (the owner's call): Home's bill card has no skip; it's on the bill's own screen, where it still names November
       ph.stats('bills')
+      tap(ph, '#app [data-act=billopen][data-id=brent]')
+      sk = ph.text('#pickerSheet') if ph.pg.locator('#pickerSheet').count() else ''
+      check('B001 …the bill\'s screen has a skip button that names November', 'Skip November' in sk, sk[:400])
+      ph.pg.keyboard.press('Escape'); ph.pg.evaluate("document.querySelector('#pickerSheet') && document.querySelector('#pickerSheet').remove()"); ph.pg.wait_for_timeout(200)
       t = ph.text()
       check('B001 Stats → Bills lists November\'s rent as late', 'Was due Sat, 28 Nov' in t, t[:600])
       ph.tab('home')
@@ -131,7 +135,7 @@ try:
       ph = Phone(b, ist(2026, 12, 1, 9, 0), extra={'bills': bills}, ents=ents)
       nov = sorted(e['title'] for e in ph.entv() if e['date'].startswith('2026-11'))
       check('B001 fresh launch on 1 Dec logs November\'s auto bills too', nov == ['Broadband', 'SIP'], nov)
-      tap(ph, '#billsDue [data-act=billskip][data-id=brent]')
+      ph.stats('bills'); tap(ph, '#app [data-act=billopen][data-id=brent]'); tap(ph, '#pickerSheet [data-act=billskip][data-id=brent]')
       check('B001 Skip November skips November, not December', ph.setv().get('billSkips', {}).get('brent') == ['2026-11'], ph.setv().get('billSkips'))
       check('B001 …the toast says November', 'Skipped Rent for November' in ph.text('#toast'), ph.text('#toast'))
       ph.close()
@@ -268,8 +272,10 @@ try:
         multi(ph, '#billsDue [data-act=billlog]', n, gap)
         check(f'B060 Home: {n} taps {gap} ms apart on Log it log one bill', len(logged(ph)) == 1, logged(ph))
         ph.pg.wait_for_timeout(300)
-        multi(ph, '#billsDue [data-act=billskip]', n, gap)
-        check(f'B060 Home: {n} taps {gap} ms apart on Not this month skip one bill', len(ph.setv().get('billSkips') or {}) == 1, ph.setv().get('billSkips'))
+        # 1.22: Home's bill cards have ✕ (no "Not this month"); a quick second tap doesn't remove the card that moved up
+        multi(ph, '#billsDue [data-act=nyx]', n, gap)
+        hid = [k for k in (ph.setv().get('nyHide') or {}) if k.startswith('bill:')]
+        check(f'B060 Home: {n} taps {gap} ms apart on ✕ remove one bill card', len(hid) == 1 and not ph.setv().get('billSkips'), hid)
         ph.close()
       ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
       ph.stats('bills')

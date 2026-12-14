@@ -3,7 +3,7 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding='utf-8')
 # 1.22's new features: Recently deleted (the bin next to Search in Activity), the Needs-you cards (✕, swipe, Remind me later),
 # the Backup screen, and the owner's six decisions on the sweep's open questions.
-import subprocess, time, json, datetime
+import subprocess, time, json, datetime, re
 from playwright.sync_api import sync_playwright
 
 fails = []
@@ -38,8 +38,8 @@ try:
   with sync_playwright() as p:
     bt = sys.argv[1] if len(sys.argv) > 1 else 'chromium'
     b = getattr(p, bt).launch(); errs = []
-    def phone(extra=None, ents=None, pull=None, sheet=True):
-      S = {'posts': [], 'pull': pull}
+    def phone(extra=None, ents=None, pull=None, sheet=True, fail=False):
+      S = {'posts': [], 'pull': pull, 'fail': fail}
       def router(r):
         u = r.request.url
         if u.startswith('https://script.google.com/'):
@@ -49,6 +49,7 @@ try:
               if S['pull']: body.update(S['pull'])
               return r.fulfill(status=200, headers=H, body=json.dumps(body))
             return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'app': 'sterling', 'v': 120}))
+          if S.get('fail'): return r.fulfill(status=500, headers=H, body='{"ok":false}')
           S['posts'].append(json.loads(r.request.post_data or '{}'))
           return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'applied': 1, 'ctxSaved': True}))
         return r.continue_() if u.startswith('http://localhost') else r.abort()
@@ -165,6 +166,182 @@ try:
     check('D Restore brings back the split and both loans', ids(pg) == ['e1', 'e21', 'e22', 'e23'])
     closeL(pg); c.close()
 
+    # ---------- N: Needs you ----------
+    cards = lambda pg: pg.evaluate("[...document.querySelectorAll('#needsYou .nyc')].map(c=>c.dataset.card)")
+    snk = lambda pg: pg.inner_text('#toast') if pg.locator('#toast').count() else ''
+    hide = lambda pg: setv(pg).get('nyHide') or {}
+    BILL = [bill('bnet', 'Netflix', 649, 'personal', DAY)]
+    old9 = int(NOW - 9 * 864e5)
+    c, pg, S = phone(ents=ENTS, sheet=False, extra={'bills': BILL, 'lastBackup': old9, 'unbacked': ['e1', 'e2'], 'unbackedSince': old9})
+    cs = cards(pg)
+    check('N no sheet: the backup card and the bill card, backup first', cs[:2] == ['backup', f'bill:bnet:{M}'], cs)
+    t = pg.inner_text('#needsYou')
+    check('N each card: ✕, the main button, and "Remind me later"', pg.locator('#needsYou .nyc .x').count() == 2 and pg.locator('#needsYou .nyc .later').count() == 2 and t.count('Remind me later') == 2 and 'Back up' in t and 'Log it' in t, t)
+    check('N the Home bill card has no "Not this month" any more', pg.locator('#needsYou [data-act=billskip]').count() == 0 and 'Not this month' not in t)
+    pg.click('#needsYou [data-act=nyx][data-k=backup]'); pg.wait_for_timeout(450)
+    check('N ✕ on the backup card: off Home, "Back in 14 days if it’s still not done"', 'backup' not in cards(pg) and 'Back in 14 days if it’s still not done' in snk(pg) and 'Settings → Backup' in snk(pg), snk(pg))
+    h = hide(pg).get('backup', 0)
+    check('N …for 14 days', abs(h - (NOW + 14 * 864e5)) < 3600e3, h)
+    pg.locator('[data-act=undo]').first.click(); pg.wait_for_timeout(300)
+    check('N Undo puts it back', 'backup' in cards(pg) and 'backup' not in hide(pg))
+    pg.click('#needsYou [data-act=nyx][data-k=backup]'); pg.wait_for_timeout(3500)
+    pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300)
+    row = pg.locator('#layer [data-act=setsec][data-s=sheet]')
+    check('N while it is off Home, Settings → Backup has a dot', row.count() == 1 and row.locator('.dot').count() == 1)
+    row.click(); pg.wait_for_timeout(300)
+    check('N …and the Backup screen still says so', pg.locator('#backupNudge').count() == 1 and '9 days not backed up' in pg.inner_text('#backupNudge'), pg.inner_text('#layer')[:300])
+    pg.reload(); pg.wait_for_timeout(700)
+    # the bill: ✕ is for this month only and doesn't skip it
+    k = f'bill:bnet:{M}'
+    pg.click(f'#needsYou [data-act=nyx][data-k="{k}"]'); pg.wait_for_timeout(450)
+    check('N ✕ on a bill: "Removed from Home for this month. It’s still on your bills."', 'Removed from Home for this month. It’s still on your bills.' in snk(pg), snk(pg))
+    check('N …the bill isn\'t skipped, and is back next month', not (setv(pg).get('billSkips') or {}).get('bnet') and hide(pg).get(k, 0) > NOW + 3600e3 and pg.locator('#needsYou').count() == 0)
+    pg.locator('[data-act=undo]').first.click(); pg.wait_for_timeout(300)
+    # Remind me later
+    pg.click(f'#needsYou [data-act=nylater][data-k="{k}"]'); pg.wait_for_timeout(250)
+    sh = pg.inner_text('#pickerSheet')
+    check('N Remind me later: Tomorrow · In 3 days · In 7 days', all(x in sh for x in ('Tomorrow', 'In 3 days', 'In 7 days')) and 'week' not in sh, sh)
+    pg.click('#pickerSheet [data-act=nylaterok][data-n="3"]'); pg.wait_for_timeout(450)
+    until = hide(pg).get(k, 0); want = datetime.datetime.combine(T + datetime.timedelta(days=3), datetime.time()).timestamp() * 1000
+    check('N …"Back on Home in 3 days." and it is off Home till then', 'Back on Home in 3 days.' in snk(pg) and abs(until - want) < 2 * 3600e3 and k not in cards(pg), (snk(pg), until, want))
+    pg.wait_for_timeout(3300)
+    # when the time is up, it's back
+    pg.evaluate("()=>{const s=JSON.parse(localStorage.xt_settings); for (const k in s.nyHide) s.nyHide[k]=Date.now()-1000; localStorage.xt_settings=JSON.stringify(s)}"); pg.reload(); pg.wait_for_timeout(700)
+    check('N when the time is up, both cards are back', cards(pg)[:2] == ['backup', k], cards(pg))
+    # swipe left: the same as ✕
+    box = pg.locator(f'#needsYou .nyc[data-card="{k}"] .grow').bounding_box()
+    pg.mouse.move(box['x'] + 150, box['y'] + 10); pg.mouse.down(); pg.mouse.move(box['x'] + 100, box['y'] + 12, steps=4); pg.mouse.move(box['x'] - 60, box['y'] + 12, steps=6); pg.mouse.up(); pg.wait_for_timeout(500)
+    check('N swiping a card left takes it off Home, with Undo', k not in cards(pg) and k in hide(pg) and 'Removed from Home for this month' in snk(pg), (cards(pg), snk(pg)))
+    c.close()
+
+    # with the Google Sheet: no iCloud card, even after an earlier Daily; the Backup screen puts the sheet first
+    old40 = int(NOW - 40 * 864e5)
+    c, pg, S = phone(ents=ENTS, extra={'backupRemind': 'daily', 'lastBackup': old40, 'unbacked': ['e1', 'e2'], 'unbackedSince': old40})
+    check('N sheet connected: Home never asks for an iCloud backup (an earlier Daily turns itself off)', 'backup' not in cards(pg) and pg.locator('#app .bk').count() == 0, cards(pg))
+    pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300); pg.click('#layer [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(300)
+    t = pg.inner_text('#layer .overlay')
+    check('N Backup: Google Sheet first, "Your main copy", up to date', t.index('Google Sheet') < t.index('Extra copy on iCloud Drive') and 'Your main copy' in t and 'up to date' in t, t[:500])
+    check('N …the file is an optional extra, reminder Off (picked) or Monthly', 'optional' in t.lower() and 'remind me to save a file' in t.lower() and pg.locator('#layer [data-act=remind][data-m=off].on').count() == 1 and pg.locator('#layer [data-act=remind][data-m=monthly]').count() == 1 and pg.locator('#layer [data-act=remind][data-m=daily]').count() == 0)
+    pg.click('#layer [data-act=remind][data-m=monthly]'); pg.wait_for_timeout(200)
+    pg.reload(); pg.wait_for_timeout(700)
+    cs = cards(pg)
+    check('N Monthly with a sheet: an everyday "Save this month’s extra copy" card (no file yet this month)', 'file' in cs and 'extra copy' in pg.inner_text('#needsYou'), cs)
+    c.close()
+    c, pg, S = phone(ents=ENTS, sheet=False)
+    pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300); pg.click('#layer [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(300)
+    t = pg.inner_text('#layer .overlay')
+    check('N no sheet: the file first, then "Get a live copy in Google Sheets"', t.index('Back up now') < t.index('Get a live copy in Google Sheets') and pg.locator('#layer [data-act=remind][data-m=daily]').count() == 1, t[:400])
+    c.close()
+
+    # the Google Sheet is stuck: changes waiting 3 hours or more
+    Q = [{'op': 'upsert', 'id': 'e9', 'entry': ent(9, 1, 120, 'personal', 'Coffee'), 'at': int(NOW - 5 * 3600e3)}]
+    c, pg, S = phone(ents=ENTS + [ent(9, 1, 120, 'personal', 'Coffee')], fail=True, extra={'lastSync': int(NOW - 2 * 864e5)})
+    pg.evaluate("q=>{localStorage.xt_queue=JSON.stringify(q)}", Q); pg.reload(); pg.wait_for_timeout(1200)
+    t = pg.inner_text('#sheetStuck') if pg.locator('#sheetStuck').count() else ''
+    check('N stuck sheet: "Your Google Sheet hasn’t updated since …" · N changes waiting · Sync now', 'Your Google Sheet hasn’t updated since' in t and re.search(r'\d+ changes? waiting', t) and 'Sync now' in t, t)
+    pg.click('#needsYou [data-act=nyx][data-k=sheet]'); pg.wait_for_timeout(450)
+    check('N …a critical card: back in 14 days', 'Back in 14 days' in snk(pg) and 'sheet' not in cards(pg))
+    c.close()
+
+    # Siri notes: a critical card, "Review"
+    c, pg, S = phone(ents=ENTS, pull={'waiting': [{'id': 'w1', 'text': 'chai 40', 'at': int(NOW - 60000)}]})
+    pg.wait_for_timeout(1500); closeL(pg); tab(pg, 'home')
+    t = pg.inner_text('#siriWaiting') if pg.locator('#siriWaiting').count() else ''
+    check('N Siri card: "1 note from Siri is waiting" with Review, ✕ and Remind me later', '1 note from Siri is waiting' in t and 'Review' in t and pg.locator('#siriWaiting .x').count() == 1, t)
+    c.close()
+    # ---------- X: the owner's six decisions ----------
+    def typein(pg, text, wait=800):
+      if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]')
+      pg.fill('#say', ''); pg.fill('#say', text); pg.wait_for_timeout(wait)
+      return pg.inner_text('#quickPreview')
+    newest = lambda pg, n: [(e['type'], e['amount'], e.get('title'), e.get('person'), e.get('date')) for e in sorted(entv(pg), key=lambda e: e.get('createdAt') or 0)[-n:]]
+    def save(pg):
+      pg.click('#quickPreview [data-act=quicksave]'); pg.wait_for_timeout(1300)
+    LENT = ent(20, 1, 800, 'loans', 'Lent to Rahul', typ='lent', person='Rahul')
+    PRI = [ent(21, 1, 200, 'loans', 'Lent to Priya', typ='lent', person='Priya'), ent(22, 1, 200, 'loans', 'Priya paid back', typ='repaid_to_me', person='Priya')]
+    c, pg, S = phone(ents=ENTS + [LENT] + PRI)
+    # 1b
+    cd = typein(pg, 'settled with rahul 500')
+    check('X 1b "Settled with Rahul 500" when he owes you: read as Rahul paid you, and the card says which way', 'Settled with Rahul: which way?' in cd and 'People shows Rahul owes you ₹800' in cd and pg.get_attribute('#quickPreview [data-act=whopick][data-v=in]', 'aria-pressed') == 'true', cd)
+    save(pg)
+    check('X 1b …saved as Got back from Rahul, not spending', newest(pg, 1)[0][:2] == ('repaid_to_me', 500) and newest(pg, 1)[0][3] == 'Rahul', newest(pg, 1))
+    cd = typein(pg, 'settled with priya 300')
+    check('X 1b nothing open with Priya: read as you paid her, and you can flip it', 'People shows nothing open with Priya' in cd and pg.get_attribute('#quickPreview [data-act=whopick][data-v=out]', 'aria-pressed') == 'true', cd)
+    pg.click('#quickPreview [data-act=whopick][data-v=in]'); pg.wait_for_timeout(250); save(pg)
+    check('X 1b …flipped: Priya paid you', newest(pg, 1)[0][:2] == ('repaid_to_me', 300) and newest(pg, 1)[0][3] == 'Priya', newest(pg, 1))
+    cd = typein(pg, 'settled the electricity bill 900')
+    check('X 1b "settled the electricity bill" is not about a person: no question', 'which way?' not in cd, cd)
+    # 3a
+    cd = typein(pg, 'rahul paid 500 for lunch')
+    check('X 3a "Rahul paid 500 for lunch" asks: Not my spending · I owe Rahul · I\'ll pay my half', 'Did Rahul pay for you?' in cd and 'Not my spending' in cd and 'I owe Rahul' in cd and 'I’ll pay my half' in cd, cd)
+    pg.click('#quickPreview [data-act=quicksave]'); pg.wait_for_timeout(300)
+    check('X 3a …Save waits for an answer', 'Pick one first' in pg.inner_text('#layer') and pg.is_visible('#say'), pg.inner_text('#quickPreview')[:200])
+    pg.click('#quickPreview [data-act=whopick][data-v=half]'); pg.wait_for_timeout(250); save(pg)
+    check('X 3a I\'ll pay my half: ₹250 spending, and you owe Rahul ₹250', sorted(x[:2] for x in newest(pg, 2)) == [('borrowed', 250), ('expense', 250)], newest(pg, 2))
+    typein(pg, 'rahul paid 500 for lunch'); pg.click('#quickPreview [data-act=whopick][data-v=owe]'); pg.wait_for_timeout(250); save(pg)
+    check('X 3a I owe Rahul: borrowed ₹500, no spending', newest(pg, 1)[0][:2] == ('borrowed', 500) and newest(pg, 1)[0][3] == 'Rahul', newest(pg, 1))
+    typein(pg, 'priya paid 600 for dinner'); pg.click('#quickPreview [data-act=whopick][data-v=none]'); pg.wait_for_timeout(250)
+    cd = pg.inner_text('#quickPreview'); save(pg)
+    check('X 3a Not my spending: kept, but out of your spending', newest(pg, 1)[0][:2] == ('transfer', 600) and 'Paid by Priya · not spending' in cd, [newest(pg, 1), cd])
+    cd = typein(pg, 'lunch 500 split with rahul')
+    check('X 3a a split you said asks nothing', 'Did Rahul pay for you?' not in cd, cd)
+    # 2a
+    n0 = len(entv(pg))
+    cd = typein(pg, 'dinner 1200 split with rahul, cab 300, snacks 150')
+    check('X 2a a split said with other things: 3 rows, the dinner shows the split', '3 entries' in cd and 'Split · Rahul owes you ₹600' in cd and 'Cab' in cd and 'Snacks' in cd and 'Make it one entry' not in cd, cd)
+    pg.click('#quickPreview [data-act=quicksave]'); pg.wait_for_timeout(1300)
+    got = sorted((e['type'], e['amount'], e.get('title')) for e in entv(pg)[n0:])
+    check('X 2a …saves every item: dinner (your ₹600 + Rahul owes ₹600), cab 300, snacks 150', got == sorted([('expense', 600, 'Dinner'), ('lent', 600, 'Split: Dinner'), ('expense', 300, 'Cab'), ('expense', 150, 'Snacks')]), got)
+    cd = typein(pg, 'dinner 1200 split with rahul, my share 600')
+    check('X 2a "…, my share 600" is still one split entry', 'entries' not in cd.split('\n')[0], cd)
+    # 4b
+    cd = typein(pg, 'gym 1500 every month on the 28th' if DAY < 28 else 'gym 1500 every month on the 2nd')
+    save(pg)
+    e = sorted(entv(pg), key=lambda e: e.get('createdAt') or 0)[-1]
+    check('X 4b a new bill "on the Nth": today\'s payment is dated today; the Nth is the due day', e['date'] == T.isoformat() and any(bl.get('name') == 'Gym' and bl.get('day') in (28, 2) for bl in setv(pg).get('bills') or []), [e['date'], setv(pg).get('bills')])
+    typein(pg, 'water 300 every month on the 3rd, paid yesterday'); save(pg)
+    e = sorted(entv(pg), key=lambda e: e.get('createdAt') or 0)[-1]
+    check('X 4b …another day said too ("paid yesterday"): that day', e['date'] == (T - datetime.timedelta(days=1)).isoformat(), e['date'])
+    c.close()
+
+    # 5a: a typed rate is kept; a week old: an everyday card and a Settings line, one tap back to today's rate
+    LIVE = {'result': 'success', 'rates': {'USD': 1 / 90.0, 'THB': 1 / 2.5, 'SGD': 1 / 65.0}}
+    c, pg, S = phone(ents=ENTS, extra={'rates': {'USD': 80}, 'usdRate': 80, 'ratesFor': 'INR', 'rateDate': '2000-01-01', 'myRates': {'USD': {'rate': 80, 'at': int(NOW - 2 * 864e5)}}})
+    c.route('https://open.er-api.com/**', lambda r: r.fulfill(status=200, headers=H, body=json.dumps(LIVE)))
+    pg.reload(); pg.wait_for_timeout(1500)
+    st = setv(pg)
+    check('X 5a the daily lookup ran, but your typed USD rate stays (₹80)', st.get('rateDate') == T.isoformat() and st['rates']['USD'] == 80 and abs(st['ratesLive']['USD'] - 90) < 0.01 and st['rates'].get('THB') == 2.5, [st.get('rateDate'), st['rates'].get('USD'), st.get('ratesLive', {}).get('USD')])
+    check('X 5a …two days old: no card yet', 'rate:USD' not in cards(pg))
+    pg.evaluate("()=>{const s=JSON.parse(localStorage.xt_settings);s.myRates.USD.at=Date.now()-8*864e5;localStorage.xt_settings=JSON.stringify(s)}"); pg.reload(); pg.wait_for_timeout(1200)
+    t = pg.inner_text('#rateCard') if pg.locator('#rateCard').count() else ''
+    check('X 5a a week old: everyday card "Your USD rate is a week old" · Use today\'s rate · ✕ · Remind me later', 'Your USD rate is a week old' in t and 'Use today’s rate' in t and 'Remind me later' in t and '₹90' in t, t)
+    pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300)
+    pg.locator('#layer').get_by_text('Money & travel').first.click(); pg.wait_for_timeout(300)
+    t = pg.inner_text('#layer [data-rateline=USD]') if pg.locator('#layer [data-rateline=USD]').count() else ''
+    check('X 5a …and a line in Settings → Money & travel', 'Your USD rate is a week old' in t and 'Use today’s rate?' in t, t)
+    pg.click('#layer [data-act=ratetoday][data-c=USD]'); pg.wait_for_timeout(500)
+    st = setv(pg)
+    check('X 5a one tap: today\'s rate, the line goes', abs(st['rates']['USD'] - 90) < 0.01 and not (st.get('myRates') or {}).get('USD') and abs(pg.input_value('#layer input[data-rate=USD]') and float(pg.input_value('#layer input[data-rate=USD]')) - 90) < 0.01 and pg.locator('#layer [data-rateline=USD]').count() == 0, st['rates']['USD'])
+    pg.locator('[data-act=undo]').first.click(); pg.wait_for_timeout(300)
+    st = setv(pg)
+    check('X 5a …Undo puts your rate back', st['rates']['USD'] == 80 and (st.get('myRates') or {}).get('USD', {}).get('rate') == 80, st['rates']['USD'])
+    pg.fill('#layer input[data-rate=USD]', ''); pg.locator('#layer input[data-rate=USD]').dispatch_event('change'); pg.wait_for_timeout(300)
+    st = setv(pg)
+    check('X 5a clearing the box goes back to today\'s rate', abs(st['rates']['USD'] - 90) < 0.01 and not (st.get('myRates') or {}).get('USD'), st['rates']['USD'])
+    pg.fill('#layer input[data-rate=THB]' if pg.locator('#layer input[data-rate=THB]').count() else '#layer input[data-rate=USD]', '88'); pg.locator('#layer input[data-rate=USD]').dispatch_event('change'); pg.wait_for_timeout(300)
+    check('X 5a typing a rate keeps it, with the day', (setv(pg).get('myRates') or {}).get('USD', {}).get('rate') == 88)
+    c.close()
+
+    # 6b: Add back defaults, for someone who named no family
+    c, pg, S = phone(ents=ENTS)
+    pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300)
+    pg.evaluate("()=>document.querySelector('[data-act=addbackdefaults]') ? 1 : (window.openSettings && openSettings('buckets'), 1)"); pg.wait_for_timeout(300)
+    if not pg.locator('#layer [data-act=addbackdefaults]').count():
+      pg.locator('#layer').get_by_text('Buckets').first.click(); pg.wait_for_timeout(300)
+    pg.click('#layer [data-act=addbackdefaults]'); pg.wait_for_timeout(300)
+    fam = next((x for x in setv(pg)['buckets'] if x['id'] == 'family'), None)
+    check('X 6b no family named: Family comes back with just Health Insurance and Others', fam and fam['subs'] == ['Health Insurance', 'Others'], fam)
+    c.close()
     check('no page errors', not errs, errs)
     b.close()
 finally:

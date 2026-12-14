@@ -88,7 +88,7 @@ try:
     # ---------- daily backup ----------
     card = pg.locator('#app .bk')
     check('Back up today card after logging', card.count() == 1 and 'Back up today' in card.inner_text() and '1 new entry' in card.inner_text())
-    card.click(); pg.wait_for_timeout(300)
+    card.locator('.go').click(); pg.wait_for_timeout(300)  # 1.22: a Needs-you card: its button backs up
     shared = pg.evaluate('window.__shared')
     check('one file called Sterling backup.json', shared and shared[-1]['name'] == 'Sterling backup.json')
     bkp = json.loads(shared[-1]['text']) if shared else {}
@@ -140,7 +140,7 @@ try:
     pg.set_input_files('#scanPick', png); pg.wait_for_selector('[data-act=quicksave]', timeout=6000)
     check('scan works from the phone', 'DMart groceries' in pg.inner_text('#quickPreview') and any('inlineData' in x for x in gem['calls'][-1]['body']['contents'][0]['parts']))
     pg.click('[data-act=quicksave]'); pg.wait_for_timeout(150); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(100)
-    pg.click('#app .bk'); pg.wait_for_timeout(300)
+    pg.click('#app .bk .go'); pg.wait_for_timeout(300)  # 1.22: the card's button backs up
     check('key is not in the backup file', GOOD not in pg.evaluate('window.__shared[window.__shared.length-1].text'))
     gem['mode'] = 'blocked'
     speak(pg, 'physio 500', 2600)
@@ -159,7 +159,7 @@ try:
     pg.reload(); pg.wait_for_timeout(500)
     check('sheet user: no backup card by default', pg.locator('#app .bk').count() == 0)
     pg.click('#app [data-act=settings]'); pg.wait_for_timeout(100)
-    check('sheet user: Backup row says Google Sheet on', 'Google Sheet on' in pg.inner_text('.overlay'))
+    check('sheet user: Backup row says Google Sheet · up to date (or that it\'s stuck)', 'Google Sheet · up to date' in pg.inner_text('.overlay') or 'Google Sheet hasn' in pg.inner_text('.overlay'))
     pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(100)
     check('sheet user: sheet box open and connected', pg.is_visible('text=Connected to your Google Sheet'))
     check('no errors (sheet user)', not errs); print('errors', errs)

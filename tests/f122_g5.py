@@ -524,10 +524,11 @@ try:
       c, pg = phone(sh, settings={'lastBackup': None, 'unbacked': [x['id'] for x in es], 'unbackedSince': int(NOW) - 9 * 864e5, 'backupRemind': 'daily'}, entries=es, extra_ls={'xt_seen': [x['id'] for x in es]}); wait_for(pg, qempty)
       close_all(pg); tab(pg, 'home')
       home = pg.inner_text('#app'); home = home[home.find('Not backed'):][:200] if 'Not backed' in home else home[:300]
-      check('B115 Home\'s backup card (reminders on, sheet connected) doesn\'t say "live only on this phone"', 'Not backed up yet' in home and 'live only on this phone' not in home and 'not in a backup file yet' in home, home[:500])
+      # 1.22 (the owner's call): with the sheet connected, Home never asks for a file backup
+      check('B115 with the sheet connected, Home has no backup card (and never says "live only on this phone")', pg.locator('#needsYou [data-card=backup]').count() == 0 and 'live only on this phone' not in pg.inner_text('#app'), home[:500])
       settings_sec(pg, 'sheet')
       t = pg.inner_text('#layer')
-      check('B115 Settings › Backup says they aren\'t in a backup file yet and the sheet has them', 'live only on this phone' not in t and '4 entries aren’t in a backup file yet. Your Google Sheet has a copy' in t, t[t.find('Last backup'):][:300])
+      check('B115 Settings › Backup: the sheet is your main copy; nothing says "live only on this phone"', 'live only on this phone' not in t and 'Your main copy' in t, t[:400])
       c.close()
       c, pg = phone(None, settings={'lastBackup': None, 'unbacked': ['e1'], 'unbackedSince': int(NOW) - 9 * 864e5}, entries=es[:1])
       settings_sec(pg, 'sheet')

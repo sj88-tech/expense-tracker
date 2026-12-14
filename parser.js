@@ -1381,7 +1381,22 @@
   const LOAN_T = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
-    if (one.splitN || one.split) return [one];
+    // 1.22 (the owner's call, changes L026): a split said with other things saves every item
+    // ("dinner 1200 split with rahul, cab 300, snacks 150"): only when each piece has its own amount and just one piece is the split
+    if (one.splitN || one.split) {
+      let ps = null; try { ps = splitParts(normSay(raw, ctx)); } catch (_) { ps = null; }
+      if (!ps || ps.length < 2 || ps.length > 12) return [one];
+      // each piece names a thing ("300 and 200 split with rahul" stays one split entry)
+      const named = p => /\b(?!(?:rs|inr|usd|k|and|aur|plus|split|with|ways?|between|among|equally|evenly|us|me|the|for|on|in|at|of)\b)[a-z]{2,}/i.test(String(p.text).replace(/\bsplit\b.*$/i, '').replace(/\d[\d,.]*/g, ' '));
+      if (ps.some(p => !named(p))) return [one];
+      if (ps.some(p => !/\d/.test(p.text) || /\b(?:share|half|my part|of (?:that|it|this|which))\b/i.test(p.text) || /^\s*(?:i|we|he|she|they|mine|my|our)\b/i.test(p.seg || ''))) return [one];
+      const each = ps.map(p => parseText(p.text, ctx));
+      if (each.filter(d => d.split || d.splitN).length !== 1 || each.some(d => d.amount == null || !(d.type === 'expense' || d.type === 'refund'))) return [one];
+      const tot = each.reduce((s2, d) => s2 + (d.amount || 0), 0);
+      if (one.amount != null && Math.abs(tot - one.amount) < 0.01) return [one]; // the pieces are the split itself ("300 + 200 split with rahul")
+      each.forEach((d, i) => { d.raw = String(raw || '').trim(); d.part = { i, n: each.length, text: ps[i].text }; });
+      return each;
+    }
     const mixed = !((one.flowFrom || one.type) === 'expense' || (one.flowFrom || one.type) === 'refund');
     const SPENT_ANY = /\b(paid|pay|paying|spent|spend|bought|buy|gave|give|ordered|booked|purchased|transferred|sent|cleared|settled|cut|deducted|diye|diya|bheje|bheja|bhej|liya|kharida|kharidi|bharwaya|mangaya|karwaya)\b/i;
     let parts = null;
