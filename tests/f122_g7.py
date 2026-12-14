@@ -117,6 +117,57 @@ try:
       pg.click('[data-act=swclose]'); pg.wait_for_timeout(150)
       c.close()
 
+    # ---------- B058 / B059: bucket, trip and person screens keep your place; Undo is never off screen; picking keeps your place ----------
+    def ent(i, d, amt, b_, title, typ='expense', **k):
+      x = {'id': i, 'date': d, 'type': typ, 'amount': amt, 'currency': 'INR', 'bucket': b_, 'sub': None, 'title': title, 'note': '', 'raw': '', 'createdAt': 1}; x.update(k); return x
+    OV = "document.querySelector('#layer .overlay')"
+    TOUCH = """([x,y,dx,hold])=>new Promise(res=>{const el=document.elementFromPoint(x,y);const T=X=>new Touch({identifier:1,target:el,clientX:X,clientY:y});
+      const ev=(t,X)=>el.dispatchEvent(new TouchEvent(t,{bubbles:true,cancelable:true,touches:t==='touchend'?[]:[T(X)],changedTouches:[T(X)]}));
+      ev('touchstart',x); if(hold){ setTimeout(()=>{ev('touchend',x);res(1)},hold); return; }
+      let i=0; const step=()=>{ i++; ev('touchmove',x-dx*i/10); if(i<10) setTimeout(step,12); else { ev('touchend',x-dx); res(1); } }; setTimeout(step,12); })"""
+    MIDROW = """(()=>{const r=[...document.querySelectorAll('#layer [data-act=edit]')].find(e=>{const b=e.getBoundingClientRect();return b.top>250&&b.bottom<650});return r&&r.dataset.id})()"""
+    if run('B058') or run('B059'):
+      ents = [ent('p%d' % i, D(i % 28), 100 + i, 'personal', 'Lunch %d' % i, sub='Food', createdAt=1000 + i) for i in range(45)]
+      c, pg, S = phone(ents=ents)
+      pg.click('nav.tabs [data-v=stats]'); pg.wait_for_timeout(250)
+      pg.locator('#app [data-b=personal]').first.click(); pg.wait_for_timeout(400)
+      if run('B058'):
+        pg.evaluate(f'{OV}.scrollTop = 2000'); pg.wait_for_timeout(200)
+        s0 = pg.evaluate(f'{OV}.scrollTop'); row = pg.evaluate(MIDROW)
+        pg.click(f'#layer [data-act=edit][data-id="{row}"]'); pg.wait_for_timeout(300)
+        pg.click('#layer [data-act=close]'); pg.wait_for_timeout(300)
+        check('B058 back from an entry, the bucket screen is where you left it', abs(pg.evaluate(f'{OV}.scrollTop') - s0) < 5, (s0, pg.evaluate(f'{OV}.scrollTop')))
+        pg.click(f'#layer [data-act=edit][data-id="{row}"]'); pg.wait_for_timeout(300)
+        pg.fill('#f_title', 'Lunch edited'); pg.click('#layer [data-act=save]'); pg.wait_for_timeout(400)
+        check('B058 after saving an entry, the bucket screen is where you left it', abs(pg.evaluate(f'{OV}.scrollTop') - s0) < 5, (s0, pg.evaluate(f'{OV}.scrollTop')))
+        vis = pg.evaluate("""[...document.querySelectorAll('.undoC, #toast')].filter(x=>getComputedStyle(x).display!=='none').map(x=>{const r=x.getBoundingClientRect();return [x.innerText.replace(/\\n/g,' '), r.top>=0 && r.bottom<=innerHeight]})""")
+        check('B058 …and "Updated · Undo" shows where you can see it', any('Undo' in v[0] and v[1] for v in vis), vis)
+        pg.wait_for_timeout(3300)
+        pg.evaluate(f'{OV}.scrollTop = 2000'); pg.wait_for_timeout(200)
+        s0 = pg.evaluate(f'{OV}.scrollTop'); row = pg.evaluate(MIDROW); n0 = len(entv(pg))
+        pg.evaluate("(id)=>document.querySelector('#layer [data-act=swdel][data-id=\"'+id+'\"]').click()", row); pg.wait_for_timeout(400)
+        check('B058 a delete deep in the list keeps your place', len(entv(pg)) == n0 - 1 and pg.evaluate(f'{OV}.scrollTop') > s0 - 80, (s0, pg.evaluate(f'{OV}.scrollTop')))
+        vis = pg.evaluate("""[...document.querySelectorAll('.undoC, #toast')].filter(x=>getComputedStyle(x).display!=='none').map(x=>{const r=x.getBoundingClientRect();return [x.innerText.replace(/\\n/g,' '), r.top>=0 && r.bottom<=innerHeight]})""")
+        check('B058 …and its Undo is on screen', any('Undo' in v[0] and v[1] for v in vis), vis)
+        btn = pg.locator('.undoC [data-act=undo]:visible, #toast:visible [data-act=undo]').first
+        btn.click(); pg.wait_for_timeout(300)
+        check('B058 …and Undo brings it back', len(entv(pg)) == n0)
+        pg.wait_for_timeout(3300)
+      if run('B059'):
+        pg.evaluate(f'{OV}.scrollTop = 1500'); pg.wait_for_timeout(200)
+        s0 = pg.evaluate(f'{OV}.scrollTop'); row = pg.evaluate(MIDROW)
+        bx = pg.locator(f'#layer [data-act=edit][data-id="{row}"]').bounding_box()
+        pg.evaluate(TOUCH, [bx['x'] + 60, bx['y'] + bx['height'] / 2, 0, 600]); pg.wait_for_timeout(400)
+        check('B059 press and hold starts picking and keeps your place', pg.evaluate("document.body.classList.contains('selecting')") and abs(pg.evaluate(f'{OV}.scrollTop') - s0) < 5, (s0, pg.evaluate(f'{OV}.scrollTop')))
+        pg.evaluate(f'{OV}.scrollTop = 1200'); pg.wait_for_timeout(200); s0 = pg.evaluate(f'{OV}.scrollTop')
+        row2 = pg.evaluate(MIDROW); pg.click(f'#layer [data-act=edit][data-id="{row2}"]'); pg.wait_for_timeout(300)
+        check('B059 ticking another row keeps your place', pg.evaluate("document.querySelector('#selbar b').innerText") == '2 selected' and abs(pg.evaluate(f'{OV}.scrollTop') - s0) < 5, (s0, pg.evaluate(f'{OV}.scrollTop')))
+        pg.evaluate(f'{OV}.scrollTop = 1e6'); pg.wait_for_timeout(200)
+        last = pg.evaluate("(()=>{const r=[...document.querySelectorAll('#layer [data-act=edit]')].pop().getBoundingClientRect();const bar=document.querySelector('#selbar .selacts').getBoundingClientRect();return [r.bottom,bar.top]})()")
+        check('B059 the last row can be scrolled clear of the Move/Delete bar', last[0] <= last[1], last)
+        pg.click('#selbar [data-act=selx]'); pg.wait_for_timeout(200)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

@@ -3035,16 +3035,25 @@
   function showStrip(msg) {
     strip = { msg, date: undoSpot.date, near: undoSpot.near || null, until: Date.now() + STRIP_MS }; undoSpot = null;
     clearTimeout(stripTimer); stripTimer = setTimeout(() => { strip = null; document.querySelectorAll('.undoC').forEach(x => x.remove()); }, STRIP_MS);
-    const ok = placeStrip(); if (!ok) strip = null; return ok;
+    let ok = placeStrip();
+    if (ok) { // 1.22: a spot scrolled out of sight doesn't count; the message goes to the bottom strip instead (L216)
+      const r = $('.undoC') && $('.undoC').getBoundingClientRect();
+      if (!r || r.bottom <= 0 || r.top >= innerHeight - (layer ? 16 : 84)) { document.querySelectorAll('.undoC').forEach(x => x.remove()); ok = false; }
+    }
+    if (!ok) strip = null; return ok;
   }
   // screens that list entries and should redraw after a change
+  // 1.22: each screen remembers how far down it was, so a redraw (or coming back from an entry) keeps your place
+  document.addEventListener('scroll', ev => { const t = ev.target; if (layer && t && t.classList && t.classList.contains('overlay') && t.parentElement && t.parentElement.id === 'layer') layer.scroll = t.scrollTop; }, true);
   function refreshLayer() {
     if (!layer) return;
+    const top = layer.scroll || 0;
     if (layer.kind === 'tripview') openTripView(layer.id);
     else if (layer.kind === 'bview') openBucketView(layer.id);
     else if (layer.kind === 'person') openPerson(layer.k);
     else if (layer.kind === 'settings') openSettings(layer.sec);
     else if (layer.kind === 'script') openScriptHelp();
+    const ov = top && layer && $('#layer .overlay'); if (ov) { ov.scrollTop = top; layer.scroll = ov.scrollTop; }
     if (strip) placeStrip();
   }
   let reviewFrom = null, savedTimer = null;
