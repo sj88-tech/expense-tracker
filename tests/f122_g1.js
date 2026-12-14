@@ -21,5 +21,18 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   check('B009 whole numbers unchanged: bill 3000, Priya owes 1200', d.amount === 3000 && d.split && d.split.share === 1200, pick(d));
 }
 
+/* ---------- B031: "3 euros 50" is 3.50 euros, not 50 ---------- */
+{
+  const cases = [['coffee 3 euros 50', 3.5, 'EUR'], ['lunch 12 dollars 99', 12.99, 'USD'], ['taxi 30 dollars 50', 30.5, 'USD'], ['coffee 5 sgd 50', 5.5, 'SGD'],
+    ['lunch 12 dollars 99 at Brightleaf', 12.99, 'USD'], ['3 dollars 50 cents', 3.5, 'USD']];
+  for (const [t, a, c] of cases) { const d = P(t); check('B031 "' + t + '": ' + c + ' ' + a, d.amount === a && d.currency === c, pick(d)); }
+  let d = P('coffee 5 dollars 50', { currency: 'SGD', dollar: 'SGD' });
+  check('B031 "coffee 5 dollars 50" at a Singapore home: SGD 5.50', d.amount === 5.5 && d.currency === 'SGD', pick(d));
+  d = P('99 rupees 50 paise');
+  check('B031 "99 rupees 50 paise" still 99.5 (L012)', d.amount === 99.5, pick(d));
+  d = P('coffee 3 euros 50 rupees');
+  check('B031 "3 euros 50 rupees" is not joined into 3.50', d.amount !== 3.5, pick(d));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

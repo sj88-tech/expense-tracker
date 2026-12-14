@@ -93,6 +93,12 @@ try:
     check('B093 a Thailand trip: "dinner $45" is still US dollars', e.get('currency') == 'USD' and e.get('origAmount') == 45, e)
     c.close()
 
+    # B031: "3 euros 50" is saved as 3.50 euros (not 50)
+    c, pg = phone()
+    say(pg, 'coffee 3 euros 50'); e = last(pg)
+    check('B031 "coffee 3 euros 50" is saved as EUR 3.50', e.get('currency') == 'EUR' and e.get('origAmount') == 3.5, e)
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

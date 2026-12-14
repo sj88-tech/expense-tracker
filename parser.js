@@ -1460,6 +1460,8 @@
       let s = s0.replace(/[०-९]/g, c => String('०१२३४५६७८९'.indexOf(c))).replace(/[\u0900-\u097F]+/g, w => DEV_W[w] || w);
       // money as dictation writes it: "99 rupees 50 paise", "5 dollars 50 cents", "1.5L", "Rs. 750/-", "ate hundred", "125-0000", "recharge 4 299"
       s = s.replace(/\b(\d+)\s*(rupees?|rs\.?|dollars?|bucks|ringgit|euros?|pounds?)\s+(?:and\s+)?(\d{1,2})\s*(?:paise|paisa|cents?|sen|pence)\b/gi, (m, a, u, b) => a + '.' + b.padStart(2, '0') + ' ' + u)
+        // 1.22: "3 euros 50", "12 dollars 99" are 3.50 and 12.99 when nothing else follows the cents
+        .replace(/\b(\d+)\s+(dollars?|bucks|euros?|sgd|usd|aud|cad|nzd|hkd|eur|gbp|myr|ringgit|chf|aed|dirhams?|quid)\s+(\d{2})(?=\s*$|\s*[,;!?]|\s*\.(?!\d)|\s+(?:at|in|from|today|yesterday|tonight|for|on|each|only)\b)/gi, (m, a, u, b) => a + '.' + b + ' ' + u)
         .replace(/\b(\d+(?:\.\d+)?)\s?L\b/g, (m, a, off, all) => /\b(milk|doodh|water|oil|juice|coke|pepsi|sprite|soda|cola|bottle|bottles|can|cans|tin|pack|petrol|diesel|fuel|paint|ghee|curd|dahi|beer|wine)\b/i.test(all) || /\d/.test(all.slice(0, off) + all.slice(off + m.length)) ? m : numTxt(parseFloat(a) * 1e5))
         .replace(/\b(\d+(?:\.\d+)?)\s?(?:cr|crs)\b\.?/gi, (m, a) => numTxt(parseFloat(a) * 1e7))
         .replace(/(\d)\s*\/-/g, '$1')
