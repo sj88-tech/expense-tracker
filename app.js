@@ -3890,6 +3890,8 @@
     if (!settings.unbackedSince) settings.unbackedSince = Date.now();
   }
   const toRow = window.XT.toRow;
+  // 1.22: text that starts like a formula (= + - @) stays text in the sheet's Log tab, as the Buckets tab already does (Sheets doesn't show the ')
+  const sheetRow = e => toRow(e).map((x, i) => i > 0 && typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x);
   let syncing = false;
   async function post(body) {
     const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
@@ -4056,7 +4058,7 @@
         const batch = queue.slice(0, 150);
         // 1.19: what was sent is fixed now: an entry changed in place while this is sending (Undo, a rename) is sent again, not dropped
         const snap = new Map(batch.map(o => [o, JSON.stringify(o.entry || null)]));
-        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
+        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: sheetRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
         // only drop ops that weren't replaced or changed while we were sending
         queue = queue.filter(o => !(snap.has(o) && snap.get(o) === JSON.stringify(o.entry || null)));
         seenSent(batch); // 1.22: the sheet has what was just sent, so a later delete from the other phone is a delete, not a "never got there"
@@ -4920,7 +4922,7 @@ Don't add any other actions, questions, fields or headers.`;
     if (!settings.sheetUrl || !queue.some(o => !o.fill)) return;
     try {
       fetch(settings.sheetUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ ops: queue.filter(o => !o.fill).slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
+        body: JSON.stringify({ ops: queue.filter(o => !o.fill).slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: sheetRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
     } catch (_) {}
   }
   window.addEventListener('pagehide', flushOnLeave);

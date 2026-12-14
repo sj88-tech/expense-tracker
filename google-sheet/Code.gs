@@ -2351,7 +2351,7 @@ function applyOps(ops) {
     if (!op || !op.id) return;
     var id = String(op.id);
     if (op.op === 'upsert' && op.row && op.row.length === HEAD.length) {
-      var row = op.row.slice(); row[0] = id;
+      var row = op.row.map(function (x, i) { return i > 0 ? logCell(x) : x; }); row[0] = id;
       if (index[id] > 0) log.getRange(index[id], 1, 1, HEAD.length).setValues([row]);
       else if (index[id] === -1) appends = appends.map(function (r) { return r[0] === id ? row : r; });
       else { appends.push(row); index[id] = -1; }
@@ -2400,6 +2400,8 @@ function writeViews(views) {
   });
   return out;
 }
+// 1.22: Log cells too: text that looks like a formula gets an apostrophe, so it stays text (numbers and the rest as sent)
+function logCell(x) { return typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x; }
 function viewCell(x) {
   if (typeof x === 'number' && isFinite(x)) return x;
   var t = x == null ? '' : String(x).replace(/[\u0000-\u001f]/g, ' ').slice(0, 500);
