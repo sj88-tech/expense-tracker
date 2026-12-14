@@ -415,6 +415,32 @@ try:
       check('B083 not logged yet: it still asks "This month\'s Netflix?"', 'This month’s Netflix?' in card, card)
       ph.close()
 
+    # B005: Activity and Stats move to the new month (and Stats to the new year) when it changes while Sterling is open
+    if want('B005'):
+      ents = [ent('a', '2026-11-29', 650, 'personal', 'Dinner'), ent('b', '2026-11-30', 1000, 'household', 'Groceries')]
+      ph = Phone(b, ist(2026, 11, 30, 22, 30), ents=ents)
+      ph.tab('activity')
+      check('B005 30 Nov: Activity shows November', 'November 2026' in ph.text(), ph.text()[:200])
+      ph.away_and_back(ist(2026, 12, 1, 8, 30))
+      ph.tab('home'); say(ph, 'chai 40'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(400); ph.closeL()
+      ph.tab('activity'); t = ph.text()
+      check('B005 1 Dec: Activity moves to December and shows the chai', 'December 2026' in t and 'Chai' in t and 'November 2026' not in t, t[:300])
+      ph.stats('spend'); t = ph.text()
+      check('B005 …and Stats too', 'December' in t[:300] and 'November' not in t[:300], t[:300])
+      ph.close()
+      # she had gone back to October herself: that stays
+      ph = Phone(b, ist(2026, 11, 30, 22, 30), ents=ents + [ent('c', '2026-10-10', 300, 'personal', 'Cab')])
+      ph.tab('activity'); tap(ph, '#app [data-act=month][data-n="-1"]', 300)
+      ph.away_and_back(ist(2026, 12, 1, 8, 30)); ph.tab('activity')
+      check('B005 a month she picked herself stays', 'October 2026' in ph.text(), ph.text()[:200])
+      ph.close()
+      # the new year: Stats' year moves on
+      ph = Phone(b, ist(2026, 12, 31, 22, 0), ents=ents)
+      ph.stats('spend'); tap(ph, '[data-act=speriod][data-p=year]', 300)
+      ph.away_and_back(ist(2027, 1, 1, 9, 0)); ph.stats('spend')
+      check('B005 1 Jan: Stats\' year is 2027', '2027' in ph.text()[:400], ph.text()[:300])
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

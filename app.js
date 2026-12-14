@@ -223,13 +223,21 @@
 
   /* ================= ui state ================= */
   const ui = { view: 'home', month: todayYmd().slice(0, 7), actMode: 'list', actDay: null, actFilter: 'all', statsPeriod: 'month', statsYear: new Date().getFullYear(), statsBucket: null };
+  // 1.22: when the month (or year) changes while Sterling is open, Activity and Stats move on too, unless you'd picked another month yourself
+  let seenMonth = ui.month;
+  function followMonth() {
+    const nm = todayYmd().slice(0, 7); if (nm === seenMonth) return;
+    if (ui.month === seenMonth) { ui.month = nm; ui.actDay = null; }
+    if (ui.statsYear === Number(seenMonth.slice(0, 4))) ui.statsYear = Number(nm.slice(0, 4));
+    seenMonth = nm;
+  }
   let wnArmed = false, wnQueued = false; // 1.21: What's new may show later, back on Home
   let layer = null; // {kind:'capture'|'review'|'picker'|'person'|'settings'}
   let draft = null; let editingId = null; let parsedCat = null; let deleteArmed = false;
 
   /* ================= rendering: shell ================= */
   function render() {
-    const app = $('#app');
+    const app = $('#app'); followMonth();
     if (wnArmed && !wnQueued && !layer && ui.view === 'home') { wnQueued = true; setTimeout(() => { wnQueued = false; if (!layer && ui.view === 'home' && !$('#pickerSheet') && !selIds) maybeWhatsNew(); }, 600); }
     if (ui.view === 'home') app.innerHTML = viewHome();
     else if (ui.view === 'activity') app.innerHTML = viewActivity();
@@ -4956,7 +4964,7 @@ Don't add any other actions, questions, fields or headers.`;
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    openedAt = Date.now(); touchedAt = 0;
+    openedAt = Date.now(); touchedAt = 0; followMonth();
     checkTz(); refreshRate().then(offerRateFix); Promise.resolve(sync(false)).catch(() => {}).then(() => { try { if (autoBills() && !layer) render(); } catch (_) {} });
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
     const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings' || ['bucket', 'bdel', 'swx', 'trip', 'restore', 'setup', 'script', 'sheetguide'].includes(layer.kind) || (layer.kind === 'capture' && !!(quickDraft || quickMany || scanJobs.length || (($('#say') || {}).value || '').trim()))); // 1.19
