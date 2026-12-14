@@ -128,6 +128,21 @@ try:
     check('B013 settled within 0.5: no Owed to you tile on Home', pg.locator('.owedpill').count() == 0, pg.inner_text('#topCard') if pg.locator('#topCard').count() else '')
     c.close()
 
+    # B014: a loan in dollars paid back in the same dollars is settled, whatever the rate did in between
+    fx = [ent('l1', 1, 8400, 'loans', 'Lent to Rahul', typ='lent', person='Rahul', cur='USD', origAmount=100, rate=84),
+          ent('r1', 14, 8550, 'loans', 'Rahul paid back', typ='repaid_to_me', person='Rahul', cur='USD', origAmount=100, rate=85.5),
+          ent('l2', 2, 8400, 'loans', 'Lent to Priya', typ='lent', person='Priya', cur='USD', origAmount=100, rate=84),
+          ent('r2', 14, 4275, 'loans', 'Priya paid back', typ='repaid_to_me', person='Priya', cur='USD', origAmount=50, rate=85.5),
+          ent('l3', 3, 5000, 'loans', 'Lent to Kabir', typ='lent', person='Kabir', cur='USD', origAmount=60, rate=83.33),
+          ent('r3', 14, 8550, 'loans', 'Kabir paid back', typ='repaid_to_me', person='Kabir', cur='USD', origAmount=100, rate=85.5)]
+    c, pg = phone(ents=fx)
+    tab(pg, 'people')
+    txt = pg.inner_text('body')
+    flat = ' | '.join(x.strip() for x in txt.split('\n') if x.strip())
+    check('B014 Rahul paid back the same $100: settled (Owed to you ₹4,200 from Priya only, You owe ₹3,420 to Kabir only)', 'Owed to you | ₹4,200 | 1 person' in flat and 'You owe | ₹3,420 | 1 person' in flat, flat[:400])
+    check('B014 Rahul is under Settled', 'SETTLED' in flat.upper() and 'Rahul' in flat[flat.upper().index('SETTLED'):], flat[:600])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

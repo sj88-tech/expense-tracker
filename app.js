@@ -217,10 +217,23 @@
       const p = book[k] = book[k] || { name: e.person, owed: 0, owe: 0, openSince: null, items: [], last: e.date };
       p.name = e.person; p.last = e.date; p.items.push(e);
       const before = p.owed - p.owe; // 1.19: "open since" follows the net, so loans both ways (Splitwise) date it right
-      if (e.type === 'lent') p.owed += e.amount;
-      if (e.type === 'repaid_to_me') p.owed -= e.amount;
-      if (e.type === 'borrowed') p.owe += e.amount;
-      if (e.type === 'repaid_by_me') p.owe -= e.amount;
+      // 1.22: money in another currency that pays back an open loan in that same currency is worth what the loan was worth,
+      // so $100 lent at 84 and $100 paid back at 85.5 is settled; only a part beyond the open loan counts at its own rate
+      const dir = e.type === 'lent' || e.type === 'repaid_by_me' ? 1 : -1; let amt = e.amount;
+      if (e.currency && e.currency !== HOME() && e.origAmount > 0 && e.amount > 0) {
+        const fx = p.fx = p.fx || {}, o = fx[e.currency] = fx[e.currency] || { f: 0, h: 0 };
+        if (o.f * dir < 0) {
+          const part = Math.min(Math.abs(o.f), e.origAmount), worth = Math.abs(o.h / o.f) * part;
+          amt = worth + (e.origAmount - part) * (e.amount / e.origAmount);
+          o.f += dir * part; o.h += dir * worth;
+          if (e.origAmount > part) { o.f += dir * (e.origAmount - part); o.h += dir * (amt - worth); }
+        } else { o.f += dir * e.origAmount; o.h += dir * e.amount; }
+        o.f = round2(o.f); if (!o.f) o.h = 0;
+      }
+      if (e.type === 'lent') p.owed += amt;
+      if (e.type === 'repaid_to_me') p.owed -= amt;
+      if (e.type === 'borrowed') p.owe += amt;
+      if (e.type === 'repaid_by_me') p.owe -= amt;
       const after = p.owed - p.owe; if (after <= 0.5) p.openSince = null; else if (before <= 0.5) p.openSince = e.date;
     }
     // net each person into one direction
