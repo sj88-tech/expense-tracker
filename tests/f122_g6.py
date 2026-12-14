@@ -192,6 +192,30 @@ try:
     check('B048 a phone already stuck on Flash asks Flash-Lite first and gets sorted', 'Sorted by Gemini' in t and F2.seen and 'lite' in F2.seen[0]['model'], (t, F2.seen))
     close_all(pg); F2.release()
     check('no page errors', not errs, errs)
+    c.close()
+
+    # B054: a key Google stopped accepting (or out of quota) is said in Settings › Gemini, the card stays quiet
+    F3 = Fake(); K = {'ans': {'status': 400, 'body': '{"error":{"code":400,"message":"API key expired. Please renew the API key.","status":"INVALID_ARGUMENT"}}'}}
+    F3.fn = lambda m, said, body: K['ans']
+    c, pg, errs = phone(F3)
+    def gem_settings(pg):
+      pg.click('#app [data-act=settings]'); pg.wait_for_timeout(200); pg.click('.overlay [data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(200)
+      t = pg.evaluate("Array.from(document.querySelectorAll('.overlay')).map(x=>x.innerText).join('\\n')"); press(pg, 'close'); pg.wait_for_timeout(200); press(pg, 'close'); pg.wait_for_timeout(200); return t
+    for s in ('coffee 140', 'lunch 300', 'cab 250'):
+      t = speak(pg, s, 2000); close_all(pg)
+    check('B054 the card stays quiet (no error on the preview)', 'Google' not in t, t)
+    ov = gem_settings(pg)
+    check('B054 an expired key: Settings › Gemini says Google stopped accepting it', 'stopped accepting your Gemini key' in ov and '✓ Gemini is connected' not in ov, ov[:500])
+    K['ans'] = {'status': 429, 'body': '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}'}
+    for s in ('tea 30', 'milk 60'):
+      speak(pg, s, 2000); close_all(pg)
+    ov = gem_settings(pg)
+    check('B054 out of quota: Settings › Gemini says the key ran out of quota', 'out of quota' in ov and '✓ Gemini is connected' not in ov, ov[:500])
+    K['ans'] = gem_ok(entry('Bread', 45))
+    speak(pg, 'bread 45', 2000); close_all(pg)
+    ov = gem_settings(pg)
+    check('B054 once Google answers again: back to "✓ Gemini is connected"', '✓ Gemini is connected' in ov and 'out of quota' not in ov, ov[:500])
+    check('no page errors', not errs, errs)
     b.close()
 finally:
   srv.terminate()

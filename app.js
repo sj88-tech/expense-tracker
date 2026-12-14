@@ -2378,7 +2378,17 @@
     return r.ok ? { ok: true, model: r.model } : { ok: false, error: r.error };
   }
   // A key on the phone wins; otherwise a key kept in your sheet's script (how 1.14 and earlier worked).
-  const aiRequest = (body, ms) => gemKey() ? phoneAI(body, ms) : sheetCall(body, ms);
+  const aiRequest = (body, ms) => (gemKey() ? phoneAI(body, ms) : sheetCall(body, ms)).then(j => { gemTrouble(j); return j; });
+  /* 1.22: Google refusing the key (or its quota) twice in a row is said in Settings › Gemini; the card itself stays quiet.
+     Kept on this phone only, and cleared as soon as Gemini answers again. */
+  const GT = 'xt_gemtrouble';
+  function gemTrouble(j) {
+    try {
+      if (j && j.ok) { localStorage.removeItem(GT); return; }
+      if (j && /^(key|limit|blocked)$/.test(j.error)) { const o = JSON.parse(localStorage.getItem(GT) || 'null'); localStorage.setItem(GT, JSON.stringify({ e: j.error, n: o && o.e === j.error ? o.n + 1 : 1, at: Date.now() })); }
+    } catch (_) {}
+  }
+  const gemTroubleNow = () => { try { const o = JSON.parse(localStorage.getItem(GT) || 'null'); return o && o.n >= 2 ? o.e : null; } catch (_) { return null; } };
   async function sheetCall(body, ms) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
@@ -3307,7 +3317,7 @@
       const phone = !!gemKey();
       body = `${head('Gemini')}
       ${geminiOn() ? `
-        <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>
+        ${gemTroubleNow() ? `<div class="card" id="gemTrouble" style="border-color:var(--warn)"><div style="color:var(--warn);font-weight:600">${gemTroubleNow() === 'limit' ? 'Your Gemini key is out of quota' : gemTroubleNow() === 'blocked' ? 'Your Gemini key is locked to a different website' : 'Google stopped accepting your Gemini key'}</div><div class="small muted" style="margin-top:4px;line-height:1.5">${gemTroubleNow() === 'limit' ? 'Check billing for your key in AI Studio.' : gemTroubleNow() === 'blocked' ? 'In Google Cloud, add sj88-tech.github.io/* to its website list.' : 'It may have been deleted or changed in AI Studio. Copy your key again, then tap Disconnect Gemini below and connect it again.'} Sterling’s own rules keep sorting meanwhile.</div></div>` : `<div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>`}
         <div class="list">${sw('aiSort', 'Sort my entries', 'Checks bucket, title and note after you speak')}${sw('aiScan', 'Read receipts', 'Turns a bill photo into an entry')}${sw('aiRecap', 'Monthly recap', 'Adds a one-line summary to your recap on the 1st')}</div>
         ${!phone ? `<div class="card col" id="gemMove" style="gap:14px"><div><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div><div class="small muted" style="margin-top:4px;line-height:1.5">Keep your key on this phone and Gemini answers up to 3 seconds sooner. No need to disconnect anything first.</div></div>
           ${stepHtml(1, 'Copy your key', `<a class="btn ghost" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Copy the key you use now, or create a new one.`)}
@@ -4678,7 +4688,7 @@ Don't add any other actions, questions, fields or headers.`;
         busy(el, 'Checking your key with Google…');
         let j = null; try { localStorage.setItem(GK, k); j = await phoneAI({ ping: true }, 20000); } catch (_) { j = null; }
         const inp = $('#gemKey'); if (inp) inp.value = '';
-        if (j && j.ok) { settings.aiOn = true; settings.gemLocked = false; persist(); busyDone(el); openSettings('gemini'); snack('Gemini connected'); break; }
+        if (j && j.ok) { gemTrouble(j); settings.aiOn = true; settings.gemLocked = false; persist(); busyDone(el); openSettings('gemini'); snack('Gemini connected'); break; }
         try { localStorage.removeItem(GK); } catch (_) {}
         busyDone(el, null, j && j.error === 'key' ? 'Google didn’t accept that key. Check it and try again.'
           : j && j.error === 'blocked' ? 'That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.'
@@ -4689,7 +4699,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'gemlocked': settings.gemLocked = true; persist(); openSettings('gemini'); break;
       case 'gemoff': {
         if (!confirm('Disconnect Gemini? Sterling will sort with its own rules, and scanning bills turns off. You can connect again any time.')) break;
-        try { localStorage.removeItem(GK); localStorage.removeItem(GM); } catch (_) {}
+        try { localStorage.removeItem(GK); localStorage.removeItem(GM); localStorage.removeItem(GT); } catch (_) {}
         if (settings.sheetUrl && settings.aiOn) { try { await sheetCall({ setGeminiKey: '' }, 15000); } catch (_) {} }
         settings.aiOn = false; persist(); toast('Gemini disconnected'); openSettings('gemini'); break;
       }
