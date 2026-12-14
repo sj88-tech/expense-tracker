@@ -7,7 +7,7 @@ const check = (name, ok, got) => { if (ok) console.log('ok  ', name); else { fai
 require(path.join(ROOT, 'parser.js'));
 const XT = globalThis.XT;
 const src = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-const cd = /const COUNTRY_DATA = '(.*?)';\n/s.exec(src)[1].replace(/\\'/g, "'");
+const cd = /const COUNTRY_DATA = '(.*?)';\r?\n/s.exec(src)[1].replace(/\\'/g, "'");
 XT.setCountries(cd.split('|').map(x => { const i = x.indexOf(' '), j = x.lastIndexOf(' '); return [x.slice(0, i), x.slice(i + 1, j), x.slice(j + 1)]; }));
 XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']));
 
