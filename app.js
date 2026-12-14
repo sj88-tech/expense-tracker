@@ -1083,6 +1083,7 @@
         <button class="btn" data-act="tripend">End trip</button>` : ''}
       ${t.planned && !activeTrip() && !active ? `<button class="btn" data-act="tripgo" data-id="${esc(id)}">Start travel mode now</button>` : ''}
       <div class="list">
+        <button class="item" data-act="tripsee" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">See its expenses</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="triprename" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">Rename</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="tripdel" data-id="${esc(id)}" style="padding:14px 16px;color:var(--bad)"><span class="grow">Delete this trip…</span></button>
       </div>

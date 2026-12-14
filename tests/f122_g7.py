@@ -211,6 +211,24 @@ try:
           check('B095 Undo of the delete brings the trip back with the home time as it was', (s.get('trip') or {}).get('id') == 't_us' and s.get('homeTz') == 'Asia/Kolkata' and s.get('tzAsked') != 'America/New_York', (s.get('homeTz'), s.get('tzAsked')))
         c.close()
 
+    # ---------- B097: a trip's screen has "See its expenses" again (Activity with the trip chip, exportable) ----------
+    if run('B097'):
+      lt = {'id': 't_lad', 'name': 'Ladakh · Aug', 'country': 'India', 'countryId': 'in', 'currency': 'INR', 'place': 'Ladakh', 'start': D(40), 'end': D(34), 'who': 'friends', 'group': ['Rahul'], 'planned': False}
+      ents = [ent('l1', D(39), 1200, 'travel', 'Cab', trip='t_lad'), ent('l2', D(38), 6000, 'travel', 'Hotel', trip='t_lad'), ent('l3', D(37), 300, 'travel', 'Momos', trip='t_lad'),
+              ent('h1', D(1), 500, 'personal', 'Lunch')]
+      c, pg, S = phone(ents=ents, extra={'trips': [lt]})
+      pg.click('nav.tabs [data-v=stats]'); pg.wait_for_timeout(250)
+      pg.click('#app [data-act=tripopen][data-id="t_lad"]'); pg.wait_for_timeout(300)
+      has = pg.locator('#layer [data-act=tripsee]').count() == 1
+      check('B097 the trip screen has "See its expenses"', has)
+      if has: pg.click('#layer [data-act=tripsee]'); pg.wait_for_timeout(300)
+      txt = pg.inner_text('#app')
+      check('B097 …which opens Activity with only the trip, under a "✈ Ladakh" chip', pg.evaluate('!document.querySelector("#layer .overlay")') and '✈ Ladakh' in txt and 'Cab' in txt and 'Hotel' in txt and 'Momos' in txt and 'Lunch' not in txt, txt[:600])
+      if has: pg.locator('#app [data-act=export]').first.click(); pg.wait_for_timeout(300)
+      sh = pg.inner_text('#pickerSheet') if pg.locator('#pickerSheet').count() else ''
+      check('B097 …and Export offers exactly those 3 entries', '3 entries' in sh, sh[:300])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
