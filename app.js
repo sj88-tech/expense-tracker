@@ -919,7 +919,7 @@
     if (S > limit) return Object.assign(r, { state: 'bad', tag: 'Over budget', short: `Over by ${money(S - limit)}`, line: `You’re ${money(S - limit)} over this budget.${U ? ` ${money(U)} of bills still to come.` : ''}` });
     if (S + U > limit) return Object.assign(r, { state: 'warn', tag: 'Bills take you over', short: `Bills take you over by ${money(S + U - limit)}`, line: `Bills still to come (${money(U)}) take you ${money(S + U - limit)} over, even with no other spending.` });
     if (d < 5) return Object.assign(r, { state: 'mute', tag: 'Too early to tell', short: '', line: `It’s only the ${ord(d)}. Sterling starts reading your pace from the 5th, so one big day doesn’t set off alarms.` });
-    if (!left) return Object.assign(r, { state: 'ok', tag: 'Made it', short: `${money(limit - S)} left`, line: `Last day of the month and you’re ${money(limit - S)} under. Nice.` });
+    if (!left) return Object.assign(r, { state: 'ok', tag: 'Made it', short: `${money(limit - S)} left`, line: `Last day of the month and you’re ${money(limit - S - U)} under${U ? `, after ${money(U)} of bills due today` : ''}. Nice.` }); // 1.22: bills due today count
     if (overDay) return Object.assign(r, { state: 'warn', tag: `Over by the ${ord(overDay)}`, short: `At this rate, over by the ${ord(overDay)}`, line: `At this rate you’ll go over around the <b>${ord(overDay)}</b>. Keep to <b>${money(keepTo)} a day</b> to stay in budget${U ? ` (that’s after ${money(U)} of bills still to come)` : ''}.` });
     return Object.assign(r, { state: 'ok', tag: 'On track', short: `On track · ${money(keepTo)} a day free`, line: `On track. About <b>${money(keepTo)} a day</b> is free to spend${U ? ', after the bills still to come' : ''}.` });
   }
