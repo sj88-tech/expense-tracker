@@ -1768,7 +1768,7 @@
     const forUs = tt.match(/\bfor (?:me and ([a-z]+)|([a-z]+) and me)\b/);
     const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
     const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
-    const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*)/);
+    const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d{1,2}(?!\d))?)/);
     if (type === 'expense' && !d.splitN && (splitWith || owesHalf || owesAmt)) {
       const who = (splitWith && splitWith[1]) || (owesHalf && owesHalf[1]) || (owesAmt && owesAmt[1]);
       if (who && !STOP.has(who)) {
