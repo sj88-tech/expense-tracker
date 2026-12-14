@@ -208,6 +208,11 @@
       const re = new RegExp('\\b' + p.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
       if (re.test(t)) return p;
     }
+    // 1.22: "lent 500 to my friend Meera": the name after friend/colleague/cousin
+    const fm = /\bmy\s+(?:friend|colleague|cousin|buddy|roommate|flatmate|neighbou?r)\s+([a-z]+)/.exec(t);
+    if (fm && !notPerson(fm[1]) && !PERSON.bro.test(fm[1]) && fm[1].length > 1) { const o = raw.match(new RegExp('\\b' + fm[1] + '\\b', 'i')); const s = o ? o[0] : fm[1]; return s.charAt(0).toUpperCase() + s.slice(1); }
+    // 1.22: "lent 1000 to my brother", "lent bro 1000": your brother from Family (L071), never a person called "Bro"
+    if (/\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?(?:my\s+)?(?:bro|brother|bhai|bhaiya)\b/.test(t) || /^(?:my\s+)?(?:bro|brother|bhai|bhaiya)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne|borrowed)\b/.test(t) || /\b(?:bhai|bhaiya)\s+(?:ko|se|ne)\b/.test(t)) { const bp = broPerson(); return bp ? bp.name.charAt(0).toUpperCase() + bp.name.slice(1) : null; }
     const pats = [
       /\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?([a-z]+)/g,
       /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne|borrowed)\b/g

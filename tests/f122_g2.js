@@ -189,5 +189,19 @@ for (const [t, want, title] of [['dinner 2400, tip was 200', 2600, 'Dinner + tip
   ck('B042 unchanged: "salary 50000, tax was 5000" stays one 50,000 income (L021)', g.length === 1 && g[0].type === 'income' && g[0].amount === 50000, g.map(brief));
 }
 
+/* ---------- B043: "my brother" / "bro" in a loan is your brother from Family; "my friend Meera" is Meera ---------- */
+for (const [t, type, who] of [['lent 1000 to my brother', 'lent', 'Kabir'], ['lent bro 1000', 'lent', 'Kabir'], ['lent bhai 500', 'lent', 'Kabir'], ['borrowed 500 from my brother', 'borrowed', 'Kabir'], ['lent 500 to my friend Meera', 'lent', 'Meera'], ['lent 500 to my colleague asha', 'lent', 'Asha']]) {
+  const d = P(t, { people: ['Rahul', 'Priya', 'Asha'] });
+  ck(`B043 "${t}" = ${type} ${who}`, d.type === type && d.person === who, brief(d));
+}
+{
+  XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Dad']));
+  const d = P('lent bro 1000', { people: ['Rahul'] });
+  ck('B043 "lent bro 1000" with no brother in Family: no person called "Bro" (card asks who)', d.type === 'lent' && !d.person, brief(d));
+  XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Dad', 'Kabir']));
+  const g = P('gave bro 1500');
+  ck('B043 unchanged: "gave bro 1500" = Given to Kabir (L071)', g.type === 'expense' && g.title === 'Given to Kabir', brief(g));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
