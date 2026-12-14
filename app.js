@@ -48,6 +48,17 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const round2 = n => Math.round(n * 100) / 100;
+  // 1.22: one reader for typed amounts. A comma keypad's "4,50" is 4.5; "1,234.50", "1,23,456" and "1.234,50" keep their grouping;
+  // two numbers ("300 and 200", "300 200") are no amount at all (NaN), so the box asks instead of joining them up
+  const numIn = s => {
+    let t = String(s == null ? '' : s).trim().replace(/^[^\d]*?(?=[.,]?\d)/, '').replace(/[^\d]+$/, '').replace(/['’  ]/g, '');
+    if (!/\d/.test(t) || /[^\d.,]/.test(t)) return NaN;
+    const dots = (t.match(/\./g) || []).length, commas = (t.match(/,/g) || []).length;
+    if (dots && commas) { const dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ','; t = t.split(dec === '.' ? ',' : '.').join('').replace(',', '.'); }
+    else if (commas) t = commas === 1 && /,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
+    else if (dots > 1 || (/^\d{1,3}\.\d{3}$/.test(t) && (1.5).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]).charAt(1) === ',')) t = t.replace(/\./g, '');
+    return /^\d*\.?\d*$/.test(t) ? parseFloat(t) : NaN;
+  };
   /* ---------- currencies ---------- */
   const CUR = {
     INR: ['₹', 'en-IN', 'Indian rupee'], SGD: ['S$', 'en-SG', 'Singapore dollar'], USD: ['$', 'en-US', 'US dollar'], EUR: ['€', 'en-IE', 'Euro'],
@@ -995,7 +1006,7 @@
   }
   function saveBillDraft() {
     const v = billDraft; if (!v) return;
-    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = parseFloat(($('#bl_amt').value || '').replace(/[^\d.]/g, ''));
+    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = numIn($('#bl_amt').value);
     if (!name) { fieldError('#bl_name', 'Give it a name'); return; }
     if (!(amt > 0)) { fieldError('#bl_amt', 'Add the amount'); return; }
     const type = $('#bl_type').value === 'investment' ? 'investment' : 'expense';
@@ -1784,7 +1795,7 @@
     const owes = p.net > 0; const max = Math.abs(p.net);
     let amt = max;
     if (part) {
-      const v = parseFloat(String((($('#settleAmt') || {}).value) || '').replace(/[^\d.]/g, ''));
+      const v = numIn((($('#settleAmt') || {}).value));
       if (!(v > 0)) { fieldError('#settleAmt', 'Type how much was paid'); return; }
       if (round2(v) > round2(max) + 0.004) { fieldError('#settleAmt', `That's more than ${owes ? p.name + ' owes you' : 'you owe ' + p.name} on this trip (${money2(max)})`); return; }
       amt = round2(v);
@@ -2860,14 +2871,14 @@
   }
   function readFields() {
     const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
-    const amt = v('f_amt'); if (amt !== null) { const n = parseFloat(String(amt).replace(/[^\d.]/g, '')); draft.amount = isFinite(n) ? n : null; }
-    const r = v('f_rate'); if (r !== null) { const n = parseFloat(r); if (isFinite(n) && n > 0) draft.rate = n; }
+    const amt = v('f_amt'); if (amt !== null) { const n = numIn(amt); draft.amount = isFinite(n) ? n : null; }
+    const r = v('f_rate'); if (r !== null) { const n = numIn(r); if (isFinite(n) && n > 0) draft.rate = n; }
     const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
     const dt = v('f_date'); if (dt) draft.date = dt;
     const n = v('f_note'); if (n !== null) draft.note = n.trim();
     const ti = v('f_title'); if (ti !== null && ti.trim() !== (draft.title || '')) { draft.title = ti.trim(); draft.titleEdited = true; }
     const s = v('f_sub'); if (s !== null) draft.sub = s;
-    if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
+    if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = numIn(sa); draft.split.share = isFinite(k) ? k : null; } }
   }
   // 1.17.5: size the big amount to its real text width (digits are wider than "ch" on iPhone), with room for the cursor
   function fitAmt(ai) {
@@ -4379,11 +4390,11 @@ Don't add any other actions, questions, fields or headers.`;
       case 'monthbud': openMonthBudget(); break;
       case 'mbtog': if (mbDraft) { mbDraft[el.dataset.k] = !mbDraft[el.dataset.k]; openMonthBudget(true); } break;
       case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'mbsave': { const n = parseFloat((($('#mb_amt') || {}).value || '').replace(/[^\d.]/g, '')); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'mbsave': { const n = numIn((($('#mb_amt') || {}).value)); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'mbrm': setMonthBudget(0); break;
       case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
       case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'limsave': { const n = numIn((($('#lim_amt') || {}).value)); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
       case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
       case 'quicksave': quickSave(); break;
@@ -4821,7 +4832,7 @@ Don't add any other actions, questions, fields or headers.`;
     if (t.id === 'gpName' && gp) { gp.typed = t.value; return; }
     if (t.id === 'tripPlace' && tripForm) { tripForm.place = t.value; return; }
     if (t.id === 'tripSearch' && tripForm) { tripForm.q = t.value; const l = $('#tripList'); if (l) l.innerHTML = tripListHtml(tripForm); return; }
-    if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
+    if (t.dataset && t.dataset.rate) { const n = numIn(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'bl_type') { const r = $('#bl_bucketRow'); if (r) r.style.display = ev.target.value === 'investment' ? 'none' : ''; }

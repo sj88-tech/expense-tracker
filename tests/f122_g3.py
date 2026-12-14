@@ -1,0 +1,110 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group 3: money maths and money on screen (typed amounts, budgets line, loans and settling, splits, cents, short numbers).
+# Run: python -X utf8 tests/f122_g3.py [webkit]   (or through tests/runport.py)
+import subprocess, time, json, datetime
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra))
+  if not ok: fails.append(name)
+
+PORT = 10290
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = 'http://localhost:%d/' % PORT
+NOWS = '2026-12-14T10:00:00'
+NOW = int(datetime.datetime.fromisoformat(NOWS).timestamp() * 1000)
+M = '2026-12'
+D = lambda d: f'{M}-{d:02d}'
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+
+def ent(i, d, amt, b, title, typ='expense', cur=None, **k):
+  x = {'id': 'e%s' % i, 'date': d if isinstance(d, str) else D(d), 'type': typ, 'amount': amt, 'currency': cur or 'INR', 'bucket': b, 'sub': None, 'title': title, 'note': '', 'raw': '', 'createdAt': 1000 + (i if isinstance(i, int) else 0)}
+  x.update(k); return x
+def bill(i, name, amt, b, day, **k):
+  x = {'id': i, 'name': name, 'amount': amt, 'type': 'expense', 'bucket': b, 'day': day, 'every': 1, 'start': M, 'auto': False, 'about': False, 'at': 1}; x.update(k); return x
+
+try:
+  with sync_playwright() as p:
+    bt = sys.argv[1] if len(sys.argv) > 1 else 'chromium'
+    b = getattr(p, bt).launch(); errs = []
+    def phone(extra=None, ents=None, home='INR', country='in', pack='in', tz='Asia/Kolkata', people=None, w=390):
+      def router(r):
+        u = r.request.url
+        if u.startswith('https://script.google.com/'): return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True}))
+        return r.continue_() if u.startswith('http://localhost') else r.abort()
+      c = b.new_context(viewport={'width': w, 'height': 844}, timezone_id=tz, accept_downloads=True, has_touch=True); c.route('**/*', router)
+      c.add_init_script('delete window.webkitSpeechRecognition')
+      pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
+      pg.clock.install(time=NOWS)
+      pg.goto(BASE); pg.wait_for_timeout(300)
+      nb = pg.evaluate('p => XT.STARTER_BUCKETS(p)', people or [])
+      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': pack, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+            'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': NOW, 'lastSync': NOW, 'lastBackup': NOW, 'ratesFor': home, 'rateDate': NOWS[:10], 'rates': {}, 'incomeSources': ['Salary', 'Northwind'], 'recapSeen': M}
+      ST.update(extra or {})
+      pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ents or []])
+      pg.reload(); pg.wait_for_timeout(700)
+      return c, pg
+    setv = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_settings)')
+    entv = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_entries)')
+    def closeL(pg):
+      for _ in range(3):
+        if pg.locator('#layer [data-act=close]').count(): pg.locator('#layer [data-act=close]').first.click(); pg.wait_for_timeout(200)
+    def tab(pg, v): closeL(pg); pg.click(f'nav.tabs [data-v={v}]'); pg.wait_for_timeout(250)
+    def say(pg, text, save=True):
+      if not pg.locator('#say').count():
+        closeL(pg)
+        if not pg.locator('#topCard').count(): tab(pg, 'home')
+        pg.click('#topCard [data-act=capture][data-m=speak]'); pg.wait_for_timeout(300)
+      pg.fill('#say', text); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
+      card = pg.inner_text('#layer') if pg.locator('#layer').count() else ''
+      if save:
+        btn = pg.locator('#layer [data-act=quicksave], #layer [data-act=manysave]')
+        if btn.count(): btn.first.click(); pg.wait_for_timeout(400)
+      return card
+    def typeit(pg, amt, title='Croissant'):
+      closeL(pg)
+      if not pg.locator('#topCard').count(): tab(pg, 'home')
+      pg.click('#topCard [data-act=capture][data-m=type]'); pg.wait_for_timeout(300)
+      pg.fill('#f_amt', amt); pg.fill('#f_title', title)
+      pg.click('#layer [data-act=picker]'); pg.wait_for_timeout(200)
+      pg.locator('#pickerSheet [data-act=pick], #pickerSheet .btile').first.click(); pg.wait_for_timeout(200)
+      if pg.locator('#pickerSheet [data-act=picksub], #pickerSheet .chip').count(): pg.locator('#pickerSheet [data-act=picksub], #pickerSheet .chip').first.click(); pg.wait_for_timeout(200)
+      pg.click('#layer [data-act=save]'); pg.wait_for_timeout(300)
+
+    # B010: a comma decimal typed in the amount box is a decimal, not 100 times the money; T08: two numbers are no amount
+    c, pg = phone(home='EUR', country='fr', pack='fr', tz='Europe/Paris')
+    for typed, want in [('4,50', 4.5), ('12,99', 12.99), ('1.234,50', 1234.5), ('1,234.50', 1234.5), ('7', 7)]:
+      pg.evaluate("localStorage.xt_entries='[]'"); pg.reload(); pg.wait_for_timeout(500)
+      typeit(pg, typed)
+      got = [e['amount'] for e in entv(pg)]
+      check(f'B010 EUR home, typed "{typed}" saves {want}', got == [want], got)
+    c.close()
+    c, pg = phone()
+    for typed, want in [('1,23,456', 123456), ('1,234.50', 1234.5), ('₹1,200', 1200), ('450', 450)]:
+      pg.evaluate("localStorage.xt_entries='[]'"); pg.reload(); pg.wait_for_timeout(500)
+      typeit(pg, typed)
+      got = [e['amount'] for e in entv(pg)]
+      check(f'B010 INR home, typed "{typed}" still saves {want}', got == [want], got)
+    for typed in ['300 and 200', '300 200']:
+      pg.evaluate("localStorage.xt_entries='[]'"); pg.reload(); pg.wait_for_timeout(500)
+      typeit(pg, typed)
+      got = [e['amount'] for e in entv(pg)]
+      err = pg.inner_text('#layer') if pg.locator('#layer').count() else ''
+      check(f'T08 typed "{typed}": nothing saved, the amount box says "Add an amount"', got == [] and 'Add an amount' in err, [got, err[:200]])
+    closeL(pg)
+    c.close()
+    c, pg = phone(home='EUR', country='fr', pack='fr', tz='Europe/Paris', extra={'bills': [bill('bsp', 'Spotify', 12.99, 'personal', 20)]})
+    tab(pg, 'stats'); pg.click('[data-act=statstab][data-t=bills]'); pg.wait_for_timeout(300)
+    pg.locator('.billrow[data-act=billopen]').first.click(); pg.wait_for_timeout(300)
+    pg.fill('#bl_amt', '9,99'); pg.click('[data-act=billsave]'); pg.wait_for_timeout(300)
+    check('B010 a bill amount typed "9,99" is 9.99', [x['amount'] for x in setv(pg)['bills']] == [9.99], setv(pg)['bills'])
+    c.close()
+
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('FAILED: ' + ', '.join(fails) if fails else 'all passed'); sys.exit(1 if fails else 0)
