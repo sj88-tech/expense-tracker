@@ -4034,6 +4034,14 @@
     if (n || changed) persist();
     return n + changed;
   }
+  // 1.22: xt_seen = what the sheet holds as far as this phone knows: last pull's ids, plus what it sent since, minus what it deleted
+  function seenSent(batch) {
+    try {
+      const a = JSON.parse(localStorage.getItem('xt_seen') || 'null'); if (!Array.isArray(a)) return;
+      const s = new Set(a); for (const o of batch) { if (o.op === 'delete') s.delete(o.id); else s.add(o.id); }
+      localStorage.setItem('xt_seen', JSON.stringify([...s]));
+    } catch (_) {}
+  }
   let syncAgain = false;
   async function sync(manual) {
     if (!settings.sheetUrl) { if (manual) snack('Add your Google Sheet link in Settings first', 'warn'); return; }
@@ -4049,6 +4057,7 @@
         await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
         // only drop ops that weren't replaced or changed while we were sending
         queue = queue.filter(o => !(snap.has(o) && snap.get(o) === JSON.stringify(o.entry || null)));
+        seenSent(batch); // 1.22: the sheet has what was just sent, so a later delete from the other phone is a delete, not a "never got there"
         persist();
       }
       if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent

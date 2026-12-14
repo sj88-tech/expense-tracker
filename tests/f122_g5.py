@@ -1,0 +1,163 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group 5: sync, backup and restore, erase, the sheet script, CSV safety and the app reloading itself.
+# Run: python -X utf8 tests/runport.py f122_g5.py <port> [webkit]   (G5_ONLY=B065,B066 runs just those parts)
+import subprocess, time, json, datetime, copy
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra), flush=True)
+  if not ok: fails.append(name)
+ONLY = [x for x in os.environ.get('G5_ONLY', '').split(',') if x]
+want = lambda k: not ONLY or k in ONLY
+
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8791', '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = 'http://localhost:8791/'
+SHEET = 'https://script.google.com/macros/s/AKfycbTESTSHEET1234567890/exec'
+NOW = time.time() * 1000
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+T = datetime.date.today(); M = T.strftime('%Y-%m')
+D = lambda d: f'{M}-{d:02d}'
+DAYS = lambda n: (T + datetime.timedelta(days=n)).isoformat()
+
+def ent(i, d, amt, b, title, typ='expense', **k):
+  x = {'id': str(i), 'date': d if isinstance(d, str) else D(d), 'type': typ, 'amount': amt, 'currency': 'INR', 'bucket': b, 'sub': None, 'title': title, 'note': '', 'raw': '', 'createdAt': 1}
+  x.update(k); return x
+
+class Sheet:
+  """A fake sheet script with the same rules as Code.gs: upsert and delete by id, settings kept whole."""
+  def __init__(self):
+    self.rows = {}; self.ctx = None; self.buckets = None; self.v = 120; self.waiting = []
+    self.mode = 'ok'; self.pullmode = None; self.getmode = None; self.log = []
+  def pull_body(self):
+    return {'ok': True, 'entries': [copy.deepcopy(e) for e in self.rows.values()], 'buckets': copy.deepcopy(self.buckets), 'ctx': copy.deepcopy(self.ctx), 'ai': False, 'v': self.v, 'waiting': self.waiting}
+  def apply(self, body):
+    if body.get('waitDone') is not None and not isinstance(body.get('ops'), list): return {'ok': True, 'waiting': 0}
+    if not isinstance(body.get('ops'), list): return {'ok': False, 'error': 'unknown'}
+    for op in body['ops']:
+      i = str(op.get('id') or '')
+      if not i: continue
+      if op.get('op') == 'upsert' and op.get('row') and len(op['row']) == 18:
+        try: self.rows[i] = json.loads(op['row'][17])
+        except Exception: pass
+      elif op.get('op') == 'delete': self.rows.pop(i, None)
+    if body.get('ctx'):
+      c = copy.deepcopy(body['ctx'])
+      if c.get('buckets'): self.buckets = c.pop('buckets')
+      self.ctx = c
+    return {'ok': True, 'applied': len(body['ops']), 'ctxSaved': True}
+  def respond(self, r):
+    req = r.request; u = req.url
+    kind = 'pull' if 'pull=1' in u else ('get' if req.method == 'GET' else 'post')
+    body = None
+    if kind == 'post':
+      try: body = json.loads(req.post_data or '{}')
+      except Exception: body = {}
+    self.log.append((kind, body))
+    mode = (self.pullmode if kind == 'pull' else self.getmode if kind == 'get' else None) or self.mode
+    if mode == 'down': return r.abort('internetdisconnected')
+    if mode == '404': return r.fulfill(status=404, headers={'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*'}, body='<html>Not found</html>')
+    if mode == 'html': return r.fulfill(status=200, headers={'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*'}, body='<html><body>Sorry, unable to open the file at this time.</body></html>')
+    if kind == 'pull': out = self.pull_body()
+    elif kind == 'get': out = {'ok': True, 'app': 'sterling', 'v': self.v}
+    else: out = self.apply(body)
+    return r.fulfill(status=200, headers=H, body=json.dumps(out))
+  def posts(self): return [b for (k, b) in self.log if k == 'post']
+
+def wait_for(pg, js, ms=6000):
+  t = time.time()
+  while time.time() - t < ms / 1000:
+    try:
+      if pg.evaluate(js): return True
+    except Exception: pass
+    pg.wait_for_timeout(100)
+  return False
+S = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_settings)')
+E = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_entries||"[]")')
+Q = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_queue||"[]")')
+SEEN = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_seen||"null")')
+ids = lambda pg: sorted(e['id'] for e in E(pg))
+qempty = "JSON.parse(localStorage.xt_queue||'[]').length===0"
+def foreground(pg):
+  """the app comes back to the front (switching back to Sterling)"""
+  pg.evaluate("""()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'});document.dispatchEvent(new Event('visibilitychange'));}""")
+def tab(pg, v): pg.click(f'nav.tabs [data-v={v}]'); pg.wait_for_timeout(250)
+def close_all(pg):
+  for _ in range(6):
+    hit = pg.evaluate("""()=>{const l=document.querySelector('#layer');if(!l||!l.innerHTML.trim())return false;
+      const b=l.querySelector('[data-act=wnok]')||l.querySelector('[data-act=wnskip]')||l.querySelector('[data-act=setsec][data-s=""]')||l.querySelector('[data-act=close]')||l.querySelector('[data-act=wnkeep]');if(!b)return false;b.click();return true}""")
+    if not hit: break
+    pg.wait_for_timeout(300)
+def say(pg, text, wait=1300):
+  """Speak → type the note → Save on the quick card → close Speak"""
+  close_all(pg)
+  if not pg.locator('#app [data-act=capture][data-m=speak]').count(): tab(pg, 'home')
+  pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(250)
+  pg.fill('#say', text); pg.wait_for_timeout(wait)
+  pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
+  pg.evaluate("(()=>{const p=document.querySelector('#pickerSheet');if(p)p.remove()})()")
+  pg.evaluate("(()=>{const b=document.querySelector('#layer [data-act=close]');if(b)b.click()})()"); pg.wait_for_timeout(250)
+def delete_ui(pg, eid):
+  """Activity → the row's swipe Delete button"""
+  tab(pg, 'activity')
+  pg.evaluate("id=>{const b=document.querySelector(`[data-act=swdel][data-id=\"${id}\"]`);if(!b)throw new Error('no row '+id);b.click()}", eid)
+  pg.wait_for_timeout(400)
+def settings_sec(pg, s):
+  close_all(pg); tab(pg, 'home')
+  pg.evaluate("()=>document.querySelector('[data-act=settings]').click()"); pg.wait_for_timeout(300)
+  pg.click(f'#layer [data-act=setsec][data-s={s}]'); pg.wait_for_timeout(300)
+
+try:
+  with sync_playwright() as p:
+    b = p.chromium.launch(); errs = []
+    def phone(sheet, settings=None, entries=None, extra_ls=None, tz='Asia/Kolkata', seed=True, rates=None):
+      c = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id=tz, has_touch=True, accept_downloads=True)
+      def router(r):
+        u = r.request.url
+        if u.startswith('https://script.google.com/'): return sheet.respond(r) if sheet else r.abort()
+        if u.startswith(BASE): return r.continue_()
+        if 'er-api.com' in u or 'frankfurter' in u:
+          return r.fulfill(status=200, headers=H, body=json.dumps({'result': 'success', 'rates': rates or {'USD': 0.012, 'SGD': 0.016, 'EUR': 0.011, 'THB': 0.41}}))
+        return r.abort()
+      c.route('**/*', router)
+      c.add_init_script('delete window.webkitSpeechRecognition')
+      pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
+      pg.goto(BASE); pg.wait_for_timeout(300)
+      if seed:
+        nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+        ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+              'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'lastBackup': int(NOW), 'sheetUrl': SHEET if sheet else ''}
+        ST.update(settings or {})
+        pg.evaluate("([s,e,x])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s);for(const k in x)localStorage.setItem(k,typeof x[k]==='string'?x[k]:JSON.stringify(x[k]))}", [ST, entries or [], extra_ls or {}])
+        pg.reload(); pg.wait_for_timeout(900)
+      return c, pg
+
+    # ---------- B065: an entry deleted on one phone must not come back from the other ----------
+    if want('B065'):
+      sh = Sheet()
+      base = [ent('e1', 1, 500, 'personal', 'Lunch'), ent('e2', 1, 900, 'household', 'Groceries')]
+      for e in base: sh.rows[e['id']] = dict(e)
+      A, pa = phone(sh, entries=base, extra_ls={'xt_seen': ['e1', 'e2']})
+      B, pb = phone(sh, entries=base, extra_ls={'xt_seen': ['e1', 'e2']})
+      say(pa, 'coffee 120'); wait_for(pa, qempty)
+      cid = [e['id'] for e in E(pa) if e['title'].lower().startswith('coffee')][0]
+      check('B065 A saved coffee and it reached the sheet', cid in sh.rows)
+      check('B065 A remembers the sheet has it now (xt_seen)', cid in (SEEN(pa) or []), SEEN(pa))
+      foreground(pb); wait_for(pb, f"JSON.parse(localStorage.xt_entries).some(e=>e.id==='{cid}')")
+      delete_ui(pb, cid); wait_for(pb, qempty)
+      check('B065 B deleted it and the sheet no longer has it', cid not in sh.rows and cid not in ids(pb))
+      npost = len(sh.posts())
+      foreground(pa); pa.wait_for_timeout(1500); wait_for(pa, qempty)
+      check('B065 after A opens again it stays deleted on the sheet', cid not in sh.rows, list(sh.rows))
+      check('B065 …and on A', cid not in ids(pa), ids(pa))
+      check('B065 A sent no upsert of it after the delete', not any(o['op'] == 'upsert' and o['id'] == cid for p_ in sh.posts()[npost:] for o in p_.get('ops', [])), [[(o['op'], o['id']) for o in p_.get('ops', [])] for p_ in sh.posts()[npost:]])
+      A.close(); B.close()
+
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('FAILED: ' + ', '.join(fails) if fails else 'all passed'); sys.exit(1 if fails else 0)
