@@ -34,7 +34,7 @@ try:
       c.add_init_script('delete window.webkitSpeechRecognition')
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': country, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': country, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
             'buckets': nb, 'trips': [], 'lastBackup': int(NOW), 'people': ['Rahul', 'Priya', 'Kabir']}
       ST.update(extra or {})
       pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, []])

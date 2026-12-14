@@ -41,7 +41,7 @@ try:
       pg.clock.install(time=NOWS)
       pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('p => XT.STARTER_BUCKETS(p)', people or [])
-      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': pack, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': pack, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
             'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': NOW, 'lastSync': NOW, 'lastBackup': NOW, 'ratesFor': home, 'rateDate': NOWS[:10], 'rates': {}, 'incomeSources': ['Salary', 'Northwind'], 'recapSeen': M}
       ST.update(extra or {})
       pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ents or []])

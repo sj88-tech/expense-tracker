@@ -70,7 +70,7 @@ try:
       c.add_init_script('delete window.webkitSpeechRecognition')
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
             'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'lastBackup': int(NOW), 'setupAt': int(NOW)}
       if sheet: ST['sheetUrl'] = SHEET
       ST.update(extra or {})
@@ -217,7 +217,7 @@ try:
       print('skip', 'L337 service worker (this browser has no service workers here)')
     else:
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True, 'buckets': nb, 'trips': [], 'lastBackup': int(NOW)}
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True, 'buckets': nb, 'trips': [], 'lastBackup': int(NOW)}
       pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, [ent(1, TODAY, 450, 'personal', 'Swiggy')]])
       # the app registers its worker only on https; here the test registers the same sw.js
       reg = pg.evaluate("navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>true,e=>String(e))")

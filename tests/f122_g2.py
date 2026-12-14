@@ -24,7 +24,7 @@ try:
     c.add_init_script('delete window.webkitSpeechRecognition')
     pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
     nb = pg.evaluate("XT.STARTER_BUCKETS(['Mom', 'Dad', 'Kabir'])")
-    ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+    ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
           'buckets': nb, 'trips': [], 'lastBackup': int(NOW)}
     ENTS = [{'id': 'p1', 'date': datetime.date.today().isoformat(), 'type': 'lent', 'amount': 100, 'currency': 'INR', 'bucket': 'loans', 'sub': None, 'person': 'Rahul', 'title': 'Lent to Rahul', 'note': '', 'raw': '', 'createdAt': 1}]
     pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ENTS])

@@ -130,7 +130,7 @@ try:
       pg.goto(BASE); pg.wait_for_timeout(300)
       if seed:
         nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-        ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+        ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
               'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'lastBackup': int(NOW), 'sheetUrl': SHEET if sheet else ''}
         ST.update(settings or {})
         pg.evaluate("([s,e,x])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s);for(const k in x)localStorage.setItem(k,typeof x[k]==='string'?x[k]:JSON.stringify(x[k]))}", [ST, entries or [], extra_ls or {}])
@@ -365,7 +365,7 @@ try:
 
     # ---------- B108: a restored phone is up to date like a finished setup (no old What's new, no Travel question again) ----------
     if want('B108'):
-      FLAGS = ['seen117', 'seen118', 'seen119', 'seen1191', 'seen120', 'seen121', 'seen119past']
+      FLAGS = ['seen117', 'seen118', 'seen119', 'seen1191', 'seen120', 'seen121', 'seen122', 'seen119past']
       lay = lambda pg: pg.inner_text('#layer') if pg.locator('#layer').count() else ''
       def up_to_date(pg, where):
         st = S(pg)
@@ -380,7 +380,7 @@ try:
       up_to_date(pg, 'sheet that kept Fam Travel')
       check('B108 …the Keep answer comes with the sheet', S(pg).get('travel117') == 'kept', S(pg).get('travel117'))
       c.close()
-      bk = {'app': 'sterling', 'version': '1.21', 'entries': [ent('f1', 1, 200, 'personal', 'Coffee')], 'settings': {'home': 'INR', 'homeCountry': 'in', 'name': 'Asha', 'buckets': None, 'travel117': 'kept', 'setupDone': True, 'seen121': True}, 'learn': {}}
+      bk = {'app': 'sterling', 'version': '1.21', 'entries': [ent('f1', 1, 200, 'personal', 'Coffee')], 'settings': {'home': 'INR', 'homeCountry': 'in', 'name': 'Asha', 'buckets': None, 'travel117': 'kept', 'setupDone': True, 'seen121': True, 'seen122': True}, 'learn': {}}
       c, pg = restore_file(bk, 'b108_backup.json')
       up_to_date(pg, 'backup file on the first screen')
       check('B108 …the Keep answer comes with the file', S(pg).get('travel117') == 'kept', S(pg).get('travel117'))

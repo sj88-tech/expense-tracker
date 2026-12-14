@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.21.1';
+  const VERSION = '1.22';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -4023,6 +4023,15 @@
   // 1.19 first; what 1.18 brought shows too if you skipped it
   // 1.19.1 shows 1.19's lines again with its own, and thanks Aryan again
   // 1.20 first; 1.19.1's and 1.19's lines still show if you skipped them
+  // 1.22 first; 1.21's lines still show (under "Also new") if you haven't seen them
+  const WHATS_NEW_122 = [
+    ['↺', 'Recently deleted', 'Deleted something by mistake? It waits 7 days in the bin next to Search. One tap brings it back.'],
+    ['✓', 'Save and keep talking', 'Speak saves the moment you tap. Your next note is ready straight away.'],
+    ['✕', 'A Home that listens', 'Swipe a card away, or tap “Remind me later”. Anything important comes back.'],
+    ['⇄', 'Smarter with friends', '“Rahul paid for lunch” asks: a treat, a loan, or half each? “Settled with Rahul” goes the right way.'],
+    ['¤', 'Your rate stays yours', 'Type your own exchange rate and Sterling keeps it, until you tap “Use today’s rate”.'],
+    ['✓', 'Over 100 fixes', 'We went through every corner of Sterling and fixed over 100 small things.']
+  ];
   const WHATS_NEW_121 = [
     ['⌂', 'A tidier Home', 'Earned, owed and your net balance at a glance. Anything that needs you sits right below.'],
     ['◔', 'Budgets that look ahead', 'See where the month is heading, not just where it’s been.'],
@@ -4057,7 +4066,7 @@
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
       ${settings.seen118 && settings.seen1191 && settings.seen121 ? '' : `<div class="card" id="wnThanks" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
       ${(() => { const row = ([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`;
-        const now = settings.seen121 ? [] : WHATS_NEW_121, missed = (settings.seen120 ? [] : WHATS_NEW_120).concat(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW);
+        const now = settings.seen122 ? [] : WHATS_NEW_122, missed = (settings.seen121 ? [] : WHATS_NEW_121).concat(settings.seen120 ? [] : WHATS_NEW_120).concat(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW);
         return (now.length ? `<div class="list">${now.map(row).join('')}</div>` : '') + (missed.length ? `${now.length ? '<div class="cap" id="wnMissed" style="margin-bottom:-6px">Also new since you last opened Sterling</div>' : ''}<div class="list">${missed.map(row).join('')}</div>` : ''); })()}
       ${gemInSheet() ? `<div class="card" id="wnGem" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div>
         <div class="small muted" style="margin-top:4px;line-height:1.5">Your Gemini key lives in your Google Sheet. Move it to this phone and Gemini answers up to 3 seconds sooner. It takes a minute:</div>
@@ -4143,7 +4152,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191 && settings.seen120 && settings.seen121) || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191 && settings.seen120 && settings.seen121 && settings.seen122) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -4241,14 +4250,14 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen119past = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; settings.seen119past = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
   }
   // 1.22: a phone set up by restoring is up to date too: no old What's new, and the Travel answer comes along
   function seenAll(travel) {
-    settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen119past = true;
+    settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; settings.seen119past = true;
     if (travel === 'kept' || travel === 'moved') settings.travel117 = travel;
   }
 
@@ -4952,11 +4961,11 @@ Don't add any other actions, questions, fields or headers.`;
     // 1.22: a quick second tap on Log it / Not this month / ✕ lands on the next bill's button, which moved up under the finger; it's ignored
     if (['billlog', 'billskip', 'billnospot', 'billopen', 'nyx'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; persist(); closeLayer(); render(); break;
       case 'wnskip': { const c = $('#wnScript'); if (c) c.remove(); break; } // still offered in Settings → Backup, any time
-      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
+      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -5312,7 +5321,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'scripthelp': {
         const from = el.dataset.from || '';
-        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; if (!layer.plan) settings.seen117 = true; persist(); }
         if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
         closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
       }

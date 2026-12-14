@@ -57,7 +57,7 @@ try:
       c.add_init_script('delete window.webkitSpeechRecognition')
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
             'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'lastBackup': int(NOW)}
       if sheet: ST['sheetUrl'] = SHEET
       ST.update(extra or {})
@@ -341,6 +341,23 @@ try:
     pg.click('#layer [data-act=addbackdefaults]'); pg.wait_for_timeout(300)
     fam = next((x for x in setv(pg)['buckets'] if x['id'] == 'family'), None)
     check('X 6b no family named: Family comes back with just Health Insurance and Others', fam and fam['subs'] == ['Health Insurance', 'Others'], fam)
+    c.close()
+    # ---------- W: What's new 1.22 (1.21's still shows for a phone that hasn't seen it) ----------
+    c, pg, S = phone(ents=ENTS, extra={'seen122': False, 'seen121': False})
+    ok = wait_for(pg, "!!document.querySelector('#layer .overlay') && /What's new/.test(document.querySelector('#layer').innerText)", 5000)
+    t = pg.inner_text('#layer') if ok else ''
+    tl = t.lower(); at = lambda w: tl.find(w.lower())
+    check('W What\'s new opens with 1.22 first: Recently deleted, then 1.21 under "Also new"', ok and -1 < at('Recently deleted') < at('Also new since you last opened Sterling') < at('A tidier Home') and 'Over 100 fixes' in t, t[:600])
+    pg.click('#layer [data-act=wnok]'); pg.wait_for_timeout(300)
+    st = setv(pg)
+    check('W …Got it marks 1.22 and 1.21 as seen', st.get('seen122') is True and st.get('seen121') is True)
+    pg.reload(); pg.wait_for_timeout(2500)
+    check('W …and it stays away', not (pg.locator('#layer .overlay').count() and 'What\'s new' in pg.inner_text('#layer')))
+    c.close()
+    c, pg, S = phone(ents=ENTS, extra={'seen122': False})
+    ok = wait_for(pg, "!!document.querySelector('#layer .overlay') && /What's new/.test(document.querySelector('#layer').innerText)", 5000)
+    t = pg.inner_text('#layer') if ok else ''
+    check('W seen 1.21 already: only 1.22\'s lines', ok and 'Recently deleted' in t and 'A tidier Home' not in t and 'also new' not in t.lower(), t[:300])
     c.close()
     check('no page errors', not errs, errs)
     b.close()

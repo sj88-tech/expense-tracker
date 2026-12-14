@@ -66,7 +66,7 @@ class Phone:
     pg.goto(BASE); pg.wait_for_timeout(300)
     nb = pg.evaluate('XT.STARTER_BUCKETS([])')
     now = ms(when)
-    ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+    ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen122': True, 'seen119past': True,
           'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': now, 'lastSync': now, 'lastBackup': now, 'tzAsked': 'Asia/Kolkata'}
     if sheet: ST['sheetUrl'] = SHEET
     ST.update(extra or {})
