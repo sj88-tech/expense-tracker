@@ -3826,7 +3826,10 @@
     if (map[z]) return map[z];
     if (/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix)/.test(z)) return 'us';
     if (/^America\/(Toronto|Vancouver)/.test(z)) return 'ca';
-    if (/^Europe\//.test(z)) return 'eu';
+    if (/^Europe\//.test(z)) { // 1.22: the country for the city when Sterling knows it, else a euro country (there's no 'Europe' entry any more)
+      const eu = { Paris: 'fr', Berlin: 'de', Busingen: 'de', Rome: 'it', Madrid: 'es', Amsterdam: 'nl', Brussels: 'be', Vienna: 'at', Dublin: 'ie', Lisbon: 'pt', Athens: 'gr', Helsinki: 'fi', Luxembourg: 'lu', Bratislava: 'sk', Ljubljana: 'si', Tallinn: 'ee', Riga: 'lv', Vilnius: 'lt', Malta: 'mt', Monaco: 'mc', Zagreb: 'hr', Podgorica: 'me', Andorra: 'ad', San_Marino: 'sm', Vatican: 'va', Warsaw: 'pl', Prague: 'cz', Budapest: 'hu', Stockholm: 'se', Oslo: 'no', Copenhagen: 'dk', Bucharest: 'ro', Sofia: 'bg', Belgrade: 'rs', Kyiv: 'ua', Kiev: 'ua', Istanbul: 'tr', Moscow: 'ru', Minsk: 'by', Chisinau: 'md', Tirane: 'al', Sarajevo: 'ba', Skopje: 'mk', Vaduz: 'li' };
+      const id = eu[z.slice(7)]; return id && countryById(id) ? id : 'de';
+    }
     return 'in';
   }
   function readSetup() {

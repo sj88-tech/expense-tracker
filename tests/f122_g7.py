@@ -229,6 +229,20 @@ try:
       check('B097 …and Export offers exactly those 3 entries', '3 entries' in sh, sh[:300])
       c.close()
 
+    # ---------- B102 / T05: setup on a European time zone picks that country (or a euro one), never Afghanistan ----------
+    if run('B102'):
+      for zone, want in (('Europe/Paris', 'fr'), ('Europe/Berlin', 'de'), ('Europe/Brussels', 'be'), ('Europe/Warsaw', 'pl'), ('Europe/Kaliningrad', 'de')):
+        c, pg, S = phone(seed=False, tz=zone)
+        ok = wait_for(pg, "!!document.querySelector('#su_country')", 3000)
+        v = pg.input_value('#su_country') if ok else None
+        check(f'B102 setup on {zone} picks {want}', v == want, v)
+        if zone == 'Europe/Paris':
+          pg.fill('#su_name', 'Asha')
+          for _ in range(5): pg.click('#layer [data-act=su_next]'); pg.wait_for_timeout(150)
+          st = setv(pg)
+          check('B102 …and finishing setup makes the euro home money', st.get('setupDone') and st.get('home') == 'EUR' and st.get('homeCountry') == 'fr' and st.get('homeTz') == 'Europe/Paris', {k: st.get(k) for k in ['setupDone', 'home', 'homeCountry', 'homeTz']})
+        c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
