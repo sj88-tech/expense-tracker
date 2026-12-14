@@ -818,12 +818,12 @@
     const n = billNext(b); return n ? esc(billDay(n)) : '';
   }
   // logging it makes an ordinary entry (same id on both phones, so it's never there twice)
-  function logBill(b, quiet, m) {
+  function logBill(b, quiet, m, amt) {
     m = m || todayYmd().slice(0, 7); const due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
     const old = billEntry(b, m); if (old) return old;
     // 1.22: never write over an entry that was moved to another month; the same next id on both phones, so still never doubled
     let id = billKey(b, m); for (let k = 2; entries.some(x => x.id === id); k++) id = billKey(b, m).slice(0, 56) + '_' + k;
-    const e = { id, date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
+    const e = { id, date, type: b.type === 'investment' ? 'investment' : 'expense', amount: amt > 0 ? amt : b.amount, currency: HOME(), origAmount: null, rate: null,
       trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
     upsert(e);
     if (settings.billSkips && settings.billSkips[b.id]) settings.billSkips[b.id] = settings.billSkips[b.id].filter(x => x !== m);
@@ -4583,7 +4583,9 @@ Don't add any other actions, questions, fields or headers.`;
       case 'billsave': saveBillDraft(); break;
       case 'billlog': {
         const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const bm = /^\d{4}-\d{2}$/.test(el.dataset.m || '') ? el.dataset.m : billMonth(b);
-        const had = billEntry(b, bm); const e = logBill(b, false, bm); closePicker(); billDraft = null;
+        // 1.22: "Log it now" in the bill's sheet logs the amount typed there (the bill itself keeps its amount)
+        const f = el.closest('#pickerSheet') && $('#bl_amt'), ta = f && f.value !== f.defaultValue ? amtIn(f.value) : 0;
+        const had = billEntry(b, bm); const e = logBill(b, false, bm, ta > 0 ? Math.round(ta * 100) / 100 : 0); closePicker(); billDraft = null;
         if (!had) setUndo(() => removeEntry(e.id));
         render(); toast(`Logged ${b.name}, ${money(e.amount)}`, !had); break;
       }
