@@ -1928,6 +1928,8 @@
       : e === 'blocked' ? 'Your Gemini key is locked to a different website. In Google Cloud, add sj88-tech.github.io/* to its website list.'
       : e === 'key' ? 'Google didn’t accept your Gemini key. Check it in Settings → Gemini.'
       : e === 'limit' ? 'Google says your Gemini key is out of quota. Check billing in AI Studio.'
+      : e === 'busy' ? 'Gemini is busy right now. Wait a moment and try again.'
+      : e === 'gone' ? 'Gemini isn’t available for this key or in your country. Check it in Settings → Gemini.'
       : e === 'notbill' ? 'That doesn’t look like a bill or receipt. Try again with the total in the photo.'
       : e === 'old' ? 'Your sheet script needs the latest version before it can read bills.'
       : e === 'offline' ? 'You’re offline. Scanning needs the internet.'
@@ -1979,7 +1981,7 @@
     }
     if (r && r.ok && r.entry) { j.state = 'done'; j.shop = String(r.entry.shop || '').slice(0, 60); j.d = scanDraft(r.entry); j.d.scanHash = j.hash; j.d.scanN = j.n; return; }
     j.state = r && r.error === 'notbill' ? 'notbill' : 'fail';
-    j.err = r ? (r.ok && r.entry === undefined ? 'old' : r.error || 'failed') : (navigator.onLine === false ? 'offline' : 'failed');
+    j.err = r ? (r.ok && r.entry === undefined ? 'old' : r.minute ? 'busy' : r.error || 'failed') : (navigator.onLine === false ? 'offline' : 'failed');
   }
   // one photo: as before, a single card
   async function readOne(j) {
@@ -2324,7 +2326,7 @@
   async function geminiFetch(key, system, user, schema, ms) {
     const A = window.XT.AI, pref = gemPref();
     const models = pref ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
-    let last = 'failed';
+    let busy = false, gone = 0; // 1.22: say what went wrong (Google busy, model not here) instead of a plain "failed"
     for (const m of models) {
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const to = ctl ? setTimeout(() => ctl.abort(), ms || 15000) : null;
@@ -2345,11 +2347,13 @@
       }
       const txt = await res.text().catch(() => '');
       if (/REFERRER_BLOCKED|referer/i.test(txt)) return { ok: false, error: 'blocked' };
+      if (res.status === 400 && /FAILED_PRECONDITION|location is not supported/i.test(txt)) return { ok: false, error: 'gone' };
       if ((res.status === 400 && /API key|API_KEY/i.test(txt)) || res.status === 401 || res.status === 403) return { ok: false, error: 'key' };
-      if (res.status === 429) return { ok: false, error: 'limit' };
+      if (res.status === 429) return /PerMinute|per minute/i.test(txt) ? { ok: false, error: 'limit', minute: true } : { ok: false, error: 'limit' };
       // 404 (model not available here) or 5xx: try the next model
+      if (res.status >= 500) busy = true; else if (res.status === 404) gone++;
     }
-    return { ok: false, error: last };
+    return { ok: false, error: busy ? 'busy' : gone === models.length ? 'gone' : 'failed' };
   }
   // Same answers as the sheet script's aiHandle, so the rest of the app doesn't care which one answered.
   async function phoneAI(body, ms) {
@@ -2360,7 +2364,8 @@
       const img = body.scan || {}; const mime = String(img.mime || '');
       if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || typeof img.data !== 'string' || !img.data || img.data.length > 8000000) return { ok: false, error: 'badimage' };
       r = await geminiFetch(key, A.scanSystem(body.ctx || {}), [{ inlineData: { mimeType: mime, data: img.data } }, { text: 'Read this bill and return the entry.' }], A.SCAN_SCHEMA, ms);
-      if (r.ok) return !r.data || r.data.isBill === false ? { ok: false, error: 'notbill' } : { ok: true, entry: r.data, model: r.model };
+      // 1.22: no answer at all (blocked, empty) isn't 'not a bill'
+      if (r.ok) return !r.data ? { ok: false, error: 'failed' } : r.data.isBill === false ? { ok: false, error: 'notbill' } : { ok: true, entry: r.data, model: r.model };
     } else if (body.recap) {
       r = await geminiFetch(key, A.RECAP_SYSTEM, JSON.stringify(body.recap).slice(0, 3000), A.RECAP_SCHEMA, ms);
       if (r.ok) return r.data ? { ok: true, insight: String(r.data.insight || '').slice(0, 220) } : { ok: false, error: 'failed' };
@@ -2375,7 +2380,7 @@
       if (r.ok) return { ok: true, entries: (r.data && r.data.entries) || [], model: r.model };
     } else return { ok: false, error: 'failed' };
     if (r.error === 'offline') throw new Error('offline');
-    return r.ok ? { ok: true, model: r.model } : { ok: false, error: r.error };
+    return r.ok ? { ok: true, model: r.model } : r.minute ? { ok: false, error: r.error, minute: true } : { ok: false, error: r.error };
   }
   // A key on the phone wins; otherwise a key kept in your sheet's script (how 1.14 and earlier worked).
   const aiRequest = (body, ms) => (gemKey() ? phoneAI(body, ms) : sheetCall(body, ms)).then(j => { gemTrouble(j); return j; });
@@ -2385,7 +2390,7 @@
   function gemTrouble(j) {
     try {
       if (j && j.ok) { localStorage.removeItem(GT); return; }
-      if (j && /^(key|limit|blocked)$/.test(j.error)) { const o = JSON.parse(localStorage.getItem(GT) || 'null'); localStorage.setItem(GT, JSON.stringify({ e: j.error, n: o && o.e === j.error ? o.n + 1 : 1, at: Date.now() })); }
+      if (j && /^(key|limit|blocked)$/.test(j.error) && !j.minute) { const o = JSON.parse(localStorage.getItem(GT) || 'null'); localStorage.setItem(GT, JSON.stringify({ e: j.error, n: o && o.e === j.error ? o.n + 1 : 1, at: Date.now() })); }
     } catch (_) {}
   }
   const gemTroubleNow = () => { try { const o = JSON.parse(localStorage.getItem(GT) || 'null'); return o && o.n >= 2 ? o.e : null; } catch (_) { return null; } };
@@ -4692,7 +4697,9 @@ Don't add any other actions, questions, fields or headers.`;
         try { localStorage.removeItem(GK); } catch (_) {}
         busyDone(el, null, j && j.error === 'key' ? 'Google didn’t accept that key. Check it and try again.'
           : j && j.error === 'blocked' ? 'That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.'
+          : j && (j.error === 'busy' || j.minute) ? 'Gemini is busy right now. Wait a moment and try again.'
           : j && j.error === 'limit' ? 'Google says the key is out of quota. Check billing in AI Studio.'
+          : j && j.error === 'gone' ? 'Gemini isn’t available for this key or in your country. Check the key in AI Studio.'
           : 'Couldn’t reach Gemini just now. Check your connection and try again.');
         break;
       }

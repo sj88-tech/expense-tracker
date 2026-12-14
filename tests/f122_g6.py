@@ -216,6 +216,42 @@ try:
     ov = gem_settings(pg)
     check('B054 once Google answers again: back to "✓ Gemini is connected"', '✓ Gemini is connected' in ov and 'out of quota' not in ov, ov[:500])
     check('no page errors', not errs, errs)
+    c.close()
+
+    # B055: scan and connect errors say what really went wrong
+    import tempfile
+    BILL = png_file(os.path.join(tempfile.gettempdir(), 'f122_g6_bill_%d.png' % os.getpid()), 3)
+    F4 = Fake(); K4 = {'fn': None}
+    F4.fn = lambda m, said, body: K4['fn'](m)
+    c, pg, errs = phone(F4)
+    def scan_text(pg, fn):
+      K4['fn'] = fn
+      pg.click('#app [data-act=capture][data-m=scan]'); pg.wait_for_timeout(250)
+      pg.set_input_files('#scanPick', BILL); pg.wait_for_timeout(2500)
+      t = pg.evaluate("(document.querySelector('#layer')||document.body).innerText"); close_all(pg); return t
+    t = scan_text(pg, lambda m: {'status': 503, 'body': '{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}'})
+    check('B055 (a) every model overloaded: "busy, try again in a minute", not the photo', 'busy' in t and 'whole bill in the photo' not in t, t)
+    t = scan_text(pg, lambda m: {'status': 200, 'body': '{"promptFeedback":{"blockReason":"OTHER"}}'})
+    check('B055 (b) a blocked/empty answer is not called "not a bill"', 'doesn’t look like a bill' not in t and 'Couldn’t read' in t, t)
+    t = scan_text(pg, lambda m: {'status': 429, 'body': '{"error":{"code":429,"message":"Quota exceeded for metric: generate_content_requests, limit: 15","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel"}]}]}}'})
+    check('B055 (c) a per-minute 429: "wait a moment", not "out of quota … billing"', 'out of quota' not in t and 'moment' in t, t)
+    t = scan_text(pg, lambda m: {'status': 429, 'body': '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED"}}'})
+    check('B055 (c) …a real out-of-quota 429 still says out of quota', 'out of quota' in t, t)
+    # (d) connecting a key: every model 404, or Google says the country isn't supported
+    pg.evaluate("localStorage.removeItem('xt_gemkey')"); pg.reload(); pg.wait_for_timeout(600)
+    def connect(fn):
+      K4['fn'] = fn
+      pg.click('#app [data-act=settings]'); pg.wait_for_timeout(200); pg.click('.overlay [data-act=setsec][data-s=gemini]'); pg.wait_for_timeout(200)
+      pg.fill('#gemKey', KEY); pg.click('[data-act=gemon]'); pg.wait_for_timeout(1200)
+      t = pg.evaluate("Array.from(document.querySelectorAll('.overlay')).map(x=>x.innerText).join('\\n')"); press(pg, 'close'); pg.wait_for_timeout(200); press(pg, 'close'); pg.wait_for_timeout(200); return t
+    t = connect(lambda m: {'status': 404, 'body': '{"error":{"code":404,"message":"models/%s is not found for API version v1beta","status":"NOT_FOUND"}}' % m})
+    check('B055 (d) connect, every model 404: "isn’t available for this key or country", not "check your connection"', 'available' in t and 'Check your connection' not in t, t)
+    t = connect(lambda m: {'status': 400, 'body': '{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}'})
+    check('B055 (d) connect, location not supported: "isn’t available … country"', 'country' in t and 'Check your connection' not in t, t)
+    check('B055 …and the key is not kept', not pg.evaluate("localStorage.getItem('xt_gemkey')"))
+    try: os.remove(BILL)
+    except OSError: pass
+    check('no page errors', not errs, errs)
     b.close()
 finally:
   srv.terminate()

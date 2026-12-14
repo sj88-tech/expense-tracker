@@ -57,5 +57,34 @@ const IN = { currency: 'INR', today: new Date(2026, 11, 14) };
   check('B048 sheet: a remembered Flash-Lite model is still asked first', asked[0] === 'gemini-flash-lite-latest', asked);
 }
 
+/* ---------- B055 (sheet script): busy, not available here, no answer at all ---------- */
+{
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'google-sheet', 'Code.gs'), 'utf8');
+  const props = { GEMINI_KEY: 'KEY' }; let res = null;
+  const R = (code, body) => ({ getResponseCode: () => code, getContentText: () => typeof body === 'string' ? body : JSON.stringify(body) });
+  const sb = {
+    console, JSON, Math, Date,
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    ContentService: { createTextOutput: s => ({ setMimeType() { return s; } }), MimeType: { JSON: 1 } },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k], setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
+    UrlFetchApp: { fetch: (url) => res(url.split('/models/')[1].split(':')[0]) },
+  };
+  vm.createContext(sb); vm.runInContext(src + ';this.aiCall = aiCall; this.aiHandle = aiHandle; this.aiKey = aiKey;', sb);
+  const scan = { scan: { mime: 'image/jpeg', data: 'abc' }, ctx: {} };
+  res = () => R(503, '{"error":{"message":"The model is overloaded."}}');
+  check('B055 sheet: every model overloaded → busy', sb.aiCall('KEY', 's', 'x', {}).error === 'busy');
+  res = m => R(404, '{"error":{"message":"models/' + m + ' is not found"}}');
+  check('B055 sheet: every model 404 → gone', sb.aiCall('KEY', 's', 'x', {}).error === 'gone');
+  res = () => R(400, '{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}');
+  check('B055 sheet: location not supported → gone', sb.aiCall('KEY', 's', 'x', {}).error === 'gone');
+  res = () => R(429, '{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel"}]}]}}');
+  const pm = sb.aiCall('KEY', 's', 'x', {});
+  check('B055 sheet: a per-minute 429 is still limit, marked as per minute', pm.error === 'limit' && pm.minute === true, pm);
+  res = () => R(200, { promptFeedback: { blockReason: 'OTHER' } });
+  const k = sb.aiKey(); if (k) { const r = sb.aiHandle(scan); check('B055 sheet: a blocked scan answer is "failed", not "notbill"', r.error === 'failed', r); }
+  else check('B055 sheet: aiKey reads the stored key', false, Object.keys(props));
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exitCode = fails ? 1 : 0;
