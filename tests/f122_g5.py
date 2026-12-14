@@ -454,6 +454,39 @@ try:
       check('B074 an entry in a bucket that was never deleted keeps its bucket', [x['bucket'] for x in E(pg) if x['id'] == 'm1'] == ['mommed'], [x['bucket'] for x in E(pg)])
       c.close()
 
+    # ---------- B073: a trip renamed or deleted on one phone is renamed or removed on the other ----------
+    if want('B073'):
+      goa = {'id': 't_goa', 'name': 'Goa · Nov 2026', 'country': 'India', 'currency': 'INR', 'start': '2026-11-02', 'end': '2026-11-06', 'who': 'solo', 'group': []}
+      sgp = {'id': 't_sg', 'name': 'Singapore · Oct 2026', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'start': '2026-10-02', 'end': '2026-10-06', 'who': 'solo', 'group': []}
+      base = [ent('e1', '2026-11-03', 500, 'travel', 'Beach shack', trip='t_goa'), ent('s1', '2026-10-03', 900, 'travel', 'Hawker', trip='t_sg')]
+      sh = Sheet()
+      for x in base: sh.rows[x['id']] = dict(x)
+      # phone A: rename Goa, delete Singapore keeping its expenses
+      c, pg = phone(sh, settings={'setupAt': 100, 'trips': [sgp, goa]}, entries=base, extra_ls={'xt_seen': ['e1', 's1']}); wait_for(pg, qempty)
+      close_all(pg); tab(pg, 'stats')
+      pg.evaluate("()=>document.querySelector('#app [data-act=tripopen][data-id=t_goa]').click()"); pg.wait_for_timeout(300)
+      pg.evaluate("()=>document.querySelector('[data-act=triprename]').click()"); pg.wait_for_timeout(200)
+      pg.fill('#tripName', 'Goa with Rahul'); pg.click('[data-act=tripnamesave]'); pg.wait_for_timeout(300)
+      close_all(pg); tab(pg, 'stats')
+      pg.evaluate("()=>document.querySelector('#app [data-act=tripopen][data-id=t_sg]').click()"); pg.wait_for_timeout(300)
+      pg.evaluate("()=>document.querySelector('[data-act=tripdel]').click()"); pg.wait_for_timeout(200)
+      pg.evaluate("()=>document.querySelector('[data-act=tripdokeep]').click()"); pg.wait_for_timeout(300)
+      wait_for(pg, "JSON.parse(localStorage.xt_settings).ctxAt>0&&JSON.parse(localStorage.xt_queue||'[]').length===0", 8000)
+      check('B073 phone A sends the rename and the delete to the sheet', [t['name'] for t in (sh.ctx or {}).get('trips') or []] == ['Goa with Rahul'] and 't_sg' in ((sh.ctx or {}).get('tripsGone') or []), sh.ctx and (sh.ctx.get('trips'), sh.ctx.get('tripsGone')))
+      c.close()
+      # phone B still has both, with the old name
+      c, pg = phone(sh, settings={'setupAt': 100, 'trips': [sgp, goa], 'ctxAt': 0}, entries=[dict(x) for x in base], extra_ls={'xt_seen': ['e1', 's1']})
+      wait_for(pg, "JSON.parse(localStorage.xt_settings).ctxAt>0", 8000); pg.wait_for_timeout(300)
+      st = S(pg)
+      check('B073 phone B shows the new name and no Singapore trip', [(t['id'], t['name']) for t in st.get('trips') or []] == [('t_goa', 'Goa with Rahul')], st.get('trips'))
+      check('B073 …the Singapore expense is untagged', [x.get('trip') for x in E(pg) if x['id'] == 's1'] == [None])
+      check('B073 …and B doesn\'t send the old trips back to the sheet', [(t['id'], t['name']) for t in (sh.ctx or {}).get('trips') or []] == [('t_goa', 'Goa with Rahul')], (sh.ctx or {}).get('trips'))
+      c.close()
+      # a third phone restoring from the sheet gets the new name and not the deleted trip
+      c, pg = fresh_restore(sh); pg.click('#layer [data-act=do_restore]'); wait_for(pg, "JSON.parse(localStorage.xt_settings||'{}').setupDone===true", 8000); pg.wait_for_timeout(300)
+      check('B073 a third phone restoring the sheet gets Goa with Rahul only', [t['name'] for t in S(pg).get('trips') or []] == ['Goa with Rahul'], S(pg).get('trips'))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

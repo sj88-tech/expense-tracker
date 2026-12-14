@@ -1273,7 +1273,7 @@
   function endTrip() {
     const t = activeTrip(); if (!t) return;
     const end = t.end && t.end < todayYmd() ? t.end : todayYmd();
-    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null }]).slice(-50);
+    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null, nameAt: t.nameAt || 0 }]).slice(-50);
     settings.trip = null; homeTzHere(); settings.ctxAt = 0;
     { const d = new Date(); d.setDate(d.getDate() + 3); settings.welcome = { trip: t.id, until: ymd(d) }; }
     persist();
@@ -3906,7 +3906,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null }; // 1.19.2: the sheet keeps your home's clock, even on a trip
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), tripsGone: (settings.tripsGone || []).slice(-100), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -3937,7 +3937,7 @@
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
     takeBills(c);
     settings.setupAt = Number(c.setupAt) || 0;
-    mergeTrips(c.trips);
+    mergeTrips(c.trips, c.tripsGone);
     persist();
   }
   // 1.21: bills (and skipped months) come with the rest of your setup, kept to plain values
@@ -3952,12 +3952,23 @@
     if (c.billSkips && typeof c.billSkips === 'object') { const o = {}; for (const [k, v] of Object.entries(c.billSkips)) if (Array.isArray(v)) o[String(k).slice(0, 24)] = v.filter(x => /^\d{4}-\d{2}$/.test(x)).slice(-24); settings.billSkips = o; }
   }
   // trips ended on the other phone (with who went and the group) show up here too
-  function mergeTrips(list) {
-    if (!Array.isArray(list)) return;
+  function mergeTrips(list, goneList) {
+    let ch = 0;
+    // 1.22: trips deleted on the other phone go here too (and are never sent back), and a newer name wins
+    if (Array.isArray(goneList)) {
+      const mine = new Set(settings.tripsGone || []), add = [...new Set(goneList.map(x => String(x || '').slice(0, 40)).filter(x => x && !mine.has(x)))];
+      if (add.length) { const g = new Set(add); settings.tripsGone = [...mine, ...add].slice(-100); settings.trips = (settings.trips || []).filter(t => !g.has(t.id)); ch++; }
+    }
+    if (!Array.isArray(list)) return ch;
+    for (const r of list) {
+      const t = r && (settings.trips || []).find(x => x && x.id === r.id);
+      if (t && r.name && Number(r.nameAt) > (t.nameAt || 0)) { t.name = String(r.name).slice(0, 60); t.nameAt = Number(r.nameAt); ch++; }
+    }
     const have = new Set((settings.trips || []).map(t => t.id)); if (settings.trip) have.add(settings.trip.id);
     const gone = new Set(settings.tripsGone || []);
-    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned }));
+    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned, nameAt: Number(t.nameAt) || 0 }));
     if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
+    return ch + add.length;
   }
   // 1.22: a trip from a backup file or the sheet, kept to plain values (null if it isn't a trip); active = the current trip
   const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -3966,7 +3977,7 @@
     const who = ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo');
     const o = { id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(),
       start: t.start, end: YMD.test(t.end || '') ? t.end : (active || t.planned ? null : t.start), who, withFamily: who === 'family', group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [],
-      countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !active && !!t.planned, askAfter: YMD.test(t.askAfter || '') ? t.askAfter : null };
+      countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !active && !!t.planned, askAfter: YMD.test(t.askAfter || '') ? t.askAfter : null, nameAt: Number(t.nameAt) || 0 };
     if (active) { o.sawAway = !!t.sawAway; o.rateManual = !!t.rateManual; }
     return o;
   }
@@ -3983,7 +3994,8 @@
     if (c.usdRate) settings.usdRate = c.usdRate;
     if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; homeRates(); }
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
-    if (Array.isArray(c.trips)) settings.trips = cleanTrips(c.trips);
+    if (Array.isArray(c.tripsGone)) settings.tripsGone = c.tripsGone.map(x => String(x || '').slice(0, 40)).filter(Boolean).slice(-100);
+    if (Array.isArray(c.trips)) settings.trips = cleanTrips(c.trips).filter(t => !(settings.tripsGone || []).includes(t.id));
     { const t = cleanTrip(c.trip, true); if (t) settings.trip = t; }
     takeBills(c);
     if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
@@ -4012,7 +4024,7 @@
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
-    else if (j.ctx) { const before = (settings.trips || []).length; mergeTrips(j.ctx.trips); if ((settings.trips || []).length !== before) changed++; }
+    else if (j.ctx) { if (mergeTrips(j.ctx.trips, j.ctx.tripsGone)) changed++; }
     const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
     const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
     // anything waiting to be sent from this phone is newer than the sheet's copy
@@ -4490,7 +4502,7 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'tripnamesave': {
         const t = tripById(el.dataset.id); const v = String((($('#tripName') || {}).value) || '').trim().slice(0, 60);
-        if (t && v) { t.name = v; settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings('money'); }
+        if (t && v) { t.name = v; t.nameAt = Date.now(); settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings('money'); }
         openTripSheet(el.dataset.id); break;
       }
       case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
