@@ -71,7 +71,7 @@ try:
     def phone(fake, key=True, extra=None, ls=None):
       c = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Asia/Kolkata', has_touch=True); c.route('**/*', fake.router)
       c.add_init_script('delete window.webkitSpeechRecognition')
-      pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
+      pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept()); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
       S = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
            'buckets': nb, 'trips': [], 'lastBackup': int(NOW), 'usdRate': 85, 'rates': {'USD': 85, 'JPY': 0.56, 'EUR': 90}, 'ratesAt': int(NOW), 'gemLocked': True}
@@ -88,12 +88,12 @@ try:
     ents = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_entries||"[]")')
     def last(pg):
       e = ents(pg); return sorted(e, key=lambda x: x['createdAt'])[-1] if e else None
+    def press(pg, act, **data):
+      pg.evaluate("""([act,data])=>{const b=document.createElement('button');b.setAttribute('data-act',act);for(const k in data)b.setAttribute('data-'+k,data[k]);(document.querySelector('#layer')||document.body).appendChild(b);b.click();b.remove()}""", [act, data])
     def close_all(pg):
       for _ in range(3):
-        if pg.locator('#layer [data-act=close]').count():
-          try: pg.click('#layer [data-act=close]', timeout=1000)
-          except Exception: pass
-          pg.wait_for_timeout(200)
+        pg.evaluate("document.querySelectorAll('#pickerSheet [data-act=closepicker]').forEach(b=>b.click())")
+        press(pg, 'close'); pg.wait_for_timeout(200)
 
     F = Fake(); A = {}
     F.fn = lambda m, said, body: A.get(said.strip().lower(), {'status': 500, 'body': '{}'})
@@ -103,6 +103,19 @@ try:
     A['dosa forty rupees and coffee thirty rupees'] = gem_ok(entry('Dosa and coffee', 70))
     t = speak(pg, 'dosa forty rupees and coffee thirty rupees')
     check('B050 "dosa forty rupees and coffee thirty rupees": the card asks (₹40 or ₹70)', 'What did you mean?' in t and '₹70' in t, t)
+    close_all(pg)
+
+    # B046: no number said: Gemini's made-up amount isn't used, and Save asks for the amount
+    A['coffee with priya'] = gem_ok(entry('Coffee with Priya', 150))
+    t = speak(pg, 'Coffee with Priya')
+    check('B046 "Coffee with Priya": Gemini\'s made-up ₹150 is not on the card', '150' not in t and 'No amount heard' in t, t)
+    n0 = len(ents(pg)); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+    check('B046 …Save saves nothing yet (the review asks for the amount)', len(ents(pg)) == n0 and pg.locator('#f_amt').count() == 1, ents(pg)[n0:])
+    close_all(pg)
+    # …an amount said in words that the rules didn't read is still filled in
+    A['auto fare seventy'] = gem_ok(entry('Auto fare', 70))
+    t = speak(pg, 'auto fare seventy')
+    check('B046 an amount said in words still shows ("auto fare seventy" → ₹70)', '₹70' in t, t)
     close_all(pg)
 
     print('page errors:', errs)

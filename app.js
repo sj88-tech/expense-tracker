@@ -2490,7 +2490,8 @@
   function aiMerge(d, a) {
     const keepFlow = d.flowAsk ? { t: d.title } : null; // 1.19: your answer in the yellow note decides; Gemini can't undo it
     if (a.type && TYPES[a.type] && !(a.type === 'transfer' && !d.flowAsk && !d.flowSet) && !(a.type === 'investment' && a.sub === 'Savings' && d.flowSet !== 'savings' && d.type !== 'investment') && !d.flowAsk && !(d.flowSet && a.type !== d.type)) d.type = a.type;
-    if (d.amount == null && typeof a.amount === 'number' && a.amount > 0) { d.amount = a.amount; d.warnAmount = false; }
+    // 1.22: only an amount that's in your words (a bill photo has no words to check)
+    if (d.amount == null && typeof a.amount === 'number' && a.amount > 0 && (d.fromScan || window.XT.AI.amountsOk(d.raw, [a.amount], draftCtx()))) { d.amount = a.amount; d.warnAmount = false; }
     if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
     if (d.type === 'expense' || d.type === 'refund') {
       const b = bucketById(a.bucket);
