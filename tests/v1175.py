@@ -114,3 +114,4 @@ try:
 finally:
   srv.terminate()
 print('\nALL OK' if not fails else f'\n{len(fails)} FAILED: {fails}')
+import sys as _sys; _sys.exit(1 if fails else 0)  # 1.22: a failed check fails the run (the runner reads the exit code)

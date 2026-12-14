@@ -195,3 +195,4 @@ try:
 finally:
   srv.kill()
 print('\n' + ('all passed' if not fails else f'{len(fails)} FAILED: ' + '; '.join(fails)))
+import sys as _sys; _sys.exit(1 if fails else 0)  # 1.22: a failed check fails the run (the runner reads the exit code)
