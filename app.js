@@ -86,7 +86,10 @@
   const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const dayTot = n => n > 0.004 ? '−' + money(n) : n < -0.004 ? '+' + money(-n) : ''; // 1.17.5: a day of refunds is money back
-  const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + curSym(HOME()) + v.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); };
+  // 1.22: a home money with cents shows them when there are any (S$4.50, $3.20); rupees stay whole, and yen, won, dong and rupiah have none
+  const NODEC = new Set(['JPY', 'KRW', 'VND', 'IDR']), decOf = {};
+  const curDec = c => c in decOf ? decOf[c] : (decOf[c] = NODEC.has(c) ? 0 : (() => { try { return Math.min(2, new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits); } catch (_) { return 2; } })());
+  const money = n => { const a = Math.abs(n), c = HOME(), dec = c !== 'INR' && curDec(c) && Math.abs(a - Math.round(a)) >= 0.005 ? curDec(c) : 0; return (n < 0 ? '−' : '') + curSym(c) + (dec ? a : Math.round(a)).toLocaleString((CUR[c] || [0, 'en-IN'])[1], { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
   // how much of your home currency one unit of `c` is worth
   function rateFor(c) {
     if (!c || c === HOME()) return 1;

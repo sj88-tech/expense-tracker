@@ -170,6 +170,26 @@ try:
       check(f'B017/B081 {home} bill {amt}: the box shows it with its cents and saving keeps {amt}', got == [amt], [shown, got])
       c.close()
 
+    # B016 / B098 / B110: a home money with cents shows its cents (S$4.50, not S$5); rupees stay whole
+    flatT = lambda t: ' | '.join(x.strip() for x in t.split('\n') if x.strip())
+    sg = [ent('k1', 12, 4.5, 'food', 'Kopi'), ent('k2', 12, 4.5, 'food', 'Kopi'), ent('sp', 10, 12.99, 'personal', 'Spotify')]
+    c, pg = phone(home='SGD', country='sg', pack='sg', tz='Asia/Singapore', ents=sg)
+    top = flatT(pg.inner_text('#topCard'))
+    check('B016/B098 SGD home: Home says Spent this month S$21.99', 'S$21.99' in top, top[:200])
+    tab(pg, 'activity'); act = flatT(pg.inner_text('#app'))
+    check('B016/B098 SGD home: Activity rows say −S$4.50 and −S$12.99 under a day total of −S$9', act.count('−S$4.50') == 2 and '−S$12.99' in act and '−S$9' in act and '−S$5 ' not in act + ' ', act[:500])
+    card = say(pg, 'kopi 1.80', save=False)
+    check('B098 SGD home: the Save card for "kopi 1.80" shows S$1.80', 'S$1.80' in card, flatT(card)[:200])
+    c.close()
+    c, pg = phone(home='USD', country='us', pack='us', tz='America/New_York')
+    card = say(pg, 'coffee 3.20', save=False)
+    check('B110 USD home: the Save card for "coffee 3.20" shows $3.20', '$3.20' in card, flatT(card)[:200])
+    c.close()
+    c, pg = phone(ents=[ent('i1', 12, 333.33, 'food', 'Dinner'), ent('i2', 12, 0.1, 'food', 'Candy')])
+    top = flatT(pg.inner_text('#topCard'))
+    check('B016 INR home stays in whole rupees: Spent this month ₹333', '₹333 ' in top + ' ' and '₹333.43' not in top, top[:200])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
