@@ -1778,7 +1778,7 @@
         if (owesAmt && !owesHalf) share = Number(owesAmt[2].replace(/,/g, ''));
         const { amount: total } = parseAmount(tt.replace(owesAmt && !owesHalf ? owesAmt[0] : '§', ''));
         if (total) d.amount = total;
-        if (!share && d.amount) share = Math.round(d.amount / 2);
+        if (!share && d.amount) share = splitShares(d.amount, 2, d.currency).base; // 1.22: half to the paisa (85.60 → 42.80), you cover an odd one
         d.split = { person: name, share };
       }
     }

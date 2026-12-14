@@ -2649,7 +2649,8 @@
     if (LOAN_TYPES.includes(d.type)) what = `${TYPES[d.type].label} · ${d.person ? esc(d.person) : '<span style="color:var(--warn)">who?</span>'}`;
     else if (d.type === 'income') what = `Income · ${esc(d.sub || 'Other')}`;
     else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
-    const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
+    const spAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v); // 1.22: in the money said, with paise
+    const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${spAmt(d.split.share || 0)} · you pay ${spAmt(round2((d.amount || 0) - (d.split.share || 0)))}</div>` : '';
     const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok) || (!wait && d.currency !== HOME() && !(d.rate > 0) && d.rateLook !== 'busy');
     const askAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v), myTitle = String(d.title || '').split(' · ')[0];
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';

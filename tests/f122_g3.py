@@ -216,6 +216,14 @@ try:
     check('B101 ZAR home: Spent this month R1,250,000, not R12,50,000', '1,250,000' in top and '12,50,000' not in top, top[:200])
     c.close()
 
+    # B018: "split with Priya" on a bill with paise halves it exactly (85.60 → 42.80 each), and the card says so
+    c, pg = phone()
+    card = say(pg, 'dinner 85.60 split with Priya')
+    es = sorted((e['type'], e['amount']) for e in entv(pg))
+    check('B018 "dinner 85.60 split with Priya": your 42.80 and Priya 42.80', es == [('expense', 42.8), ('lent', 42.8)], es)
+    check('B018 the card says Priya owes you ₹42.80 · you pay ₹42.80', 'Priya owes you ₹42.80 · you pay ₹42.80' in card, ' | '.join(x for x in card.split('\n') if x.strip())[:300])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
