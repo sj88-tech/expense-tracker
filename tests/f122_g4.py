@@ -466,15 +466,16 @@ try:
       check('B091 with no bills due it reads as before', 'Last day of the month and you’re ₹40,000 under. Nice.' in t, t)
       ph.close()
 
-    # T02: the Saved line says when the note also added a bill (L199)
+    # T02: saving says when the note also added a bill (L199); 1.22: it's on the Save button ("✓ Saved · … · bill added"), no strip
     if want('T02'):
       ph = Phone(b, ist(2026, 12, 14, 10, 0))
-      say(ph, 'Netflix 649 every month'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(300)
-      check('T02 one note: "· added to your bills"', 'added to your bills' in ph.text('#savedCard'), ph.text('#savedCard'))
-      say(ph, 'Hotstar 299 every month and Spotify 119 every month'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(300)
-      check('T02 a list: "· added to your bills"', 'added to your bills' in ph.text('#savedCard'), ph.text('#savedCard'))
-      say(ph, 'chai 40'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(300)
-      check('T02 an ordinary note doesn\'t say it', 'Saved' in ph.text('#savedCard') and 'bills' not in ph.text('#savedCard'), ph.text('#savedCard'))
+      bt = lambda: ph.pg.inner_text('#layer [data-act=quicksave]') if ph.pg.locator('#layer [data-act=quicksave]').count() else ''
+      say(ph, 'Netflix 649 every month'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(150)
+      t = bt(); check('T02 one note: "· bill added"', 'bill added' in t, t); ph.pg.wait_for_timeout(1000)
+      say(ph, 'Hotstar 299 every month and Spotify 119 every month'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(150)
+      t = bt(); check('T02 a list: "· bill added"', 'bill added' in t, t); ph.pg.wait_for_timeout(1000)
+      say(ph, 'chai 40'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(150)
+      t = bt(); check('T02 an ordinary note doesn\'t say it', '✓ Saved' in t and 'bill' not in t, t)
       ph.close()
 
     check('no page errors', not errs, errs)

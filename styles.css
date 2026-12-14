@@ -344,3 +344,12 @@ button:not(:disabled):active,a.btn:active,[role="button"]:active{opacity:.6;tran
 .btn:not(:disabled):active,.micbig:active,.iconbtn:active,.duebtn:active,.pill:active{transform:scale(.97)}
 .item:not(:disabled):active{background:#1C1F24}
 .swipe .item:active,.swipe .item:not(:disabled):active{opacity:1;background:#1C1F24}
+
+/* 1.22: Save on Speak/Scan says "✓ Saved" for a moment before Speak clears */
+.btn.saved,.btn.saved:disabled{background:#16291F;color:var(--good);opacity:1;transform:none}
+/* 1.22: Recently deleted: a small bin next to Search in Activity, with a count */
+.srch{display:flex;gap:8px;align-items:center}
+.srch .setin{flex:1;min-width:0}
+.binb{position:relative;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:#C9CDD2;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;cursor:pointer}
+.binb:active{transform:scale(.94);background:#1E2125}
+.binb .n{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:#3A3D42;color:var(--bright);font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}

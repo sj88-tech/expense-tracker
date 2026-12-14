@@ -113,9 +113,9 @@ try:
 
     # 4. Save all
     n0 = len(pg.evaluate('__ledger.entries'))
-    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
+    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(1100)
     es = pg.evaluate('__ledger.entries')
-    check('Save all 3 saves three entries and goes back to Scan', len(es) == n0 + 3 and pg.is_visible('#savedCard') and pg.is_visible('.logtabs [data-m=scan].on'), len(es))
+    check('Save all 3 saves three entries and goes back to Scan (1.22: no Saved strip)', len(es) == n0 + 3 and pg.locator('#savedCard').count() == 0 and pg.is_visible('.logtabs [data-m=scan].on'), len(es))
     check('the photos aren’t kept: only short fingerprints, on this phone', all(len(x[0]) <= 64 for x in pg.evaluate("JSON.parse(localStorage.xt_scanned)")) and 'data:' not in pg.evaluate("localStorage.xt_scanned"))
 
     # 5. the same photo again, alone: no reading, and a plain question

@@ -72,21 +72,28 @@ try:
     BILLS = [bill('brent', 'Rent', 18000, 'household', 1), bill('bnet', 'Netflix', 649, 'personal', DAY), bill('bins', 'Car insurance', 14000, 'personal', 3, every=12, start=NEXT_M)]
     ENTS = [ent(1, 1, 18000, 'household', 'Rent', billId='brent'), ent(2, 1, 850, 'personal', 'Swiggy'), ent(3, 1, 2400, 'household', 'Groceries')]
 
-    # R1: the Saved message on Speak is a 3-second pop-up, and Undo works while it shows
+    # R1, as changed in 1.22 (the owner's call): saving from Speak shows "✓ Saved" on the button for a moment, then Speak clears.
+    # No Saved strip and no Undo: she's just checked the card.
     c, pg, S = phone(ents=[])
     pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(200)
     pg.fill('#say', 'Netflix 649 every month'); pg.wait_for_timeout(1300)
-    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
-    check('R1 Saved shows with Undo right after saving', pg.locator('#savedCard [data-act=undo]').count() == 1 and len(setv(pg).get('bills') or []) == 1)
-    pg.click('#savedCard [data-act=undo]'); pg.wait_for_timeout(300)
-    check('R1 Undo removes the entry and the bill it added', len(entv(pg)) == 0 and len(setv(pg).get('bills') or []) == 0, (entv(pg), setv(pg).get('bills')))
-    check('R1 …and the Saved message goes', pg.locator('#savedCard').count() == 0)
-    pg.fill('#say', 'coffee 120'); pg.wait_for_timeout(1300); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
-    check('R1 Saved shows again for the next one', pg.locator('#savedCard').count() == 1)
-    pg.wait_for_timeout(3400)
-    check('R1 …and is gone after about 3 seconds, Speak back to normal', pg.locator('#savedCard').count() == 0 and pg.inner_text('#capState').strip().lower() in ('log something', 'check and save'), pg.inner_text('#capState'))
-    check('R1 the coffee stays saved', len(entv(pg)) == 1)
-    closeL(pg); c.close()
+    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(150)
+    btxt = pg.inner_text('#layer [data-act=quicksave]') if pg.locator('#layer [data-act=quicksave]').count() else ''
+    check('R1 the Save button says ✓ Saved, with the amount and the new bill', '✓ Saved' in btxt and '649' in btxt and 'bill added' in btxt, btxt)
+    check('R1 the entry and its bill are saved at once', len(entv(pg)) == 1 and len(setv(pg).get('bills') or []) == 1, (entv(pg), setv(pg).get('bills')))
+    check('R1 no Saved strip and no Undo', pg.locator('#savedCard').count() == 0 and pg.locator('#layer [data-act=undo]').count() == 0)
+    pg.wait_for_timeout(1100)
+    check('R1 …then Speak is empty and ready for the next one', pg.input_value('#say') == '' and pg.inner_text('#capState').strip().lower() == 'log something' and pg.locator('#layer [data-act=undo]').count() == 0, pg.inner_text('#capState'))
+    pg.fill('#say', 'coffee 120'); pg.wait_for_timeout(1300); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(1100)
+    check('R1 the next one saves the same way', len(entv(pg)) == 2 and pg.input_value('#say') == '' and pg.locator('#savedCard').count() == 0, len(entv(pg)))
+    pg.fill('#say', 'juice 90'); pg.wait_for_timeout(1300); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(100)
+    pg.fill('#say', 'bread 45'); pg.wait_for_timeout(1200)
+    check('R1 starting the next note during the ✓ Saved moment doesn\'t wipe it', pg.input_value('#say') == 'bread 45' and len(entv(pg)) == 3, (pg.input_value('#say'), len(entv(pg))))
+    pg.fill('#say', ''); pg.wait_for_timeout(300)
+    pg.fill('#say', 'tea 30'); pg.wait_for_timeout(1300); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(100)
+    pg.click('#layer [data-act=close]'); pg.wait_for_timeout(1000)
+    check('R1 closing Speak straight after saving keeps the entry and doesn\'t reopen Speak', len(entv(pg)) == 4 and pg.locator('#layer .overlay').count() == 0)
+    c.close()
 
     # R2: tapping Sync now / Send everything again says it's working at once, and a tap during a sync isn't lost
     c, pg, S = phone(ents=ENTS)

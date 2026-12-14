@@ -148,7 +148,7 @@ try:
     check('L001 the editor says "Loan · not income" for a borrowed entry', rp == 'Loan · not income', rp)
     c.close()
 
-    # ---------- L199: Yes, add it to my bills; Undo takes back the entry and the bill ----------
+    # ---------- L199: Yes, add it to my bills (1.22: no Undo after Speak, the owner's call) ----------
     c, pg = phone()
     q = speak(pg, 'Netflix 649 every month')
     yes = pg.locator('#quickPreview [data-act=billask][data-v="1"]')
@@ -159,19 +159,14 @@ try:
     check('L199 saving adds the bill (not "Log it for me", amount fixed, day = today, from this month) and links the entry',
           len(bl) == 1 and bl[0]['name'] == 'Netflix' and bl[0]['amount'] == 649 and bl[0]['auto'] is False and bl[0]['about'] is False and bl[0]['day'] == DAY and bl[0]['start'] == M and bl[0]['every'] == 1
           and len(e) == 1 and e[0].get('billId') == bl[0]['id'], (bl, e))
-    card = pg.inner_text('#savedCard') if pg.locator('#savedCard').count() else ''
-    check('L199 the saved line offers Undo', 'Saved' in card and pg.locator('#savedCard [data-act=undo]').count() == 1, card)
-    pg.click('#savedCard [data-act=undo]'); pg.wait_for_timeout(400)
-    check('L199 Undo removes both the entry and the bill it added (dropBills)', entv(pg) == [] and (setv(pg).get('bills') or []) == [], (entv(pg), setv(pg).get('bills')))
-    # Undo of a note said for a bill you already have keeps that bill
-    closeL(pg)
-    speak(pg, 'Netflix 649 every month'); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
-    bid = (setv(pg).get('bills') or [{}])[0].get('id'); closeL(pg)
-    pg.evaluate("localStorage.xt_entries='[]'"); pg.reload(); pg.wait_for_timeout(600)
-    speak(pg, 'Netflix 649 every month'); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
-    linked = entv(pg)
-    pg.click('#savedCard [data-act=undo]'); pg.wait_for_timeout(400)
-    check('L199 Undo of "this month\'s Netflix" removes the entry but keeps the bill it didn\'t add', len(linked) == 1 and linked[0].get('billId') == bid and entv(pg) == [] and [x['id'] for x in setv(pg).get('bills') or []] == [bid], (linked, setv(pg).get('bills')))
+    # 1.22 (the owner's call): no Saved strip and no Undo after Speak; the Save button says "✓ Saved · ₹649 · bill added" for a moment
+    btxt = pg.inner_text('#layer [data-act=quicksave]') if pg.locator('#layer [data-act=quicksave]').count() else ''
+    check('L199 (1.22) the Save button says the bill was added, and there is no Undo strip', 'bill added' in btxt and pg.locator('#savedCard').count() == 0 and pg.locator('#layer [data-act=undo]').count() == 0, btxt)
+    pg.wait_for_timeout(1000); closeL(pg)
+    # saying it again the same month adds no second bill; the second entry isn't linked, since this month's is already logged (B083)
+    speak(pg, 'Netflix 649 every month'); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(1000)
+    bl2 = setv(pg).get('bills') or []; e2 = entv(pg)
+    check('L199 saying it again this month adds no second bill (and the second entry isn\'t linked, B083)', len(bl2) == 1 and len(e2) == 2 and sum(1 for x in e2 if x.get('billId') == bl2[0]['id']) == 1, (bl2, e2))
     c.close()
 
     # ---------- L260: Save all waits while a photo is still being read ----------

@@ -130,6 +130,7 @@
   const LOAN_TYPES = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
 
   const ICON = {
+    bin: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
     pen: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
     cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
     gear: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
@@ -282,7 +283,8 @@
     if (strip && !layer) placeStrip();
   }
 
-  function entryRow(e) {
+  // 1.22: a row's title, line under it, sign and colour (Activity, and Recently deleted)
+  function rowBits(e) {
     const b = bucketInfo(e.bucket);
     let sign = '', col = 'var(--text)';
     if (e.type === 'expense') sign = '−';
@@ -300,6 +302,10 @@
     if (e.trip) { const tr = tripById(e.trip); if (tr) sub += ` · ✈ ${tr.place || tr.country}`; }
     if (e.splitTotal) sub += e.paidBy ? ` · ${e.paidBy} paid ${money2(e.splitTotal)}` : ` · your share of ${money2(e.splitTotal)}`;
     if (e.splitN) sub += ` · ${e.splitN} ways`;
+    return { b, sign, col, title, sub };
+  }
+  function entryRow(e) {
+    const { b, sign, col, title, sub } = rowBits(e);
     const picked = selIds && selIds.has(e.id);
     return `<div class="swipe${selIds ? ' picking' : ''}${picked ? ' picked' : ''}" data-sw="${esc(e.id)}"><div class="swacts"><button data-act="swbucket" data-id="${esc(e.id)}">${LOAN_TYPES.includes(e.type) || e.type === 'income' ? 'Edit' : 'Bucket'}</button><button data-act="swdel" data-id="${esc(e.id)}" class="del">Delete</button></div><button class="item" data-act="edit" data-id="${esc(e.id)}">
       ${selIds ? `<span class="selck" aria-hidden="true">${picked ? '✓' : ''}</span>` : ''}<div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket, b.color, 18)}</div>
@@ -774,7 +780,7 @@
       <div class="between"><div class="row" style="gap:14px;align-items:baseline"><h1>Activity</h1>${ui.actMode === 'calendar' ? '' : '<button class="minilink" data-act="selon">Select</button>'}</div>${gearBtn()}</div>
       <div class="seg" ><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div>
       <div class="row" style="gap:8px;justify-content:center">${rg && !q && !trip ? `<button class="pill rangepill" data-act="actrange" aria-label="Dates: ${esc(rg.label)}. Change">${ICON.cal}<span>${esc(rg.label)}</span></button><button class="iconbtn" data-act="actrangex" aria-label="Back to one month">${ICON.x}</button>` : `${monthPill('month', 'act', monthLabel(m), !isCurrent)}${ui.actMode === 'calendar' ? '' : `<button class="iconbtn" data-act="actrange" aria-label="Pick dates">${ICON.cal}</button>`}`}</div>
-      <input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">
+      <div class="srch"><input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">${(() => { const n = binList().length; return `<button class="binb" data-act="binopen" aria-label="Recently deleted${n ? ', ' + n + ' entr' + (n === 1 ? 'y' : 'ies') : ''}">${ICON.bin}${n ? `<span class="n" id="binN">${n > 99 ? '99+' : n}</span>` : ''}</button>`; })()}</div>
       ${q ? (() => { const tot = list.reduce((a, e) => a + effect(e).spend, 0); const inc = list.reduce((a, e) => a + effect(e).income, 0); return `<div class="card between small" style="padding:12px 14px"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'} · all time</span><span class="num">${tot ? 'Spent ' + money(tot) : ''}${tot && inc ? ' · ' : ''}${inc ? 'Earned ' + money(inc) : ''}</span></div>`; })() : cal}
       ${trip ? `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="pill" data-act="tripclear" style="border-color:#2C3E52;color:#9CC3E8;background:#111A24;min-height:34px;display:inline-flex;align-items:center;gap:8px" aria-label="Stop showing only this trip">✈ ${esc(trip.name || trip.country)} <span aria-hidden="true">✕</span></button><span class="small muted">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${money(list.reduce((a, e) => a + effect(e).spend, 0))}</span></div>` : ''}
       <div class="types">${chips}</div>
@@ -1252,7 +1258,7 @@
     const wasActive = activeTrip() && activeTrip().id === id;
     const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null; const prevTz = [settings.homeTz, settings.tzAsked];
     const tagged = entries.filter(e => e.trip === id).map(e => JSON.parse(JSON.stringify(e)));
-    if (withEntries) for (const e of tagged) removeEntry(e.id);
+    if (withEntries) for (const e of tagged) { removeEntry(e.id); binPut([e]); }
     else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
     settings.trips = prevTrips.filter(x => x.id !== id);
     const prevGone = (settings.tripsGone || []).slice(); settings.tripsGone = prevGone.concat([id]).slice(-100);
@@ -1938,8 +1944,8 @@
     siriCur = mode === 'speak' && opts.siri ? opts.siri : null;
     if (!(mode === 'scan' && opts.keep && scanJobs.length)) dropScans();
     if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); warmAI(); }
-    // 1.21.1: a short pop-up, gone after 3 s like every other Undo (the keyboard comes back up, so it sits at the top, not the bottom)
-    const savedCard = opts.saved ? `<div class="card row" id="savedCard" role="status" style="position:relative;overflow:hidden;gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button><span class="cd"></span>' : ''}</div>` : '';
+    // 1.22: no Saved strip and no Undo after saving from Speak or Scan (the owner's call: you've just checked the card); the Save button says ✓ Saved instead (savedThen)
+    const savedCard = false ? `<div class="card row" id="savedCard" role="status" style="position:relative;overflow:hidden;gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button><span class="cd"></span>' : ''}</div>` : '';
     const body = mode === 'scan' ? scanBody(opts.problem) : `
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Northwind paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
@@ -1947,13 +1953,12 @@
       <div class="small muted" id="capHint" style="text-align:center;line-height:1.5"></div>
       <button class="micbig" id="micBtn" data-act="kbfocus" aria-label="Open the keyboard to dictate">${ICON.mic}</button>`;
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
-      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : 'Log something'}</span><span style="width:44px"></span></div>
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">Log something</span><span style="width:44px"></span></div>
       ${logTabs(mode)}
       ${savedCard}
       ${siriCur ? siriCard() : ''}
       ${body}
     </div>`;
-    if (opts.saved) { clearTimeout(savedTimer); const sc = $('#savedCard'); savedTimer = setTimeout(() => { if ($('#savedCard') === sc && sc) { sc.remove(); const st = $('#capState'); if (st && st.textContent === 'Saved') st.textContent = quickDraft ? 'Check and save' : 'Log something'; } }, STRIP_MS); }
     if (mode === 'scan' && opts.keep && scanJobs.length) { scanList(); return; }
     if (mode !== 'speak') return;
     setCapUI();
@@ -2911,15 +2916,15 @@
     list.forEach((d, i) => { if (d.scanHash && firsts[i]) rememberScan(d.scanHash, firsts[i].id); });
     const fromScan = list.some(d => d.fromScan);
     for (const x of made) upsert(x);
-    setUndo(() => { made.forEach(x => removeEntry(x.id)); dropBills(newBills); });
     const total = firsts.reduce((a, e) => a + e.amount, 0);
     const go = (quickDraft && quickDraft.awayGo) || null; const lead = list.find(d => d.away);
     const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
-    persist(); closeLayer(); render(); sync(false);
+    persist(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
-    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}${newBills.length ? ' · added to your bills' : ''}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
+    savedThen(`✓ Saved ${list.length === 1 ? '' : 'all ' + list.length + ' '}· ${money2(total)}${newBills.length ? ' · bill added' : ''}`, () => openCapture(nx ? nx.text : '', { mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id }), () => {
     // 1.19: only the entries said abroad go into the trip ("phone EMI 1200, Japan trip 200": the EMI stays home)
     if (lead) { const mine = list.map((d, i) => d.away && d.away.id === lead.away.id && firsts[i] && (firsts[i].type === 'expense' || firsts[i].type === 'refund') ? firsts[i] : null).filter(Boolean); if (mine.length) afterAway(Object.assign({ date: mine[0].date }, lead.away), mine.map(e => e.id), go); }
+    });
   }
   function quickSave() {
     if (quickMany) { saveMany(); return; }
@@ -3136,14 +3141,18 @@
     const gone = oldLinked.map(x => JSON.parse(JSON.stringify(x)));
     for (const x of gone) removeEntry(x.id);
     for (const x of out) upsert(x);
-    setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); dropBills(newBills); });
     const wasQuick = d.fromQuick && !editingId; const wasQuickPre = wasQuick;
+    if (!wasQuick) setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); dropBills(newBills); });
     const sid = wasQuick ? siriCur : null; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
-    const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
-    persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary + (newBills.length ? ' · added to your bills' : ''), undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
+    if (wasQuick) {
+      persist(); render(); sync(false);
+      const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null;
+      savedThen('✓ Saved · ' + money2(out[0].amount) + (newBills.length ? ' · bill added' : ''), () => openCapture(nx ? nx.text : '', { mode, siri: nx && nx.id }), () => { if (away) afterAway(away, [e.id], d.awayGo); });
+      return;
+    }
+    persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : (out.length > 1 ? 'Saved' + owesLine : 'Saved') + (newBills.length ? ' · added to your bills' : ''), true);
     draft = null; editingId = null; parsedCat = null;
@@ -3198,10 +3207,35 @@
     else if (layer.kind === 'person') openPerson(layer.k);
     else if (layer.kind === 'settings') openSettings(layer.sec);
     else if (layer.kind === 'script') openScriptHelp();
+    else if (layer.kind === 'bin') openBin();
     const ov = top && layer && $('#layer .overlay'); if (ov) { ov.scrollTop = top; layer.scroll = ov.scrollTop; }
     if (strip) placeStrip();
   }
   let reviewFrom = null, savedTimer = null;
+  // 1.22: after saving from Speak or Scan, the Save button says "✓ Saved · ₹450" for a moment, then Speak/Scan opens fresh for the next one.
+  // No strip and no Undo (the owner's call: you've just checked the card; a mistake can be deleted, and Recently deleted keeps it 7 days).
+  const SAVED_MS = 800;
+  function savedThen(msg, reopen, after) {
+    const lay = layer, b = $('#layer [data-act=quicksave]') || $('#layer [data-act=save]');
+    if (b) { b.textContent = msg; b.classList.add('saved'); b.setAttribute('aria-live', 'polite'); }
+    document.querySelectorAll('#layer [data-act=quicksave], #layer [data-act=save]').forEach(x => { x.disabled = true; });
+    // the box empties at once, so the next note starts fresh even in that moment; if you've started it (typed, or picked
+    // another photo), Speak isn't reset under you
+    const sb = $('#say'); if (sb) { sb.value = ''; sb.focus(); } // focus stays in the box, inside your tap, so the keyboard stays up
+    const said = sb ? '' : undefined, qd = quickDraft, qm = quickMany;
+    // plain Speak clears where it is (no new screen, so the keyboard isn't lost); Scan, or the next Siri note, opens fresh
+    const inPlace = !!sb && lay && lay.kind === 'capture' && lay.mode === 'speak' && !siriCur;
+    clearTimeout(savedTimer);
+    // a question that follows the save ("Are you in Singapore?") comes up at once, and stays up while Speak clears behind it
+    if (after) after();
+    savedTimer = setTimeout(() => {
+      if (!(layer && layer === lay && ($('#say') || {}).value === said && quickDraft === qd && quickMany === qm)) return;
+      if (inPlace) { showQuickPreview(); return; } // the box is empty: the card goes and Speak is ready
+      const ps = $('#pickerSheet'), po = pickOpen; if (ps) ps.remove();
+      closeLayer(); reopen();
+      if (ps) { document.body.appendChild(ps); pickOpen = po; }
+    }, b ? SAVED_MS : 0);
+  }
   function backToList() { const r = reviewFrom; reviewFrom = null; if (!r) return false; layer = r; refreshLayer(); return true; }
   function setUndo(fn) { undoFn = fn; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undoFn = null; }, 30000); }
   function runUndo() {
@@ -3214,6 +3248,112 @@
     entries = entries.filter(e => e.id !== id);
     enqueue({ op: 'delete', id });
   }
+  /* ---------- 1.22: Recently deleted ---------- */
+  // What you delete waits here 7 days, then it's gone for good. Nothing here counts anywhere. It travels with your sheet's
+  // shared settings (ctx), so your other phone has the same list; an entry your other phone deleted lands here too.
+  // An item is the entries deleted together (a split and its loans): the first is the one you deleted.
+  const BIN_MS = 7 * 864e5;
+  function binList() {
+    const now = Date.now(), live = new Set(entries.map(e => e.id)), gone = settings.binGone || {};
+    return (settings.bin || []).filter(b => b && Array.isArray(b.e) && b.e.length && b.e[0] && now - (b.at || 0) < BIN_MS && !live.has(b.e[0].id) && !gone[b.e[0].id]);
+  }
+  // drops what has expired, was restored (it's back in your entries) or was deleted for good; true if anything changed
+  function binTidy() {
+    const keep = binList(), now = Date.now(), g = settings.binGone || {}, g2 = {};
+    for (const k in g) if (now - g[k] < BIN_MS) g2[k] = g[k];
+    const ch = keep.length !== (settings.bin || []).length || Object.keys(g2).length !== Object.keys(g).length;
+    if (ch) { settings.bin = keep; settings.binGone = g2; }
+    return ch;
+  }
+  function binPut(list, at) {
+    list = list.filter(Boolean); if (!list.length) return;
+    const ids = new Set(list.map(e => e.id)), g = settings.binGone;
+    if (g) for (const id of ids) delete g[id];
+    settings.bin = (settings.bin || []).filter(b => !(b.e || []).some(e => ids.has(e.id))).concat([{ at: at || Date.now(), e: list.map(e => cleanEntry(e)) }]).slice(-300);
+    settings.ctxAt = 0;
+  }
+  function binFind(id) { return binList().find(b => b.e[0].id === id) || null; }
+  // what your sheet keeps: the newest 60, without what you said word for word (the sheet's settings have a size limit)
+  function binShare() { return binList().slice(-60).map(b => ({ at: b.at, e: b.e.map(e => Object.assign(cleanEntry(e), { raw: '' })) })); }
+  function binMerge(rb, rg) {
+    let ch = false;
+    if (rg && typeof rg === 'object' && !Array.isArray(rg)) {
+      const g = settings.binGone = Object.assign({}, settings.binGone);
+      for (const k of Object.keys(rg).slice(0, 500)) { const t = Number(rg[k]); if (k && t > 0 && !g[k]) { g[k] = t; ch = true; } }
+    }
+    if (Array.isArray(rb)) {
+      const ok = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
+      for (const r of rb.slice(-100)) {
+        if (!r || !Array.isArray(r.e)) continue;
+        const list = r.e.filter(ok).map(e => cleanEntry(e)); if (!list.length) continue;
+        const at = Number(r.at) > 0 ? Number(r.at) : Date.now();
+        const bin = settings.bin = settings.bin || [];
+        const i = bin.findIndex(b => (b.e || []).some(x => list.some(y => y.id === x.id)));
+        if (i < 0) { bin.push({ at, e: list }); ch = true; }
+        else if (at < bin[i].at) { bin[i] = { at, e: list.length >= bin[i].e.length ? list : bin[i].e }; ch = true; }
+      }
+    }
+    return binTidy() || ch;
+  }
+  const binTitle = e => rowBits(e).title;
+  function binLeft(b) {
+    const d = Math.ceil((b.at + BIN_MS - Date.now()) / 864e5);
+    return d <= 1 ? 'Gone for good tomorrow' : `Gone in ${d} days`;
+  }
+  function openBin() {
+    layer = { kind: 'bin', scroll: layer && layer.kind === 'bin' ? layer.scroll : 0 };
+    const list = binList().slice().sort((a, b) => b.at - a.at);
+    const rows = list.map(b => {
+      const e = b.e[0], r = rowBits(e);
+      return `<button class="item binrow" data-act="binitem" data-id="${esc(e.id)}"><div class="badge" style="background:${alpha(r.b.color, .14)}">${bicon(e.bucket, r.b.color, 18)}</div><div class="grow"><div class="t">${esc(r.title)}</div><div class="s">${esc(dayLabel(e.date))}${b.e.length > 1 ? ' · with its split' : ''} · ${binLeft(b)}</div></div><div class="num" style="color:${r.col};font-size:15px;white-space:nowrap">${r.sign}${money(e.amount)}</div></button>`;
+    }).join('');
+    $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
+      <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Recently deleted</h1><span style="width:44px"></span></div>
+      <div class="small muted" style="line-height:1.5">Deleted entries stay here for 7 days, then they’re gone for good. They don’t count in your totals while they’re here.</div>
+      ${list.length ? `<div class="list" id="binList">${rows}</div><button class="btn ghost" data-act="binall" style="color:var(--bad);border-color:#4A2A26">Delete all now</button>` : '<div class="card small muted" id="binEmpty" style="text-align:center;line-height:1.5;padding:22px 16px">Nothing here. When you delete an entry, it waits here for 7 days in case you want it back.</div>'}
+    </div>`;
+  }
+  function binSheet(id) {
+    const b = binFind(id); if (!b) { closePicker(); openBin(); return; }
+    const e = b.e[0], r = rowBits(e);
+    showSheet(`<div class="grab"></div>
+      <h1 style="font-size:18px;text-align:center">${esc(r.title)} · ${money(e.amount)}</h1>
+      <div class="small muted" style="text-align:center;line-height:1.5">${esc(r.sub)}<br>${esc(dayLabel(e.date))}${b.e.length > 1 ? ' · comes back with its split' : ''} · ${binLeft(b).toLowerCase()}</div>
+      <button class="btn" data-act="binrestore" data-id="${esc(id)}">Restore</button>
+      <button class="btn ghost" data-act="binrestore" data-id="${esc(id)}" data-edit="1">Restore and edit</button>
+      <button class="btn ghost" data-act="binpurge" data-id="${esc(id)}" style="color:var(--bad);border-color:#4A2A26">Delete now</button>`);
+  }
+  function binRestore(id, edit) {
+    const b = binFind(id); if (!b) { closePicker(); return; }
+    for (const x of b.e) {
+      const e = JSON.parse(JSON.stringify(x));
+      if (e.trip && !tripById(e.trip)) e.trip = null; // its trip was deleted since
+      upsert(e);
+      // a bill's entry brought back: that month isn't skipped any more
+      if (e.billId && settings.billSkips && (settings.billSkips[e.billId] || []).includes(e.date.slice(0, 7))) { settings.billSkips = Object.assign({}, settings.billSkips); settings.billSkips[e.billId] = settings.billSkips[e.billId].filter(m => m !== e.date.slice(0, 7)); touchSetup(); }
+    }
+    rehome(); settings.bin = (settings.bin || []).filter(x => x !== b); settings.ctxAt = 0;
+    persist(); closePicker(); render(); sync(false);
+    const t = binTitle(b.e[0]);
+    if (edit) { closeLayer(); reviewFrom = { kind: 'bin' }; editEntry(id); snack(`Restored ${t}`, 'ok'); return; }
+    openBin(); snack(`Restored ${t}. It’s back in Activity.`, 'ok');
+  }
+  function binPurgeAsk(id) {
+    const b = binFind(id); if (!b) { closePicker(); return; }
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px;text-align:center">Delete ${esc(binTitle(b.e[0]))} for good?</h1>
+      <div class="small muted" style="text-align:center;line-height:1.5">You can’t get it back after this${settings.sheetUrl ? ', on this phone or your other one' : ''}.</div>
+      <button class="btn" data-act="binpurgeok" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete for good</button>
+      <button class="btn ghost" data-act="binitem" data-id="${esc(id)}">Keep it</button>`);
+  }
+  function binPurge(ids) {
+    const now = Date.now(), g = settings.binGone = Object.assign({}, settings.binGone), set = new Set(ids);
+    const gone = binList().filter(b => set.has(b.e[0].id));
+    for (const b of gone) for (const x of b.e) g[x.id] = now;
+    settings.bin = (settings.bin || []).filter(b => !gone.includes(b)); settings.ctxAt = 0;
+    persist(); closePicker(); openBin(); render(); sync(false);
+    return gone;
+  }
+
   // 1.17.3: deletes in quick succession share one strip, and Undo brings all of them back
   let delRun = null;
   function deleteWithUndo(id) {
@@ -3223,6 +3363,7 @@
     undoSpot = { date: old.date, title: old.title || bucketInfo(old.bucket).label };
     const marks = billDelMarks([id]);
     removeEntry(id); for (const x of linked) removeEntry(x.id);
+    binPut([copy].concat(linked)); // 1.22: kept 7 days in Recently deleted
     const skips = billMarkSkips(marks, true);
     const restore = () => { upsert(copy); linked.forEach(upsert); billMarkSkips(skips, false); };
     const joined = delRun && undoFn === delRun.fn && strip && Date.now() < delRun.until;
@@ -3230,8 +3371,8 @@
     const fn = () => fns.forEach(f => f());
     setUndo(fn); delRun = { fn, fns, n, until: Date.now() + STRIP_MS };
     persist(); render(); refreshLayer(); sync(false);
-    if (n > 1) { toast(`${n} deleted`, true); return; }
-    toast(linked.length ? `${undoSpot.title} deleted, with its split` : old.group && !old.splitN ? 'Deleted · the linked split loan is still there' : `${undoSpot.title} deleted`, true);
+    if (n > 1) { toast(`${n} deleted · in Recently deleted for 7 days`, true); return; }
+    toast(linked.length ? `${undoSpot.title} deleted, with its split · in Recently deleted for 7 days` : old.group && !old.splitN ? 'Deleted · the linked split loan is still there' : `${undoSpot.title} deleted · in Recently deleted for 7 days`, true);
   }
   // 1.17.3: press and hold an entry (or tap Select) to pick several, then move or delete them together
   let selIds = null;
@@ -3256,13 +3397,14 @@
     if (!gone.length) { endSelect(); return; }
     const marks = billDelMarks(gone.map(g => g.id));
     for (const g of gone) removeEntry(g.id);
+    { const put = new Set(); for (const g of gone) { if (put.has(g.id)) continue; const grp = g.splitN && g.group ? gone.filter(x => x.id === g.id || (x.group === g.group && !put.has(x.id) && (x.type === 'lent' || x.type === 'borrowed'))) : [g]; grp.forEach(x => put.add(x.id)); binPut(grp); } }
     const skips = billMarkSkips(marks, true);
     setUndo(() => { gone.forEach(upsert); billMarkSkips(skips, false); }); delRun = null;
     const n = ids.filter(id => gone.some(g => g.id === id)).length;
     undoSpot = { date: sortDesc(gone.slice())[0].date };
     selIds = null; document.body.classList.remove('selecting'); { const b = $('#selbar'); if (b) b.remove(); }
     persist(); render(); refreshLayer(); sync(false);
-    toast(`${n} entr${n === 1 ? 'y' : 'ies'} deleted`, true);
+    toast(`${n} entr${n === 1 ? 'y' : 'ies'} deleted · in Recently deleted for 7 days`, true);
   }
   function moveMany(ids, to) {
     const nb = bucketById(to); if (!nb) return;
@@ -4085,7 +4227,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), tripsGone: (settings.tripsGone || []).slice(-100), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null }; // 1.19.2: the sheet keeps your home's clock, even on a trip
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), tripsGone: (settings.tripsGone || []).slice(-100), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null , bin: binShare(), binGone: settings.binGone || {} }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -4098,7 +4240,12 @@
       rows.push([b.label, b.color || '', (b.subs || []).join(', '), bud > 0 ? money(bud) : '', mine, fixes]);
     }
     const mb = settings.monthBudget && settings.monthBudget.amount > 0 ? ` Your monthly budget: ${money(settings.monthBudget.amount)}.` : '';
-    return { Buckets: { rows, swatch: 1, widths: [150, 64, 260, 120, 320, 320], note: `From Sterling.${mb} Change your buckets in the app: this tab is rewritten when they change.` } };
+    // 1.22: Recently deleted, as a tab of its own (your entries tab only has what's live)
+    const bl = binList().slice().sort((a, b) => b.at - a.at).slice(0, 200);
+    const fmt = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const drows = [['Deleted on', 'Date', 'What', 'Amount', 'Bucket', 'Gone for good on']].concat(bl.map(b => { const e = b.e[0]; return [fmt(b.at), e.date, binTitle(e) + (b.e.length > 1 ? ' (with its split)' : ''), e.amount, bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : ''), fmt(b.at + BIN_MS)]; }));
+    return { Buckets: { rows, swatch: 1, widths: [150, 64, 260, 120, 320, 320], note: `From Sterling.${mb} Change your buckets in the app: this tab is rewritten when they change.` },
+      'Recently deleted': { rows: drows, widths: [100, 100, 240, 100, 200, 130], note: bl.length ? 'From Sterling. Restore or delete these in the app: Activity → the bin next to Search. Each is gone for good after 7 days.' : 'Nothing deleted in the last 7 days.' } };
   }
   // 1.18: the few rates a Siri entry on your sheet may need (home currency per 1 unit), so it isn't counted 1:1 either
   function sheetRates() {
@@ -4204,6 +4351,7 @@
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
     else if (j.ctx) { if (mergeTrips(j.ctx.trips, j.ctx.tripsGone)) changed++; }
+    if (j.ctx && binMerge(j.ctx.bin, j.ctx.binGone)) changed++; // 1.22: Recently deleted, as your other phone has it
     const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
     const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
     // anything waiting to be sent from this phone is newer than the sheet's copy
@@ -4244,6 +4392,7 @@
         setIssue('info', `${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
       } else {
         const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); queue = queue.filter(o => !gone.has(o.id)); n += missing.length;
+        for (const e of missing) if (!binFind(e.id) && !(settings.binGone || {})[e.id]) binPut([e]); // 1.22: deleted on your other phone: here too, for 7 days
       }
     }
     n += rehome();
@@ -4820,6 +4969,14 @@ Don't add any other actions, questions, fields or headers.`;
       case 'selx': endSelect(); break;
       case 'selall': { const all = selVisible(); const every = all.length && all.every(id => selIds && selIds.has(id)); selIds = new Set(every ? [] : all); selRefresh(); break; }
       case 'seldel': if (selIds && selIds.size) deleteMany([...selIds]); break;
+      // 1.22: Recently deleted
+      case 'binopen': closePicker(); endSelect(); openBin(); break;
+      case 'binitem': binSheet(el.dataset.id); break;
+      case 'binrestore': binRestore(el.dataset.id, !!el.dataset.edit); break;
+      case 'binpurge': binPurgeAsk(el.dataset.id); break;
+      case 'binpurgeok': { const g = binPurge([el.dataset.id]); if (g.length) snack(`Deleted ${binTitle(g[0].e[0])} for good`, 'ok'); break; }
+      case 'binall': { const n = binList().length; if (!n) break; showSheet(`<div class="grab"></div><h1 style="font-size:18px;text-align:center">Delete all ${n} for good?</h1><div class="small muted" style="text-align:center;line-height:1.5">You can’t get ${n === 1 ? 'it' : 'them'} back after this${settings.sheetUrl ? ', on this phone or your other one' : ''}.</div><button class="btn" data-act="binallok" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete all for good</button><button class="btn ghost" data-act="closepicker">Keep ${n === 1 ? 'it' : 'them'}</button>`); break; }
+      case 'binallok': { binPurge(binList().map(b => b.e[0].id)); snack('Recently deleted is empty', 'ok'); break; }
       case 'selmove': if (selIds && selIds.size) showSheet(`<div class="grab"></div><h1 style="font-size:18px">Move ${selIds.size} to</h1><div class="list" style="margin-top:12px;max-height:60vh;overflow-y:auto">${BUCKETS.map(b => `<button class="item" data-act="selmoveto" data-b="${esc(b.id)}"><div class="badge" style="background:${alpha(b.color, .14)}">${bicon(b.id, b.color, 18)}</div><span class="grow">${esc(b.label)}</span>${ICON.chev}</button>`).join('')}</div>`); break;
       case 'selmoveto': if (selIds) moveMany([...selIds], el.dataset.b); break;
       case 'bvsub': ui.bvSub = ui.bvSub === el.dataset.k ? null : (el.dataset.k || null); openBucketView(layer.id); break;
@@ -5199,6 +5356,7 @@ Don't add any other actions, questions, fields or headers.`;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); });
 
   /* ================= boot ================= */
+  if (binTidy()) persist(); // 1.22: what has been in Recently deleted 7 days is gone for good
   render();
   const params = new URLSearchParams(location.search);
   if (!settings.setupDone) openSetup();

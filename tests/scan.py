@@ -77,13 +77,15 @@ try:
     check('preview says Read by Gemini', 'Read by Gemini' in prev)
     check('items shown as note', 'Milk, Basmati rice' in prev)
     check('photo sent small as JPEG', scans and scans[-1]['mime'] == 'image/jpeg' and len(scans[-1]['data']) < 2_000_000)
-    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(200)
+    pg.click('[data-act=quicksave]'); pg.wait_for_timeout(150)
+    btxt = pg.inner_text('#layer [data-act=quicksave]') if pg.locator('#layer [data-act=quicksave]').count() else ''
+    check('1.22: the Save button says ✓ Saved, no strip and no Undo', '✓ Saved' in btxt and pg.locator('#savedCard').count() == 0 and pg.locator('#layer [data-act=undo]').count() == 0)
+    pg.wait_for_timeout(1000)
     e = pg.evaluate('__ledger.entries.at(-1)')
     print('saved:', e['amount'], e['bucket'], e['sub'], e['title'], '|', e['note'])
     check('entry saved right', e['amount'] == 1240 and e['bucket'] == 'household' and e['sub'] == 'Grocery' and e['title'] == 'DMart groceries' and 'Milk' in e['note'])
-    check('back on Scan with Saved card', pg.is_visible('#savedCard') and pg.is_visible('.logtabs [data-m=scan].on') and pg.is_visible('text=Take photo'))
-    pg.click('#savedCard [data-act=undo]'); pg.wait_for_timeout(100)
-    check('undo removes it', pg.evaluate('__ledger.entries.length') == 0)
+    check('back on Scan, ready for the next bill', pg.is_visible('.logtabs [data-m=scan].on') and pg.is_visible('text=Take photo'))
+    pg.evaluate("()=>{const e=__ledger.entries.at(-1); localStorage.xt_entries='[]'}"); pg.reload(); pg.wait_for_timeout(600); pg.click('[data-act=capture][data-m=scan]'); pg.wait_for_timeout(200)
 
     # Edit before saving goes to "Check the bill", back returns to Scan
     pg.set_input_files('#scanPick', BILL); pg.wait_for_selector('[data-act=quicksave]', timeout=5000)
