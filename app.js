@@ -1140,21 +1140,25 @@
   function openTripDelete(id) {
     const t = tripById(id); if (!t) return;
     const n = tripCount(id); const sp = tripSpend(id); const name = esc(t.name || t.country);
+    // 1.22: loans and repayments are counted apart from expenses ("3 expenses and 3 loans")
+    const lo = entries.filter(e => e.trip === id && LOAN_TYPES.includes(e.type)).length, ex = n - lo;
+    const what = lo ? [ex ? `${ex} expense${ex === 1 ? '' : 's'}` : '', `${lo} loan${lo === 1 ? '' : 's'}`].filter(Boolean).join(' and ') : `${n} expense${n === 1 ? '' : 's'}`;
     if (!n) return showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1><div class="small muted">It has no expenses.</div>
       <button class="btn danger" data-act="tripdokeep" data-id="${esc(id)}">Delete trip</button><button class="btn ghost" data-act="closepicker">Cancel</button>`);
     showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1>
-      <div class="small muted" style="margin-top:-4px;line-height:1.5">It has ${n} expense${n === 1 ? '' : 's'}, ${money(sp)} in total. Choose what happens to ${n === 1 ? 'it' : 'them'}.</div>
+      <div class="small muted" style="margin-top:-4px;line-height:1.5">It has ${what}, ${money(sp)} in total. Choose what happens to ${n === 1 ? 'it' : 'them'}.</div>
       <button class="choice rec" data-act="tripdokeep" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bright)">Delete the trip, keep its expenses</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">They stay in your buckets and totals, just not tagged to a trip. Recommended.</span></button>
-      <button class="choice red" data-act="tripdelall" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bad)">Delete the trip and its ${n} expense${n === 1 ? '' : 's'}</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">For a test trip. Removes ${money(sp)} from your totals, this phone${settings.sheetUrl ? ' and your sheet' : ''}.</span></button>
+      <button class="choice red" data-act="tripdelall" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bad)">Delete the trip and its ${what}</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">For a test trip. Removes ${money(sp)} from your totals, this phone${settings.sheetUrl ? ' and your sheet' : ''}.</span></button>
       <button class="btn ghost" data-act="closepicker">Cancel</button>`);
   }
   function openTripDeleteAll(id) {
     const t = tripById(id); if (!t) return;
-    const list = sortDesc(entries.filter(e => e.trip === id)); const n = list.length;
+    const all = sortDesc(entries.filter(e => e.trip === id)); const n = all.length;
+    const list = all.filter(e => !LOAN_TYPES.includes(e.type)).concat(all.filter(e => LOAN_TYPES.includes(e.type))), lo = n - list.filter(e => !LOAN_TYPES.includes(e.type)).length; // 1.22: expenses first
     showSheet(`<div class="grab"></div><div style="font-size:28px;text-align:center;color:var(--bad)">⚠</div>
-      <h1 style="font-size:18px;text-align:center">Delete ${n} expense${n === 1 ? '' : 's'} for good?</h1>
+      <h1 style="font-size:18px;text-align:center">Delete ${n} ${lo ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'expense' : 'expenses'} for good?</h1>
       <div class="small muted" style="text-align:center;line-height:1.5">${list.slice(0, 3).map(e => esc(e.title || bucketInfo(e.bucket).label) + ' · ' + money(effect(e).spend || e.amount)).join('<br>')}${n > 3 ? `<br>and ${n - 3} more` : ''}<br>You’ll have a few seconds to Undo.</div>
-      <button class="btn" data-act="tripdoall" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete trip and ${n === 1 ? 'expense' : 'expenses'}</button>
+      <button class="btn" data-act="tripdoall" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete trip and ${lo ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'expense' : 'expenses'}</button>
       <button class="btn ghost" data-act="tripdel" data-id="${esc(id)}">Go back</button>`);
   }
   function deleteTrip(id, withEntries) {

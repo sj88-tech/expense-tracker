@@ -402,6 +402,26 @@ try:
         except Exception: pass
       ctx.close()
 
+    # ---------- B100: "Delete this trip…" counts loans apart from expenses ----------
+    if run('B100'):
+      jt = {'id': 't_jp', 'name': 'Japan · Oct', 'country': 'Japan', 'countryId': 'jp', 'currency': 'JPY', 'place': None, 'start': D(40), 'end': D(34), 'who': 'friends', 'group': ['Rahul', 'Priya'], 'planned': False}
+      ents = [ent('j1', D(39), 672, 'travel', 'Ramen', trip='t_jp'), ent('j2', D(38), 1680, 'travel', 'Dinner', trip='t_jp', group='g1'), ent('j3', D(37), 1120, 'travel', 'Taxi', trip='t_jp', group='g2'),
+              ent('j4', D(38), 1680, 'loans', 'Split: Rahul', typ='lent', person='Rahul', trip='t_jp', group='g1'), ent('j5', D(38), 1680, 'loans', 'Split: Priya', typ='lent', person='Priya', trip='t_jp', group='g1'),
+              ent('j6', D(37), 1120, 'loans', 'Split: Rahul', typ='borrowed', person='Rahul', trip='t_jp', group='g2'), ent('h1', D(1), 500, 'personal', 'Lunch')]
+      c, pg, S = phone(ents=ents, extra={'trips': [jt]})
+      pg.click('nav.tabs [data-v=stats]'); pg.wait_for_timeout(250)
+      pg.click('#app [data-act=tripopen][data-id="t_jp"]'); pg.wait_for_timeout(300)
+      pg.click('#layer [data-act=tripdel]'); pg.wait_for_timeout(200)
+      sh = pg.inner_text('#pickerSheet')
+      check('B100 the delete sheet says "3 expenses and 3 loans", not "6 expenses"', '3 expenses and 3 loans' in sh and '6 expenses' not in sh, sh)
+      pg.click('[data-act=tripdelall]'); pg.wait_for_timeout(200)
+      sh = pg.inner_text('#pickerSheet')
+      check('B100 …the red confirm names entries, listing the expenses first', 'Delete 6 entries for good?' in sh and 'Split' not in sh.split('and 3 more')[0], sh)
+      pg.click('[data-act=tripdoall]'); pg.wait_for_timeout(250)
+      left = [e['id'] for e in entv(pg)]
+      check('B100 …and still deletes all 6', left == ['h1'], left)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
