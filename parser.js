@@ -1225,8 +1225,9 @@
     if (!BRANDS) { BRANDS = new Set(); for (const c in LEX) for (const r in LEX[c]) for (const t of String(LEX[c][r] || '').split('|')) if (t[0] === '*' && !t.includes(' ')) BRANDS.add(norm(t.slice(1)).trim()); }
     return BRANDS.has(norm(String(w || '')).trim());
   }
+  // 1.22: a row said as a bill (billAsk) is never joined: each bill said is its own bill
   function groupKey(d) {
-    if (!d || d.off || (d.part && d.part.skip) || d.flow || d.flowAsk || d.flowSet || d.type !== 'expense' || d.splitN || d.split || d.person || !(d.amount > 0) || !d.bucket || d.bucket === 'misc') return null;
+    if (!d || d.off || (d.part && d.part.skip) || d.flow || d.flowAsk || d.flowSet || d.billAsk || d.type !== 'expense' || d.splitN || d.split || d.person || !(d.amount > 0) || !d.bucket || d.bucket === 'misc') return null;
     return [d.bucket || '', d.sub || '', d.currency || '', d.date || '', d.tripTag ? 1 : 0, d.away ? d.away.id : ''].join('|');
   }
   // later items in a joined title read as said: "Milk, bread & eggs", but brands and names keep their capitals ("Swiggy + Zomato")
