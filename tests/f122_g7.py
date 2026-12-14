@@ -304,6 +304,19 @@ try:
           check(f'B062/B089 double tap ({gap} ms) on {tag}: does its job once, nothing opens or switches', ok, (acts, lay, v0, v1))
           c.close()
 
+    # ---------- B109: Siri's "Set up the Google Sheet copy" opens the sheet steps, and they stay open on a redraw ----------
+    if run('B109'):
+      c, pg, S = phone(sheet=False)
+      pg.click('#app [data-act=settings]'); pg.wait_for_timeout(200); pg.click('#layer [data-act=setsec][data-s=siri]'); pg.wait_for_timeout(250)
+      pg.click('#siriNeed [data-act=setsec]'); pg.wait_for_timeout(400)
+      op = pg.evaluate("(()=>{const d=document.querySelector('#sheetBox');if(!d)return null;const r=d.getBoundingClientRect();return [d.open, r.top < innerHeight && r.bottom > 0]})()")
+      check('B109 the Siri button opens the Google Sheet copy box, on screen', op == [True, True], op)
+      pg.click('#layer [data-act=remind][data-m=weekly]'); pg.wait_for_timeout(300)
+      check('B109 …and it stays open after choosing a reminder', pg.evaluate("document.querySelector('#sheetBox').open"))
+      pg.click('#sheetBox summary'); pg.wait_for_timeout(150); pg.click('#layer [data-act=remind][data-m=daily]'); pg.wait_for_timeout(300)
+      check('B109 …and closed when she folds it shut', not pg.evaluate("document.querySelector('#sheetBox').open"))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

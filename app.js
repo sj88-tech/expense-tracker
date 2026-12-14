@@ -3237,7 +3237,7 @@
       body = `${head('Siri')}
       <div class="card row" style="gap:12px;align-items:flex-start">${SIRI_DOT}<div class="small" style="line-height:1.55;flex:1">Say <b style="color:var(--bright)">“Hey Siri, Sterling”</b> and what you spent, even with your phone locked. Siri hands your words to Sterling, and next time you open it they’re on Speak, sorted, ready to check and save. <span class="muted">Nothing is saved until you tap Save. Free.</span></div></div>
       ${waiting ? `<button class="btn ghost" data-act="sirichk">Check ${plural(waiting, 'note', 'notes')} from Siri</button>` : ''}
-      ${!settings.sheetUrl ? `<div class="card" id="siriNeed"><div style="font-weight:600;color:var(--bright)">Siri needs your Google Sheet copy</div><div class="small muted" style="margin-top:4px;line-height:1.5">Siri leaves your words on your own Google Sheet, and Sterling picks them up from there.</div><button class="btn ghost" data-act="setsec" data-s="sheet" style="margin-top:12px">Set up the Google Sheet copy</button></div>`
+      ${!settings.sheetUrl ? `<div class="card" id="siriNeed"><div style="font-weight:600;color:var(--bright)">Siri needs your Google Sheet copy</div><div class="small muted" style="margin-top:4px;line-height:1.5">Siri leaves your words on your own Google Sheet, and Sterling picks them up from there.</div><button class="btn ghost" data-act="setsec" data-s="sheet" data-open="sheet" style="margin-top:12px">Set up the Google Sheet copy</button></div>`
       : siriScriptOld() ? `<div class="card" id="siriNeed" style="border-color:#2C3E52;background:#111A24"><div style="font-weight:600;color:#CFE3F7">First, update your sheet script</div><div class="small muted" style="margin-top:4px;line-height:1.5">So your sheet can hold what you tell Siri until Sterling picks it up. About 3 minutes, on a laptop. Then come back here.</div><button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:12px">Show me how</button></div>`
       : `<div class="cap">Set it up once · about 3 minutes</div>
       <div class="card col" id="siriSteps" style="gap:16px">
@@ -4389,6 +4389,7 @@ Don't add any other actions, questions, fields or headers.`;
   // (same spot, within half a second), so it can't open Speak, switch tab or open Settings from what was underneath
   let ghostTap = null, ptrType = '';
   document.addEventListener('pointerdown', ev => { ptrType = ev.pointerType || ''; }, true);
+  document.addEventListener('toggle', ev => { if (ev.target && ev.target.id === 'sheetBox') ui.sheetOpen = ev.target.open; }, true); // 1.22: the sheet box stays as she left it when Backup redraws
   document.addEventListener('click', ev => {
     const t = ev.target, p = ghostTap, touch = ptrType === 'touch' && ev.detail !== 0 && !!t.closest;
     if (touch && p && Date.now() - p.at < 500 && Math.abs(ev.clientX - p.x) < 40 && Math.abs(ev.clientY - p.y) < 40 && !t.closest('#pickerSheet')
@@ -4424,7 +4425,8 @@ Don't add any other actions, questions, fields or headers.`;
       case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
       case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
-      case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
+      case 'setsec': { closePicker(); if (el.dataset.open === 'sheet') ui.sheetOpen = true; openSettings(el.dataset.s || ''); window.scrollTo(0, 0);
+        const box = el.dataset.open === 'sheet' && $('#sheetBox'); if (box) try { box.scrollIntoView({ block: 'start' }); } catch (_) {} break; } // 1.22: Siri's button lands on the sheet steps
       case 'quicksave': quickSave(); break;
       case 'sirichk': { const n = siriNotes()[0]; if (n) openSiriNote(n.id); break; }
       case 'sirinext': { const l = siriNotes(); const i = l.findIndex(n => n.id === siriCur); const n = l[(i + 1) % l.length]; if (n) openSiriNote(n.id); break; }
