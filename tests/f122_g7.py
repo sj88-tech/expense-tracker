@@ -65,6 +65,11 @@ try:
       return c, pg, S
     setv = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_settings)')
     entv = lambda pg: pg.evaluate('JSON.parse(JSON.stringify(__ledger.entries))')
+    def say(pg, text, wait=900, save=True):
+      if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]')
+      pg.fill('#say', ''); pg.fill('#say', text); pg.wait_for_timeout(wait)
+      if save: pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
+    lastE = lambda pg: sorted(entv(pg), key=lambda e: e['createdAt'])[-1]
 
     # ---------- B092: Splitwise import doesn't add again a split or a settle-up already logged in Sterling ----------
     if run('B092'):
@@ -166,6 +171,25 @@ try:
         last = pg.evaluate("(()=>{const r=[...document.querySelectorAll('#layer [data-act=edit]')].pop().getBoundingClientRect();const bar=document.querySelector('#selbar .selacts').getBoundingClientRect();return [r.bottom,bar.top]})()")
         check('B059 the last row can be scrolled clear of the Move/Delete bar', last[0] <= last[1], last)
         pg.click('#selbar [data-act=selx]'); pg.wait_for_timeout(200)
+      c.close()
+
+    # ---------- B094: starting a planned trip early starts it today, and what she logs goes into it ----------
+    if run('B094'):
+      tp = {'id': 't_kyo', 'name': 'Kyoto · trip', 'country': 'Japan', 'countryId': 'jp', 'currency': 'JPY', 'pack': 'jp', 'place': 'Kyoto', 'start': D(-5), 'end': D(-11), 'who': 'solo', 'group': [], 'planned': True}
+      fl = ent('fl1', D(2), 30000, 'travel', 'Flights to Kyoto', trip='t_kyo')
+      c, pg, S = phone(ents=[fl], extra={'trips': [tp], 'rates': RATES, 'ratesFor': 'INR', 'rateDate': T.isoformat()})
+      pg.click('nav.tabs [data-v=stats]'); pg.wait_for_timeout(250)
+      pg.click('#app [data-act=tripopen][data-id="t_kyo"]'); pg.wait_for_timeout(300)
+      pg.click('#layer [data-act=tripgo]'); pg.wait_for_timeout(300)
+      t = setv(pg).get('trip') or {}
+      check('B094 "Start travel mode now" on a trip 5 days out starts it today, keeping its last day', t.get('start') == D(0) and t.get('end') == D(-11), t)
+      pg.click('#layer [data-act=close]'); pg.wait_for_timeout(200); pg.click('nav.tabs [data-v=home]'); pg.wait_for_timeout(250)
+      home = pg.inner_text('#app')
+      check('B094 the trip bar reads day 1 of 12', 'day 1 of 12' in home and 'day -' not in home, home[:400])
+      say(pg, 'ramen 1200')
+      e = lastE(pg)
+      check('B094 the ramen is saved in the trip, in yen', e.get('trip') == 't_kyo' and e.get('currency') == 'JPY', e)
+      check('B094 the flight booked before is still in the trip', [x for x in entv(pg) if x['id'] == 'fl1'][0].get('trip') == 't_kyo')
       c.close()
 
     check('no page errors', not errs, errs)

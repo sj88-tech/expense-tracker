@@ -1340,6 +1340,7 @@
     const t = settings.trips[i]; settings.trips.splice(i, 1);
     if (!settings.homeTz) settings.homeTz = tz();
     settings.trip = Object.assign({}, t, { planned: false, askAfter: null, sawAway: tz() !== settings.homeTz });
+    if (settings.trip.start > todayYmd()) settings.trip.start = todayYmd(); // 1.22: leaving early starts the trip today (its last day stays)
     settings.ctxAt = 0; persist(); render(); sync(false);
     if (!rateFor(t.currency)) fetchRates().then(render);
   }
