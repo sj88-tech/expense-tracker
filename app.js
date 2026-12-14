@@ -4782,7 +4782,9 @@ Don't add any other actions, questions, fields or headers.`;
         window.XT.DEFAULT_BUCKETS.map(d => d.id === 'famtravel' && !oldSet ? window.XT.TRAVEL_BUCKET : d).forEach((d, i) => {
           const have = bucketById(d.id);
           if (!have) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(d))); if (settings.redirects) delete settings.redirects[d.id]; added++; return; }
-          for (const s of d.subs) if (!have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
+          // 1.22: a Family bucket with one sub per person (the starter set) doesn't get the old 'Mom/Dad/Brother Allowance' subs too
+          const perPerson = d.id === 'family' && !have.subs.some(s => / Allowance$/.test(s)) && have.subs.some(s => !['Health Insurance', 'Others'].includes(s));
+          for (const s of d.subs) if (!(perPerson && / Allowance$/.test(s)) && !have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
         });
         saveBuckets(); openSettings(); render();
         toast(added ? `Added back ${added} bucket${added === 1 ? '' : 's'} / sub-bucket${added === 1 ? '' : 's'}` : 'You already have all the defaults');

@@ -243,6 +243,24 @@ try:
           check('B102 …and finishing setup makes the euro home money', st.get('setupDone') and st.get('home') == 'EUR' and st.get('homeCountry') == 'fr' and st.get('homeTz') == 'Europe/Paris', {k: st.get(k) for k in ['setupDone', 'home', 'homeCountry', 'homeTz']})
         c.close()
 
+    # ---------- B106: "Add back defaults" on a starter phone doesn't add Mom/Dad/Brother Allowance next to the people from setup ----------
+    if run('B106'):
+      c, pg, S = phone()
+      nb = pg.evaluate("XT.STARTER_BUCKETS(['Mom','Kabir'])")
+      c.close()
+      c, pg, S = phone(extra={'buckets': nb, 'people': ['Mom', 'Kabir']})
+      pg.click('#app [data-act=settings]'); pg.click('[data-act=setsec][data-s=buckets]'); pg.wait_for_timeout(250)
+      pg.click('[data-act=addbackdefaults]'); pg.wait_for_timeout(300)
+      st = setv(pg); fam = [x for x in st['buckets'] if x['id'] == 'family'][0]
+      toast = pg.inner_text('#toast') if pg.locator('#toast').count() else ''
+      check('B106 Family keeps just the people from setup (no Allowance subs)', fam['subs'] == ['Mom', 'Kabir', 'Health Insurance', 'Others'], fam['subs'])
+      check("B106 …Mom's and Dad's Medical still come back (L176): \"Added back 2\"", 'mommed' in [x['id'] for x in st['buckets']] and 'Added back 2 buckets' in toast, toast)
+      pg.reload(); pg.wait_for_timeout(700)
+      for text, sub in (('sent mom 5000', 'Mom'), ('gave bro 1500', 'Kabir')):
+        say(pg, text); e = lastE(pg)
+        check(f'B106 "{text}" still goes to Family · {sub}', e['bucket'] == 'family' and e['sub'] == sub, (e['bucket'], e['sub'], e['title']))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
