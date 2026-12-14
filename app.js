@@ -2449,6 +2449,9 @@
       const own = X.classifyExpense(String(e.title || '').toLowerCase()); if (own && own[0] && (d.type === 'expense' || d.type === 'refund')) { d.bucket = own[0]; d.sub = own[1] || null; }
       if (e.currency && /^[A-Z]{3}$/.test(e.currency) && e.currency !== d.currency) { d.currency = e.currency; d.rate = d.currency === HOME() ? 1 : rateFor(d.currency) || null; }
       d.title = ''; d.titleEdited = false; aiMerge(d, e); d.ai = false; d.raw = text; d.part = { i, n: es.length, text: String(e.title || ''), fromAI: true };
+      // 1.22: "every month" belongs to the row it was said with (its rules twin), not to every row of the note
+      d.billAsk = twin && twin.billAsk ? Object.assign({}, twin.billAsk) : null;
+      if (d.billAsk) { const tt = stripBillWords(d.title); if (tt) d.title = tt; }
       d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; // 1.19: learn only from what you change, not from Gemini's title
       return d;
     });

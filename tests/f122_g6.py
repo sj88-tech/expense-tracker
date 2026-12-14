@@ -118,6 +118,18 @@ try:
     check('B046 an amount said in words still shows ("auto fare seventy" → ₹70)', '₹70' in t, t)
     close_all(pg)
 
+    # B047: picking Gemini's reading in "What did you mean?": only the row said "every month" offers to be a bill
+    A['netflix 649 every month and cab 300 and lunch 450'] = gem_ok({'entries': [entry('Netflix', 649, bucket='personal'), entry('Cab and lunch', 750, bucket='personal')]})
+    t = speak(pg, 'netflix 649 every month and cab 300 and lunch 450', 2600)
+    check('B047 the yellow box asks "What did you mean?"', 'What did you mean?' in t, t)
+    if pg.locator('#quickPreview [data-act=asktheirs]').count(): pg.click('#quickPreview [data-act=asktheirs]'); pg.wait_for_timeout(400)
+    asks = pg.evaluate("Array.from(document.querySelectorAll('#quickPreview .mflow')).map(x=>x.innerText)")
+    check('B047 …after picking Gemini\'s reading only Netflix asks "Add it to your bills?"', len([a for a in asks if 'bills' in a]) == 1, asks)
+    n0 = len(ents(pg)); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+    bl = pg.evaluate('JSON.parse(localStorage.xt_settings).bills||[]')
+    check('B047 …Save all adds one bill (Netflix), not "Cab and lunch"', len(ents(pg)) == n0 + 2 and [x['name'] for x in bl] == ['Netflix'], (ents(pg)[n0:], bl))
+    close_all(pg)
+
     print('page errors:', errs)
     check('no page errors', not errs, errs)
     b.close()
