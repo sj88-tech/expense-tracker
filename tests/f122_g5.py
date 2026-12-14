@@ -363,6 +363,34 @@ try:
       trip_ok(pg, 'sheet')
       c.close()
 
+    # ---------- B108: a restored phone is up to date like a finished setup (no old What's new, no Travel question again) ----------
+    if want('B108'):
+      FLAGS = ['seen117', 'seen118', 'seen119', 'seen1191', 'seen120', 'seen121', 'seen119past']
+      lay = lambda pg: pg.inner_text('#layer') if pg.locator('#layer').count() else ''
+      def up_to_date(pg, where):
+        st = S(pg)
+        check(f'B108 {where}: every seen flag is set', all(st.get(k) for k in FLAGS), {k: st.get(k) for k in FLAGS})
+        pg.reload(); pg.wait_for_timeout(1200)
+        t = lay(pg)
+        check(f'B108 {where}: no What\'s new after a reload', 'Also new since' not in t and 'What’s new' not in t and "What's new" not in t and 'Update my buckets' not in t, t[:200])
+      sh = sheet_sgd(); sh.ctx['travel117'] = 'kept'
+      sh.buckets = [{'id': 'personal', 'label': 'Personal', 'color': '#E8B4A0', 'subs': ['Food']}, {'id': 'famtravel', 'label': 'Fam Travel', 'color': '#9CC3E8', 'subs': ['Flight']}, {'id': 'misc', 'label': 'Misc', 'color': '#7D828A', 'subs': []}]
+      c, pg = fresh_restore(sh)
+      pg.click('#layer [data-act=do_restore]'); wait_for(pg, "JSON.parse(localStorage.xt_settings||'{}').setupDone===true", 8000); pg.wait_for_timeout(800)
+      up_to_date(pg, 'sheet that kept Fam Travel')
+      check('B108 …the Keep answer comes with the sheet', S(pg).get('travel117') == 'kept', S(pg).get('travel117'))
+      c.close()
+      bk = {'app': 'sterling', 'version': '1.21', 'entries': [ent('f1', 1, 200, 'personal', 'Coffee')], 'settings': {'home': 'INR', 'homeCountry': 'in', 'name': 'Asha', 'buckets': None, 'travel117': 'kept', 'setupDone': True, 'seen121': True}, 'learn': {}}
+      c, pg = restore_file(bk, 'b108_backup.json')
+      up_to_date(pg, 'backup file on the first screen')
+      check('B108 …the Keep answer comes with the file', S(pg).get('travel117') == 'kept', S(pg).get('travel117'))
+      c.close()
+      # the answer goes to the sheet with the rest of the settings
+      sh = Sheet(); c, pg = phone(sh, settings={'travel117': 'kept', 'ctxAt': 0}, entries=[ent('e1', 1, 500, 'personal', 'Lunch')])
+      wait_for(pg, "JSON.parse(localStorage.xt_settings).ctxAt>0", 6000)
+      check('B108 the phone sends its Travel answer to the sheet', (sh.ctx or {}).get('travel117') == 'kept', sh.ctx and sh.ctx.get('travel117'))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

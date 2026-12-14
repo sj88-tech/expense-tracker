@@ -3825,6 +3825,11 @@
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
   }
+  // 1.22: a phone set up by restoring is up to date too: no old What's new, and the Travel answer comes along
+  function seenAll(travel) {
+    settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen119past = true;
+    if (travel === 'kept' || travel === 'moved') settings.travel117 = travel;
+  }
 
   /* ================= sheet guide + backup reminders ================= */
   const TEMPLATE_COPY_URL = 'https://docs.google.com/spreadsheets/d/1naXWpT-tIA_qCiO2g1zFe3HMkM6GFQsmF6EgsISD6ck/copy';
@@ -3901,7 +3906,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '' }; // 1.19.2: the sheet keeps your home's clock, even on a trip
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -3968,6 +3973,7 @@
   const cleanTrips = list => list.map(t => cleanTrip(t, false)).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   function adoptRemote(j) {
     const c = j.ctx || {};
+    if (!settings.setupDone) seenAll(c.travel117); // 1.22: a restored phone is up to date, like a finished setup
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
     if (Array.isArray(c.incomeSources) && c.incomeSources.length) settings.incomeSources = c.incomeSources.slice();
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
@@ -4921,6 +4927,7 @@ Don't add any other actions, questions, fields or headers.`;
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         if (layer && layer.kind === 'setup') {
+          seenAll(j.settings && j.settings.travel117);
           if (!settings.buckets) { window.XT.setBuckets(window.XT.DEFAULT_BUCKETS); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
           settings.setupDone = true; setup = null; settings.lastBackup = Date.now(); persist(); closeLayer(); render();
           toast(`Welcome back · restored ${added} entr${added === 1 ? 'y' : 'ies'}`); sync(false);
