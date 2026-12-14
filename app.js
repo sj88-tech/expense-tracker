@@ -4385,6 +4385,16 @@ Don't add any other actions, questions, fields or headers.`;
   document.addEventListener('keydown', markTouch, true);
 
   /* ================= events ================= */
+  // 1.22: the second tap of a quick double tap on a sheet's or screen's button does nothing once that sheet or screen has closed
+  // (same spot, within half a second), so it can't open Speak, switch tab or open Settings from what was underneath
+  let ghostTap = null, ptrType = '';
+  document.addEventListener('pointerdown', ev => { ptrType = ev.pointerType || ''; }, true);
+  document.addEventListener('click', ev => {
+    const t = ev.target, p = ghostTap, touch = ptrType === 'touch' && ev.detail !== 0 && !!t.closest;
+    if (touch && p && Date.now() - p.at < 500 && Math.abs(ev.clientX - p.x) < 40 && Math.abs(ev.clientY - p.y) < 40 && !t.closest('#pickerSheet')
+      && ((p.sheet && !$('#pickerSheet')) || (p.layer && !layer && !t.closest('#layer')))) { ghostTap = null; ev.stopImmediatePropagation(); ev.preventDefault(); return; }
+    ghostTap = touch ? { at: Date.now(), x: ev.clientX, y: ev.clientY, sheet: !!t.closest('#pickerSheet'), layer: !!t.closest('#layer') } : null;
+  }, true);
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) {
       if (ev.target.id === 'pickerSheet') closePicker();

@@ -276,6 +276,34 @@ try:
       check('B063 …and a tap on Activity opens Activity', pg.evaluate("document.querySelector('nav.tabs [data-v=activity]').classList.contains('on')") or 'Activity' in pg.inner_text('#app')[:40], pg.inner_text('#app')[:60])
       c.close()
 
+    # ---------- B062 + B089: the second tap of a quick double tap on a sheet's button doesn't open Speak, switch tab or open Settings ----------
+    if run('B062'):
+      REC = "window.__acts=[];document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');__acts.push(el?el.dataset.act:'(none)')},true)"
+      def dtap(pg, sel, gap):
+        bb = pg.locator(sel).first.bounding_box(); x, y = bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2
+        pg.touchscreen.tap(x, y); pg.wait_for_timeout(gap); pg.touchscreen.tap(x, y); pg.wait_for_timeout(600)
+      MB = T.strftime('%Y-%m')
+      cases = [
+        ('Stats → + Set budget → Set budget', 'stats', lambda pg: (pg.tap('[data-act=statstab][data-t=budget]'), pg.wait_for_timeout(250), pg.tap('#app [data-act=limit][data-b=household]'), pg.wait_for_timeout(250), pg.fill('#lim_amt', '9000')), '[data-act=limsave]', lambda st: (st.get('limits') or {}).get('household') == 9000 or 'household' in json.dumps(st.get('limits') or st.get('budgets') or {})),
+        ('Stats → Bills → Add bill', 'stats', lambda pg: (pg.tap('[data-act=statstab][data-t=bills]'), pg.wait_for_timeout(250), pg.tap('[data-act=billadd]'), pg.wait_for_timeout(250), pg.fill('#bl_name', 'Spotify'), pg.fill('#bl_amt', '119')), '[data-act=billsave]', lambda st: [x['name'] for x in st.get('bills', [])].count('Spotify') == 1),
+        ('Stats → Bills → Rent → Log it now', 'stats', lambda pg: (pg.tap('[data-act=statstab][data-t=bills]'), pg.wait_for_timeout(250), pg.tap('[data-act=billopen][data-id=b1]'), pg.wait_for_timeout(250)), '#pickerSheet [data-act=billlog]', None),
+        ('Activity → range → Show', 'activity', lambda pg: (pg.tap('#app [data-act=actrange]'), pg.wait_for_timeout(250), pg.tap('[data-act=rangepick][data-v="3m"]')), '[data-act=rangeok]', None),
+        ("What's new ✕", None, None, '#layer [data-act=wnok][aria-label=Close]', None),
+      ]
+      for gap in (90, 300):
+        for tag, view, prep, sel, okf in cases:
+          ex = {'bills': [{'id': 'b1', 'name': 'Rent', 'amount': 18000, 'bucket': 'household', 'day': 20, 'from': MB}]}
+          if view is None: ex['seen121'] = False
+          c, pg, S = phone(extra=ex)
+          if view: pg.tap(f'nav.tabs [data-v={view}]'); pg.wait_for_timeout(300); prep(pg)
+          else: pg.wait_for_timeout(2600)
+          v0 = pg.evaluate("document.querySelector('nav.tabs .on') && document.querySelector('nav.tabs .on').dataset.v")
+          pg.evaluate(REC); dtap(pg, sel, gap)
+          acts = pg.evaluate('__acts'); lay = pg.evaluate("!!document.querySelector('#layer .overlay')"); v1 = pg.evaluate("document.querySelector('nav.tabs .on') && document.querySelector('nav.tabs .on').dataset.v")
+          ok = not lay and v1 == v0 and not any(a in ('capture', 'tab', 'settings') for a in acts[1:]) and (okf is None or okf(setv(pg)))
+          check(f'B062/B089 double tap ({gap} ms) on {tag}: does its job once, nothing opens or switches', ok, (acts, lay, v0, v1))
+          c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
