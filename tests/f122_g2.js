@@ -1,7 +1,7 @@
 // 1.22 fixes, group g2: what a note means (kinds, loans, splits, lists, corrections, titles). Each block names the bug it locks in.
 // Run: node tests/f122_g2.js (from the repo folder or the tests folder)
 const path = require('path');
-require(path.join(__dirname, '..', 'parser.js'));
+require(process.env.XT_PARSER || path.join(__dirname, '..', 'parser.js')); // XT_PARSER: try an older parser.js (to see a check fail before its fix)
 const XT = globalThis.XT;
 XT.setRegions(['in']);
 XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Dad', 'Kabir']));
@@ -58,6 +58,20 @@ for (const [t, want] of [['salary 85000 and coffee 200', 'income 85000|expense 2
   ck(`B027 "${t}" = ${want}`, got === want, got);
 }
 for (const t of ['salary 50000 and 5000 tax', 'lent rahul 500 and cab 200']) ck(`B027 "${t}" still one entry (L021, L026)`, M(t).length === 1, list(t));
+
+/* ---------- B035 (+ R4 note "got 2000 from mom and 500"): money from family is money in ---------- */
+for (const t of ['mom sent me 2000', 'dad gave me 5000', 'received 2000 from dad', 'dad transferred 5000 to me', 'pocket money 2000 from dad', 'gift money 5000 from mama', 'got 2000 from mom']) {
+  const d = P(t);
+  ck(`B035 "${t}" is income`, d.type === 'income' && d.bucket === 'income', brief(d));
+}
+for (const [t, ty] of [['sent mom 5000', 'expense'], ['gave dad 5000', 'expense'], ['sent 5000 to mom', 'expense'], ['mummy ne 2000 bheje', 'income'], ['got 2000 back from mom', 'repaid_to_me'], ['borrowed 5000 from dad', 'borrowed']]) {
+  const d = P(t);
+  ck(`B035 unchanged: "${t}" = ${ty}`, d.type === ty, brief(d));
+}
+{
+  const got = M('got 2000 from mom and 500').map(d => d.type + ' ' + d.amount).join('|');
+  ck('R4 note "got 2000 from mom and 500" = two incomes', got === 'income 2000|income 500', got);
+}
 
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

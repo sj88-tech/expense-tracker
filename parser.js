@@ -274,6 +274,10 @@
     // money given to you: "got 500 shagun from mama", "collected 888 in ang bao", "mummy ne 2000 bheje", "tuition fees from my students"
     if (/\b(?:got|received|recieved|collected|mila|mile|mili)\b/.test(t) && /\b(?:shagun|ang ?bao|ang ?pow|hong ?bao|red packets?|eidi|salami|birthday money|gift money|cash gift)\b/.test(t)) return 'income';
     if (/\b(?:mummy|mumma|mom|maa|papa|dad|daddy|bhai|bhaiya|didi|nani|nana|dadi|dada|mama|mami|chacha|chachi|bua|mausi|uncle|aunty)\s+ne\b/.test(t) && /\b(?:bheje|bheja|bhej diye|bhejwaye|diye|diya|de diye|transfer kiye|send kiye)\b/.test(t) && !/\b(?:udhaar|wapas|vapas|lauta)/.test(t)) return 'income';
+    // 1.22: the same in English: "mom sent me 2000", "dad transferred 5000 to me", "received 2000 from dad", "pocket money 2000 from dad" ("sent mom 5000" is still money you give)
+    const KIN = '(?:mummy|mumma|mommy|mom|mum|mother|maa|papa|pappa|dad|daddy|father|parents|bhai|bhaiya|brother|sister|didi|nani|nana|dadi|dada|mama|mami|chacha|chachi|bua|mausi|uncle|aunty|aunt|grandma|grandpa|granny|grandmother|grandfather|in ?laws)';
+    if (new RegExp('\\b' + KIN + '\\s+(?:(?:just|also|finally)\\s+)?(?:sent|gave|transferred|gifted|paid|gpayed|upied)\\s+(?:me|us)\\b').test(t) || new RegExp('\\b' + KIN + '\\s+(?:(?:just|also|finally)\\s+)?(?:sent|gave|transferred|gifted)\\b.*\\bto\\s+(?:me|us)\\b').test(t) ||
+      new RegExp('\\b(?:got|get|received|recieved|receive)\\b.*\\bfrom\\s+(?:my\\s+)?' + KIN + '\\b').test(t) || new RegExp('\\b(?:pocket|gift|birthday)\\s+money\\b.*\\bfrom\\s+(?:my\\s+)?' + KIN + '\\b').test(t)) return 'income';
     if (/\b(?:fees?|tuition|payment|rent)\s+from\s+(?:my\s+|the\s+)?(?:\d+\s+)?(?:students?|clients?|tenants?|customers?|kids|batch)\b/.test(t)) return 'income';
     if (/\b(?:tenants?|kirayedar)\b/.test(t) && /\b(?:rent|kiraya)\b/.test(t) && /\b(?:paid|gave|sent|transferred|diya|diye|bheja|bheje|came|received|got)\b/.test(t)) return 'income';
     if (/\b(?:bonus|incentive|stipend|pension|arrears)\b/.test(t) && /\b(?:came|come|credited|received|got|mila|mili|aaya|aayi|hit|landed)\b/.test(t)) return 'income';
