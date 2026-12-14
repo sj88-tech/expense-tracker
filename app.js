@@ -4436,7 +4436,8 @@ Don't add any other actions, questions, fields or headers.`;
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${plural(entries.length, 'entry', 'entries')} and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).concat([GK, GM, 'xt_seen', 'xt_scanned', 'xt_undo117']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        // 1.22: every xt_ key (Siri notes and anything newer too), not a list that has to be kept up to date
+        try { const ks = Object.values(K).concat([GK, GM]); for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('xt_')) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }

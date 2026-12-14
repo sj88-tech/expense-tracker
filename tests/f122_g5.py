@@ -214,6 +214,18 @@ try:
       check('B071 a working new link is saved', S(pg).get('sheetUrl') == NEW, S(pg).get('sheetUrl'))
       c.close()
 
+    # ---------- B072 / B105: erase clears every xt_ key, Siri notes too ----------
+    if want('B072'):
+      c, pg = phone(None, entries=[ent('e1', 1, 500, 'personal', 'Lunch')], extra_ls={'xt_siriwait': [{'id': 's1', 'text': 'lent Rahul 5000 for the hospital bill', 'at': int(NOW)}], 'xt_siriseen': ['s0'], 'xt_statstab': 'month', 'xt_resume': '{}', 'xt_miclog': '[]'})
+      check('B072 a Siri note is waiting before the erase', 'hospital' in pg.inner_text('#app'))
+      settings_sec(pg, 'advanced')
+      pg.on('dialog', lambda d: d.accept())
+      pg.click('#layer [data-act=erase]'); pg.wait_for_timeout(1500)
+      left = pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('xt_'))")
+      check('B072 after the erase no Siri note, Siri seen-list or Stats tab is left', not any(k in left for k in ('xt_siriwait', 'xt_siriseen', 'xt_statstab', 'xt_resume', 'xt_miclog')), left)
+      check('B072 …and the old note isn\'t on screen', 'hospital' not in pg.inner_text('body'))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
