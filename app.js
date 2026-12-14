@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.19.0';
+  const VERSION = '1.19.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -1367,7 +1367,7 @@
     if (mode === 'type') { openManual(true); return; }
     layer = { kind: 'capture', mode, saved: opts.saved || '' }; quickDraft = null; quickMany = null;
     if (!(mode === 'scan' && opts.keep && scanJobs.length)) dropScans();
-    if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); }
+    if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); warmAI(); }
     const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
     const body = mode === 'scan' ? scanBody(opts.problem) : `
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
@@ -1850,6 +1850,21 @@
   }
   /* ---------- Gemini: checks each entry through your own Google Sheet script ---------- */
   let aiTimer = null; let aiSeq = 0;
+  /* 1.19.1: open the line to Gemini as soon as Speak opens and keep it open while you talk, so its answer comes back
+     sooner once you stop. Nothing about your note goes with it: with your key on the phone it asks Google which model is
+     there; with the key in your sheet it wakes the sheet's script with the hello it already answers. */
+  let warmAt = 0;
+  function warmAI() {
+    if (!aiReady() || Date.now() - warmAt < 20000) return; warmAt = Date.now();
+    try {
+      const key = gemKey();
+      if (key) {
+        let m = ''; try { m = localStorage.getItem(GM) || ''; } catch (_) {}
+        if (!window.XT.AI.MODELS.includes(m)) m = window.XT.AI.MODELS[0];
+        fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m, { headers: { 'x-goog-api-key': key }, referrerPolicy: 'strict-origin', credentials: 'omit', cache: 'no-store' }).catch(() => {});
+      } else if (settings.sheetUrl) fetch(settings.sheetUrl, { cache: 'no-store' }).catch(() => {});
+    } catch (_) {}
+  }
   function aiReady() { return !!(geminiOn() && settings.aiSort !== false && navigator.onLine !== false); }
   /* ---------- Gemini on the phone (1.15): your key is kept only on this phone and talks to Google directly ---------- */
   const GK = 'xt_gemkey', GM = 'xt_gemmodel';
@@ -2780,7 +2795,7 @@
         ${settings.sheetUrl ? `
           <div style="color:var(--good);font-weight:600;margin-top:12px">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
         ${scriptOld() ? `<div id="setScript" style="margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid #2C3E52;background:#111A24"><div style="color:#CFE3F7;font-weight:600;font-size:14px">Sheet script update</div>
-          <div class="small muted" style="margin-top:3px;line-height:1.5">It adds ${scriptGains()}. About 3 minutes, on a laptop.</div>
+          <div class="small muted" style="margin-top:3px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div><div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP}</div>
           <button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button></div>`
         : (settings.scriptV || 0) >= SCRIPT_WANT ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
           <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
@@ -2799,12 +2814,15 @@
       ${geminiOn() ? `
         <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>
         <div class="list">${sw('aiSort', 'Sort my entries', 'Checks bucket, title and note after you speak')}${sw('aiScan', 'Read receipts', 'Turns a bill photo into an entry')}${sw('aiRecap', 'Monthly recap', 'Adds a one-line summary to your recap on the 1st')}</div>
+        ${!phone ? `<div class="card col" id="gemMove" style="gap:14px"><div><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div><div class="small muted" style="margin-top:4px;line-height:1.5">Keep your key on this phone and Gemini answers up to 3 seconds sooner. No need to disconnect anything first.</div></div>
+          ${stepHtml(1, 'Copy your key', `<a class="btn ghost" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Copy the key you use now, or create a new one.`)}
+          ${stepHtml(2, 'Paste it here', `<input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off" style="margin-top:8px"><button class="btn" data-act="gemon" style="min-height:44px;font-size:14px;margin-top:8px">Move my key to this phone</button><div style="margin-top:6px">Sterling checks it with Google right away. The key stays on this phone and goes only to Google.</div>`)}</div>` : ''}
         ${phone && !settings.gemLocked ? `<div class="card col" style="gap:12px">${lockStep(5)}<button class="btn ghost" data-act="gemlocked" style="min-height:42px;font-size:14px">I’ve done this</button></div>` : ''}
         <button class="btn ghost" data-act="gemoff">Disconnect Gemini</button>`
       : `<div class="muted" style="font-size:14px;line-height:1.55">Gemini makes sorting smarter and lets you <b style="color:var(--text)">scan bills</b>. Optional, no Google Sheet needed, about <b style="color:var(--text)">4 minutes</b>.</div>
         <div class="card col" style="gap:18px">
           ${stepHtml(1, 'Open Google AI Studio', `<a class="btn" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Sign in with your Google account.`)}
-          ${stepHtml(2, 'Create a key', 'Tap <b>Create API key</b>, then <b>Copy</b>. It’s a long code that starts with “AIza”.')}
+          ${stepHtml(2, 'Create a key', 'Tap <b>Create API key</b>, then <b>Copy</b>. It’s a long code that starts with “AQ.” (older keys start with “AIza”).')}
           ${stepHtml(3, 'Keep it private: turn on billing', 'On Google’s free plan, what you send to Gemini can be used to improve Google’s products. In AI Studio, <b>set up billing</b> for your key so your entries and bill photos stay private. Personal use usually costs well under a dollar a month.')}
           ${stepHtml(4, 'Paste it here', `<input class="setin" id="gemKey" type="password" placeholder="Paste your Gemini API key" autocapitalize="off" autocorrect="off" autocomplete="off" style="margin-top:8px"><button class="btn" data-act="gemon" style="min-height:44px;font-size:14px;margin-top:8px">Connect Gemini</button><div style="margin-top:6px">Sterling checks it with Google right away. The key stays on this phone and goes only to Google.</div>`)}
           ${lockStep(5)}
@@ -3101,10 +3119,18 @@
   }
   // 1.18: kept short, with a thank-you at the top. A phone that skipped 1.17 also gets 1.17's bucket question below it.
   // 1.19 first; what 1.18 brought shows too if you skipped it
-  const WHATS_NEW_119 = [
-    ['⇄', 'Card bills, EMIs and cash', 'Sterling asks if you already logged what you bought with them, so nothing counts twice.'],
-    ['✓', 'Many small fixes', 'A place you say for one entry now stays with that entry.']
+  // 1.19.1 shows 1.19's lines again with its own, and thanks Aryan again
+  const WHATS_NEW_1191 = [
+    ['»', 'Faster sorting', 'Gemini gets ready the moment you tap Speak, so your entries sort sooner.'],
+    ['✓', 'Google’s new keys work', 'Got a Gemini key that starts with “AQ.”? Paste it right into Sterling.']
   ];
+  const WHATS_NEW_119 = [
+    ['⇄', 'Card bills, EMIs and cash, handled', 'Sterling checks before counting them, so nothing gets counted twice.'],
+    ['◎', 'Every entry keeps its own details', 'Say a few things at once, and each keeps its own place and money.'],
+    ['✓', 'Smoother all round', 'Lots of small fixes across Sterling.']
+  ];
+  // a key kept in the sheet's script goes the long way round: on the phone, Gemini answers sooner
+  const gemInSheet = () => !gemKey() && !!settings.aiOn && !!settings.sheetUrl;
   const WHATS_NEW = [
     ['+', 'Say a few things at once', '“Coffee 200 and cab 300” makes two entries.'],
     ['▦', 'Scan up to 10 bills in one go', ''],
@@ -3115,11 +3141,16 @@
     layer = { kind: 'whatsnew', plan: !!p };
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
-      ${settings.seen118 ? '' : `<div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
-      <div class="list">${(settings.seen119 ? [] : WHATS_NEW_119).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
-      ${scriptOld() ? `<div class="card" id="wnScript" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">One small update for your Google Sheet</div>
-        <div class="small muted" style="margin-top:4px;line-height:1.5">It adds ${scriptGains()}. Everything works without it. About 3 minutes, on a laptop.</div>
-        <button class="btn ghost" data-act="scripthelp" data-from="whatsnew" style="margin-top:12px;min-height:42px;font-size:14px">Show me how</button></div>` : ''}
+      ${settings.seen118 && settings.seen1191 ? '' : `<div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
+      <div class="list">${(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
+      ${gemInSheet() ? `<div class="card" id="wnGem" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.5">Your Gemini key lives in your Google Sheet. Move it to this phone and Gemini answers up to 3 seconds sooner. It takes a minute:</div>
+        <div class="small" style="margin-top:8px;line-height:1.6">1. Open AI Studio and copy your key (or create a new one).<br>2. Paste it in Settings → Gemini.<br>No need to disconnect anything first.</div>
+        <button class="btn ghost" data-act="wngem" style="margin-top:12px;min-height:42px;font-size:14px">Move my key</button></div>` : ''}
+      ${scriptOld() ? `<div class="card" id="wnScript" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Optional: update your sheet script</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP}</div>
+        <div class="row" style="gap:8px;margin-top:12px"><button class="btn ghost" data-act="scripthelp" data-from="whatsnew" style="flex:1;min-height:42px;font-size:14px">Show me how</button><button class="btn ghost" data-act="wnskip" style="flex:1;min-height:42px;font-size:14px">Skip</button></div></div>` : ''}
       ${p ? `<div class="cap">Your buckets</div>
         <div class="small muted" style="line-height:1.5;margin-top:-6px">New phones now start with one Travel bucket. Here is what would change on yours:</div>
         <div class="list">${planLines(p)}</div>
@@ -3133,12 +3164,15 @@
   // Each sheet has its own copy of the script, and only its owner can update it, in Google's editor on a laptop.
   // While yours is older than the app, Sterling offers the latest script from this site, the steps, and a link
   // for the laptop (update/, a public page with a Copy button). It never sees or shares your sheet link there.
-  const SCRIPT_WANT = 118;
+  const SCRIPT_WANT = 119; // 1.19.1: the 1.19 script helps Siri; everything else works the same with a 1.18 one
   const SCRIPT_SRC = new URL('google-sheet/Code.gs', location.href).href;
   const SCRIPT_PAGE = new URL('update/', location.href).href;
   const SCRIPT_HOW = `<button class="btn ghost" data-act="scripthelp" data-from="scan" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button>`;
   const scriptOld = () => !!(settings.sheetUrl && settings.scriptSeen && (settings.scriptV || 0) < SCRIPT_WANT);
-  const scriptGains = () => 'a <b style="color:var(--text)">Buckets tab</b> to your sheet' + (!gemKey() && settings.aiOn ? ', and helps Gemini with notes that list several things and with bills from abroad' : '');
+  // why you might update, in plain words (the 1.19 script is all about Siri; a pre-1.18 one also misses the Buckets tab)
+  const scriptGains = () => 'It helps <b style="color:var(--text)">Siri</b> log things the way Sterling does: card bills, EMIs and cash, trips in the trip’s money, and today’s date where you are.'
+    + ((settings.scriptV || 0) < 118 ? ' It also adds a <b style="color:var(--text)">Buckets tab</b> to your sheet' + (!gemKey() && settings.aiOn ? ', and helps Gemini with notes that list several things and with bills from abroad' : '') + '.' : '');
+  const SCRIPT_SKIP = 'Don’t use Siri with Sterling? Skip it. Everything else works the same either way.';
   const onIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const onAndroid = () => /Android/i.test(navigator.userAgent);
   let scriptText = null, scriptGet = null, scriptCopied = false, scriptFailed = false;
@@ -3162,7 +3196,7 @@
         <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Update your sheet script</h1><span style="width:44px"></span></div>
         <div class="card" id="scriptDone" style="text-align:center;padding:26px 18px"><div style="font-size:30px;color:var(--good)">✓</div>
           <div style="font-weight:600;color:var(--bright);margin-top:6px;font-size:16px">Your sheet script is up to date</div>
-          <div class="small muted" style="margin-top:6px;line-height:1.55">Your sheet now has a Buckets tab. Nothing else to do.</div></div>
+          <div class="small muted" style="margin-top:6px;line-height:1.55">Siri now logs things the way Sterling does, and your sheet has a Buckets tab. Nothing else to do.</div></div>
         <button class="btn" data-act="close">Done</button></div>`;
       return;
     }
@@ -3176,7 +3210,7 @@
     const there = ios || android ? 'On the laptop, open' : 'Open';
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Update your sheet script</h1><span style="width:44px"></span></div>
-      <div class="small muted" style="line-height:1.55">Your sheet keeps working as it is. This adds ${scriptGains()}. About 3 minutes, on a laptop.</div>
+      <div class="small muted" style="line-height:1.55">Your sheet keeps working as it is. ${scriptGains()} About 3 minutes, on a laptop.</div>
       <div class="card col" style="gap:18px">
         ${stepHtml(1, 'Get the new script', step1)}
         ${stepHtml(2, 'Open your sheet’s script', `${there} your Sterling sheet, then <b>Extensions → Apps Script</b>.`)}
@@ -3187,7 +3221,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if ((settings.seen117 && settings.seen118 && settings.seen119) || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -3282,7 +3316,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen119past = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen119past = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -3433,7 +3467,7 @@
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
     // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
-    if (v !== was || !settings.scriptSeen) { if (v >= 118 && was < 118) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
+    if (v !== was || !settings.scriptSeen) { if (v >= 118 && v > was) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
     if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
@@ -3718,9 +3752,11 @@
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; persist(); closeLayer(); render(); break;
+      case 'wnskip': { const c = $('#wnScript'); if (c) c.remove(); break; } // still offered in Settings → Backup, any time
+      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -3967,7 +4003,8 @@
       case 'gemon': {
         const k = (($('#gemKey') || {}).value || '').trim();
         if (!k) { fieldError('#gemKey', 'Paste your key first'); break; }
-        if (!/^AIza[\w-]{20,}$/.test(k)) { fieldError('#gemKey', 'That doesn’t look like a Gemini key. It starts with “AIza”.'); break; }
+        // Google's keys start with "AIza" (older) or "AQ." (from mid-2026); Google itself checks the rest
+        if (!/^(?:AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/.test(k)) { fieldError('#gemKey', 'That doesn’t look like a Gemini key. It starts with “AQ.” or “AIza”.'); break; }
         busy(el, 'Checking your key with Google…');
         let j = null; try { localStorage.setItem(GK, k); j = await phoneAI({ ping: true }, 20000); } catch (_) { j = null; }
         const inp = $('#gemKey'); if (inp) inp.value = '';
@@ -4007,7 +4044,7 @@
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'scripthelp': {
         const from = el.dataset.from || '';
-        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; if (!layer.plan) settings.seen117 = true; persist(); }
         if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
         closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
       }
@@ -4118,7 +4155,7 @@
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (layer && layer.kind === 'review' && /^f_/.test(t.id)) updateDerived();
-    if (t.id === 'say') { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, 700); }
+    if (t.id === 'say') { clearTimeout(previewTimer); previewTimer = setTimeout(showQuickPreview, 700); warmAI(); }
     if (t.id === 's_name') { settings.name = t.value.trim(); persist(); }
     if (t.id === 'b_name') { const p = $('#bPrevName'); if (p) p.textContent = t.value.trim() || 'Name'; }
     if (t.id === 'actSearch') { ui.actQ = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('#actSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }

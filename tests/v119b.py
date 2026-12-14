@@ -18,6 +18,7 @@ E = lambda **k: dict({'type': 'expense', 'currency': 'INR', 'bucket': 'misc', 's
 GEM = {}
 def router(r):
   u = r.request.url
+  if u.startswith('https://generativelanguage.googleapis.com/') and r.request.method == 'GET': return r.fulfill(status=200, headers={'Content-Type': 'application/json'}, body='{}')  # 1.19.1: Speak warms the line
   if u.startswith('https://generativelanguage.googleapis.com/'):
     body = json.loads(r.request.post_data); said = body['contents'][0]['parts'][0]['text']
     lst = 'entries' in json.dumps(body['generationConfig'].get('responseSchema', {}))[:200]
@@ -36,7 +37,7 @@ try:
       c.add_init_script('delete window.webkitSpeechRecognition')
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      S = dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen119past': True, 'buckets': nb, 'trips': []}, **(extra or {}))
+      S = dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen119past': True, 'buckets': nb, 'trips': []}, **(extra or {}))
       pg.evaluate("([s,e,g])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s);if(g)localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')}", [S, entries or [], gem])
       pg.reload(); pg.wait_for_timeout(900)
       return c, pg
@@ -280,9 +281,9 @@ try:
     c.close()
 
     # 10. What's new shows the 1.19 lines
-    c, pg = phone(extra={'seen119': False})
+    c, pg = phone(extra={'seen119': False, 'seen1191': False})
     t = pg.inner_text('#layer')
-    check("What's new: card bills line", 'Card bills, EMIs and cash' in t and 'Say a few things at once' not in t, t[:400])
+    check("What's new: card bills line", 'Card bills, EMIs and cash' in t and 'Scan up to 10 bills' not in t, t[:400])
     pg.click('#layer [data-act=wnok]'); pg.wait_for_timeout(200)
     check('…and it is marked seen', pg.evaluate('JSON.parse(localStorage.xt_settings).seen119') is True)
     c.close()

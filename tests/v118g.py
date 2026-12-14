@@ -85,8 +85,8 @@ try:
     pg.evaluate(SEED, [[E], ST]); pg.reload()
     wait_for(pg, "!!document.querySelector('#layer h1') && document.querySelector('#layer h1').textContent.includes('What')")
     txt = pg.inner_text('#layer')
-    check("What's new, after the first sync: the update card for an older script", pg.locator('#wnScript').count() == 1 and 'One small update for your Google Sheet' in txt, txt[:400])
-    check('…says what it adds: the Buckets tab and, with the key in the sheet, help for Gemini', 'It adds a Buckets tab to your sheet, and helps Gemini with notes that list several things and with bills from abroad. Everything works without it. About 3 minutes, on a laptop.' in txt, pg.inner_text('#wnScript'))
+    check("What's new, after the first sync: the update card for an older script", pg.locator('#wnScript').count() == 1 and 'Optional: update your sheet script' in txt, txt[:400])
+    check('…says what it adds: the Buckets tab and, with the key in the sheet, help for Gemini', 'It helps Siri log things the way Sterling does' in txt and 'It also adds a Buckets tab to your sheet, and helps Gemini with notes that list several things and with bills from abroad.' in txt and 'Skip it. Everything else works the same' in txt, pg.inner_text('#wnScript'))
     check('…the app noted it heard from the script (version 0)', J("__ledger.settings.scriptSeen") == 1 and (J("__ledger.settings.scriptV") or 0) == 0)
     shot(pg, 'whatsnew')
     pg.click('#wnScript [data-act=scripthelp]'); pg.wait_for_timeout(300)
@@ -121,7 +121,7 @@ try:
 
     # 3. the script is updated: the steps screen, if open, says so after the next sync; Settings shows a tick
     pg.click('#setScript [data-act=scripthelp]'); pg.wait_for_timeout(300)
-    S['v'] = 118; n = len(S['posts'])
+    S['v'] = 119; n = len(S['posts'])
     pg.evaluate("window.dispatchEvent(new Event('online'))")
     done = wait_for(pg, "!!document.querySelector('#scriptDone')")
     check('after the update, the open screen says: up to date', done and 'Your sheet script is up to date' in pg.inner_text('#layer'), pg.inner_text('#layer')[:300])
@@ -132,11 +132,11 @@ try:
     shot(pg, 'settings_ok')
     c.close()
 
-    # 4. a 1.18 script from the start, or no sheet: no card
-    S['v'] = 118; S['ctx'] = None; S['buckets'] = None
+    # 4. the latest script from the start, or no sheet: no card
+    S['v'] = 119; S['ctx'] = None; S['buckets'] = None
     c, pg = phone(IPHONE)
     pg.evaluate(SEED, [[E], ST]); pg.reload(); wait_for(pg, "document.querySelector('#layer').textContent.includes('Got it')")
-    check("a 1.18 script: What's new has no update card", 'Got it' in pg.inner_text('#layer') and pg.locator('#wnScript').count() == 0)
+    check("the latest script: What's new has no update card", 'Got it' in pg.inner_text('#layer') and pg.locator('#wnScript').count() == 0)
     st = dict(ST); st.pop('sheetUrl')
     pg.evaluate(SEED, [[E], st]); pg.reload(); wait_for(pg, "document.querySelector('#layer').textContent.includes('Got it')")
     check("no Google Sheet: What's new has no update card", 'Got it' in pg.inner_text('#layer') and pg.locator('#wnScript').count() == 0)
@@ -213,7 +213,7 @@ try:
     pg.reload(); wait_for(pg, "document.querySelector('#copy').textContent === 'Copy the script'")
     pg.evaluate("()=>{ navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }")
     pg.click('#copy'); pg.wait_for_timeout(300)
-    check('…if the browser won\'t copy: the script is shown and selected, with Ctrl+C', pg.is_visible('#manual') and pg.evaluate("document.querySelector('#manual').value") == SCRIPT and 'Ctrl+C' in pg.inner_text('#about'))
+    check('…if the browser won\'t copy: the script is shown and selected, with Ctrl+C', pg.is_visible('#manual') and pg.evaluate("document.querySelector('#manual').value") == SCRIPT.replace('\r\n', '\n') and 'Ctrl+C' in pg.inner_text('#about'))
     c.close()
     if engine == 'chromium':
       # the real clipboard, once
