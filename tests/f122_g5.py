@@ -487,6 +487,36 @@ try:
       check('B073 a third phone restoring the sheet gets Goa with Rahul only', [t['name'] for t in S(pg).get('trips') or []] == ['Goa with Rahul'], S(pg).get('trips'))
       c.close()
 
+    # ---------- T06 + B122: a new worker doesn't reload the app while you type in Log › Type, an entry's editor, or first-run setup ----------
+    if want('T06'):
+      LOADS = "sessionStorage.__loads = String((+sessionStorage.__loads || 0) + 1)"
+      fire = "navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))"
+      c, pg = phone(None, entries=[ent('e1', 1, 300, 'personal', 'Tea')])
+      c.add_init_script(LOADS); pg.reload(); pg.wait_for_timeout(900)
+      loads = lambda: int(pg.evaluate('sessionStorage.__loads'))
+      if not pg.evaluate("'serviceWorker' in navigator"): print('skip T06/B122 (no service worker here)')
+      else:
+        close_all(pg); n0 = loads()
+        pg.click('#app [data-act=capture][data-m=type]'); pg.wait_for_timeout(300)
+        pg.fill('#f_amt', '250'); pg.evaluate(fire); pg.wait_for_timeout(900)
+        check('T06 a new worker while Log › Type is open: no reload, 250 stays', loads() == n0 and pg.locator('#f_amt').count() == 1 and pg.input_value('#f_amt') == '250', [n0, loads()])
+        pg.evaluate("(()=>{const b=document.querySelector('#layer [data-act=close]');if(b)b.click()})()"); pg.wait_for_timeout(300)
+        close_all(pg); tab(pg, 'activity'); pg.click('#app >> text=Tea'); pg.wait_for_timeout(300)
+        pg.fill('#f_note', 'with Priya'); pg.evaluate(fire); pg.wait_for_timeout(900)
+        check('T06 …nor while editing an entry', loads() == n0 and pg.locator('#f_note').count() == 1 and pg.input_value('#f_note') == 'with Priya', [n0, loads()])
+        c.close()
+        # B122: the first worker taking over on a brand-new phone, while she types her name
+        c, pg = phone(None, seed=False); c.add_init_script(LOADS)
+        pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800); n0 = loads()
+        pg.fill('#su_name', 'Kabir'); pg.evaluate(fire); pg.wait_for_timeout(900)
+        check('B122 the first worker taking over during setup doesn\'t reload, the name stays', loads() == n0 and pg.locator('#su_name').count() == 1 and pg.input_value('#su_name') == 'Kabir', [n0, loads()])
+        c.close()
+        # on Home a new worker still reloads once (L336)
+        c, pg = phone(None, entries=[ent('e1', 1, 300, 'personal', 'Tea')]); c.add_init_script(LOADS); pg.reload(); pg.wait_for_timeout(900)
+        close_all(pg); n0 = loads(); pg.evaluate(fire + ';' + fire); pg.wait_for_timeout(300); pg.wait_for_load_state('load'); pg.wait_for_timeout(700)
+        check('T06 on Home a new worker still reloads the app once', loads() == n0 + 1, [n0, loads()])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
