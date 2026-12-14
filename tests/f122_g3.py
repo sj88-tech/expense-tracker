@@ -190,6 +190,16 @@ try:
     check('B016 INR home stays in whole rupees: Spent this month ₹333', '₹333 ' in top + ' ' and '₹333.43' not in top, top[:200])
     c.close()
 
+    # B022: yen has no cents: a yen split is whole yen and nobody owes ¥3,333.33
+    c, pg = phone(home='JPY', country='jp', pack='jp', tz='Asia/Tokyo', people=['Rahul', 'Priya'])
+    card = say(pg, 'dinner 10000 split with Rahul and Priya')
+    es = entv(pg)
+    check('B022 JPY home: every part of a yen split is whole yen, and they add to ¥10,000', es and all(abs(e['amount'] - round(e['amount'])) < 1e-9 for e in es) and abs(sum(e['amount'] for e in es) - 10000) < 1e-9, [(e['type'], e['amount']) for e in es])
+    check('B022 JPY home: the card shows no fractional yen', '.33' not in card and '.34' not in card and '.66' not in card, flatT(card)[:300])
+    tab(pg, 'people'); ppl = flatT(pg.inner_text('#app'))
+    check('B022 JPY home: People shows whole yen', '.33' not in ppl and '.34' not in ppl, ppl[:300])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

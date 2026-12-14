@@ -82,8 +82,8 @@
     return c + ' ';
   };
   const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
-  // with paise when there are any (splits: ₹333.33)
-  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  // with paise when there are any (splits: ₹333.33); 1.22: never for a money without cents (no ¥3,333.33)
+  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005 || !curDec(HOME())) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const dayTot = n => n > 0.004 ? '−' + money(n) : n < -0.004 ? '+' + money(-n) : ''; // 1.17.5: a day of refunds is money back
   // 1.22: a home money with cents shows them when there are any (S$4.50, $3.20); rupees stay whole, and yen, won, dong and rupiah have none
@@ -2588,7 +2588,7 @@
     const sp = d.splitN; if (!sp) return null;
     if (!sp.n || sp.n < 2) return { ok: false, need: 'How many people, you included?' };
     if (!(d.amount > 0)) return { ok: false, need: 'Add the total first' };
-    const { base, payerPart } = window.XT.splitShares(d.amount, sp.n);
+    const { base, payerPart } = window.XT.splitShares(d.amount, sp.n, d.currency);
     const cur = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v);
     if (sp.payer !== 'me') {
       if (!sp.payer) return { ok: false, need: 'Who paid?' };

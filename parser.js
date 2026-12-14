@@ -2022,15 +2022,18 @@
   }
   // A parsed draft -> one or two finished entries (two when a split creates a loan)
   // n equal shares, exact to the paisa: whoever paid covers the leftover paisa
-  function splitShares(total, n) {
-    const p = Math.round(total * 100); const base = Math.floor(p / n);
-    return { base: base / 100, payerPart: (p - base * (n - 1)) / 100 };
+  // 1.22: yen, won, dong and rupiah have no cents, so their shares are whole (the payer covers the leftover)
+  const NO_CENTS = new Set(['JPY', 'KRW', 'VND', 'IDR']);
+  function splitShares(total, n, cur) {
+    const u = cur && NO_CENTS.has(cur) ? 1 : 100;
+    const p = Math.round(total * u); const base = Math.floor(p / n);
+    return { base: base / u, payerPart: (p - base * (n - 1)) / u };
   }
   // a group split -> your expense (your share only) plus who owes whom, all tagged to the same group id
   function splitEntries(d, e, r, home, idFn, now) {
     const sp = d.splitN; if (!sp || !sp.n || sp.n < 2 || !(d.amount > 0)) return null;
     const conv = v => Math.round(v * r * 100) / 100;
-    const { base, payerPart } = splitShares(d.amount, sp.n);
+    const { base, payerPart } = splitShares(d.amount, sp.n, d.currency);
     const group = idFn(); const foreign = d.currency !== home;
     const loan = (type, person, amt, orig, i) => ({ id: idFn(), date: e.date, type, amount: amt, currency: d.currency, origAmount: foreign ? orig : null, rate: e.rate, bucket: 'loans', sub: null, person, title: 'Split: ' + (e.title || ''), note: '', createdAt: now + 1 + i, group, splitTotal: null, trip: e.trip || null });
     e.group = group; e.splitTotal = conv(d.amount); e.splitN = sp.n;
