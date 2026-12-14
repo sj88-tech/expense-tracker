@@ -517,6 +517,23 @@ try:
         check('T06 on Home a new worker still reloads the app once', loads() == n0 + 1, [n0, loads()])
       c.close()
 
+    # ---------- B115: with the sheet connected, Backup doesn't say the entries live only on this phone ----------
+    if want('B115'):
+      sh = Sheet(); es = [ent('e%d' % i, i, 100 * i, 'personal', 'Tea %d' % i) for i in range(1, 5)]
+      for x in es: sh.rows[x['id']] = dict(x)
+      c, pg = phone(sh, settings={'lastBackup': None, 'unbacked': [x['id'] for x in es], 'unbackedSince': int(NOW) - 9 * 864e5, 'backupRemind': 'daily'}, entries=es, extra_ls={'xt_seen': [x['id'] for x in es]}); wait_for(pg, qempty)
+      close_all(pg); tab(pg, 'home')
+      home = pg.inner_text('#app'); home = home[home.find('Not backed'):][:200] if 'Not backed' in home else home[:300]
+      check('B115 Home\'s backup card (reminders on, sheet connected) doesn\'t say "live only on this phone"', 'Not backed up yet' in home and 'live only on this phone' not in home and 'not in a backup file yet' in home, home[:500])
+      settings_sec(pg, 'sheet')
+      t = pg.inner_text('#layer')
+      check('B115 Settings › Backup says they aren\'t in a backup file yet and the sheet has them', 'live only on this phone' not in t and '4 entries aren’t in a backup file yet. Your Google Sheet has a copy' in t, t[t.find('Last backup'):][:300])
+      c.close()
+      c, pg = phone(None, settings={'lastBackup': None, 'unbacked': ['e1'], 'unbackedSince': int(NOW) - 9 * 864e5}, entries=es[:1])
+      settings_sec(pg, 'sheet')
+      check('B115 without a sheet it still says "live only on this phone"', '1 entry live only on this phone' in pg.inner_text('#layer'), pg.inner_text('#layer')[:300])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

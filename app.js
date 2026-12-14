@@ -3266,7 +3266,7 @@
       body = `${head('Backup')}
       <div class="card">
         <div class="between"><span class="small muted">Last backup</span><span class="small" style="color:${d && d.late ? 'var(--warn)' : 'var(--muted)'}">${settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet'}</span></div>
-        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : 'live only on this phone'}.`}</div>
+        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : settings.sheetUrl ? 'aren’t in a backup file yet. Your Google Sheet has a copy' : 'live only on this phone'}.`}</div>
         <button class="btn" data-act="backup" style="margin-top:14px">${DOC_ICON} Back up now</button>
         <div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
       </div>
@@ -3878,7 +3878,7 @@
   function backupCard() {
     const d = backupDue(); if (!d) return '';
     const n = `${d.n} ${d.n === 1 ? 'entry' : 'entries'}`;
-    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} live only on this phone</span></span><span class="go">Back up</span></button>`;
+    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} ${settings.sheetUrl ? 'not in a backup file yet' : 'live only on this phone'}</span></span><span class="go">Back up</span></button>`;
     return `<button class="bk due" data-act="backup"><span style="color:#9CC3E8">${DOC_ICON}</span><span class="grow"><b>Back up today</b><span class="small" style="color:#9CC3E8">${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive</span></span><span class="go">Back up</span></button>`;
   }
 
