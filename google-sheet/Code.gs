@@ -58,7 +58,9 @@
     const biz = list.find(b => b.id === 'business'); biz.label = 'Work';
     return (family && family.length) ? list : list.filter(b => b.id !== 'family');
   };
-  const INVEST_SUBS = ['SIPs/Stocks', 'Physical Gold'];
+  const INVEST_SUBS = ['SIPs/Stocks', 'Physical Gold', 'Savings'];
+  // 1.19: money that moves between your own pockets is never spending (bucket "transfers")
+  const TRANSFER_SUBS = ['Card bill', 'EMI', 'Cash', 'Wallet', 'Between accounts'];
 
   const TYPES = {
     expense: { label: 'Expense', short: 'Expense' },
@@ -68,7 +70,8 @@
     borrowed: { label: 'Borrowed', short: 'Borrowed' },
     repaid_by_me: { label: 'Paid back', short: 'Paid back' },
     investment: { label: 'Invested', short: 'Invested' },
-    refund: { label: 'Refund', short: 'Refund' }
+    refund: { label: 'Refund', short: 'Refund' },
+    transfer: { label: 'Not spending', short: 'Not spending' }
   };
 
   const bucketById = id => BUCKETS.find(b => b.id === id);
@@ -1148,7 +1151,7 @@
       const a = i ? cuts[i - 1][1] : 0, b = i < cuts.length ? cuts[i][0] - 1 : seq.length - 1;
       return { u, a, b, s: i ? seq[a] && seq[a].s : 0, e: i < cuts.length ? seq[cuts[i][0]].s : raw.length };
     });
-    const own = (a, b) => seq.slice(a, b + 1).some(t => t.k === 'w' && !t.used && !M_STOP.test(t.v) && !VERBS.has(t.v) && !FILLER.has(t.v) && !CONNECT.has(t.v) && !M_SUF[t.v] && !/^(another|again|more|one|today|yesterday|tonight|kal|aaj|total|only|rupees|bucks)$/.test(t.v));
+    const own = (a, b) => seq.slice(a, b + 1).some(t => t.k === 'w' && !t.used && !M_STOP.test(t.v) && (!VERBS.has(t.v) || /^(recharge|recharged|renew|renewed)$/.test(t.v)) && !FILLER.has(t.v) && !CONNECT.has(t.v) && !M_SUF[t.v] && !/^(another|again|more|one|today|yesterday|tonight|kal|aaj|total|only|rupees|bucks)$/.test(t.v));
     // what comes after the last amount is shared when the earlier ones have nothing after them ("coffee 300 and cake 200 at Costa")
     const K = segs.length - 1, last = segs[K];
     let tailFrom = -1;
@@ -1161,7 +1164,17 @@
       // "at Costa", "yesterday" fit every amount; "for medicines" only when the others say nothing ("300 and 200 for lunch", not "gave mom 2000 and 500 for medicines")
       const bare = segs.slice(0, K).every(sg => !own(sg.a, sg.b));
       const endW = tw.length ? tw[tw.length - 1].v : '';
-      if (tw.length && !/[,;]/.test(raw.slice(tw[0].s, last.e)) && !tw.some(t => /^(bhej|bheja|bheje|diye|diya|liya|kiya|gave|paid|spent|bought|sent|transferred)$/.test(t.v)) && (M_SHARE.test(tw[0].v) || /^(mein|me|pe|par)$/.test(endW) || (bare && (/^(for|on|to|with|ka|ki|ke)$/.test(tw[0].v) || /^(se|ko|liye)$/.test(endW))))) tailFrom = last.u.j1 + 1;
+      // 1.19: "coffee 200 and took 2000 from ATM": where the money came from belongs to the entry that says it
+      // ...only when that entry has its own money-moving verb and the others don't ("withdrew 2000 and 3000 from ATM" shares it),
+      // and a savings product ("in FD", "in PPF") never goes onto spending the others named
+      const MOVE = /^(took|take|taken|withdrew|withdraw|withdrawn|nikala|nikale|nikali|moved|move|transferred|transfer|added|add|topped|top|deposited|deposit|sent|put|invested|loaded|load)$/;
+      const leadV = sg => seq.slice(sg.a, sg.u.j0).some(t => t.k === 'w' && MOVE.test(t.v));
+      const tailTxt = tw.length ? raw.slice(tw[0].s, last.e) : '';
+      const srcWord = tw.length && !/^(at|on|near)$/.test(tw[0].v) && /\b(?:in|into|from|to)\s+(?:my\s+|the\s+|an?\s+)?(?:[a-z]+\s+)?(?:atm|fds?|ppf|nps|rd|vpf|ssy|srs|cpf)\b/i.test(tailTxt);
+      const flowSeg = sg => { const f = flowOf(raw.slice(sg.s, sg.e)); return !!(f && f.strong && f.kind !== 'other'); };
+      const plainTail = !!tailTxt.trim() && /^\s*(?:(?:all\s+)?in\s+)?(?:(?:us\s+|singapore\s+|sg\s+|hong\s+kong\s+|australian\s+|canadian\s+)?dollars?|usd|bucks|sgd|euros?|eur|pounds?|gbp|yen|jpy|baht|thb|aed|dirhams?|ringgit|myr|rupees?|inr|won|krw|rupiah|idr|dong|vnd|francs?|chf|aud|cad|nzd|hkd|lira|yuan|rmb|cny|pesos?|php)?\s*(?:today|yesterday|tonight|this morning|last night|kal|aaj)?\s*$/i.test(tailTxt);
+      const source = !plainTail && ((leadV(last) && !segs.slice(0, K).some(leadV) && !!flowOf(raw.slice(last.s, last.e))) || (srcWord && segs.slice(0, K).some(sg => own(sg.a, sg.b))) || segs.slice(0, K).some(flowSeg));
+      if (tw.length && !source && !/[,;]/.test(raw.slice(tw[0].s, last.e)) && !tw.some(t => /^(bhej|bheja|bheje|diye|diya|liya|kiya|gave|paid|spent|bought|sent|transferred)$/.test(t.v)) && (M_SHARE.test(tw[0].v) || /^(mein|me|pe|par)$/.test(endW) || (bare && (/^(for|on|to|with|ka|ki|ke)$/.test(tw[0].v) || /^(se|ko|liye)$/.test(endW))))) tailFrom = last.u.j1 + 1;
     }
     else { for (let k = last.u.j1 + 2; k <= last.b; k++) if (isW(seq[k], /^(back|wapas|vapas)$/)) break; else if (isW(seq[k], /^(yesterday|today|tonight|kal|aaj|last|this)$/) || (isW(seq[k], 'on') && isW(seq[k + 1], /^(mon|tues|wednes|thurs|fri|satur|sun)day$/))) { tailFrom = k; break; } }
     const tail = tailFrom >= 0 ? raw.slice(seq[tailFrom].s, last.e).trim() : '';
@@ -1180,7 +1193,8 @@
       if (!sg.u.cur) { // "INR 300 and 200": the 200 is INR too
         const nu = units.slice(0, i).reverse().concat(units.slice(i + 1)).find(u => markOf(u)), near = nu && markOf(nu);
         // 1.19: an entry with its own words takes the other's money only when the amounts are alike ("taxi 20 dollars and lunch 15", not "rent 25000 and coffee 5 dollars")
-        const alike = !nu || !(nu.v > 0) || !(sg.u.v > 0) || (sg.u.v <= nu.v * 5 && nu.v <= sg.u.v * 5);
+        const small = near && /yen|¥|jpy|won|₩|krw|rupiah|idr|\brp\b|dong|₫|vnd|lkr|huf|forint|pkr|npr|riel|khr|kip|lak|kyat|mmk/i.test(near.mk || '');
+        const alike = !nu || !(nu.v > 0) || !(sg.u.v > 0) || small || !(sg.u.v >= 10000 && sg.u.v > nu.v * 1000); // only a much bigger unmarked amount stays in your own money ("rent 25000 and coffee 5 dollars")
         if (near && (alike || !own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b))) unit = near.mkPre ? near.mk + (/[a-z.]$/i.test(near.mk) ? ' ' : '') + uTxt : uTxt + ' ' + near.mk;
       }
       let txt;
@@ -1203,7 +1217,7 @@
     return BRANDS.has(norm(String(w || '')).trim());
   }
   function groupKey(d) {
-    if (!d || d.off || (d.part && d.part.skip) || d.type !== 'expense' || d.splitN || d.split || d.person || !(d.amount > 0) || !d.bucket || d.bucket === 'misc') return null;
+    if (!d || d.off || (d.part && d.part.skip) || d.flow || d.flowAsk || d.flowSet || d.type !== 'expense' || d.splitN || d.split || d.person || !(d.amount > 0) || !d.bucket || d.bucket === 'misc') return null;
     return [d.bucket || '', d.sub || '', d.currency || '', d.date || '', d.tripTag ? 1 : 0, d.away ? d.away.id : ''].join('|');
   }
   // later items in a joined title read as said: "Milk, bread & eggs", but brands and names keep their capitals ("Swiggy + Zomato")
@@ -1252,7 +1266,7 @@
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     if (one.splitN || one.split) return [one];
-    const mixed = !(one.type === 'expense' || one.type === 'refund');
+    const mixed = !((one.flowFrom || one.type) === 'expense' || (one.flowFrom || one.type) === 'refund');
     const SPENT_ANY = /\b(paid|pay|paying|spent|spend|bought|buy|gave|give|ordered|booked|purchased|transferred|sent|cleared|settled|cut|deducted|diye|diya|bheje|bheja|bhej|liya|kharida|kharidi|bharwaya|mangaya|karwaya)\b/i;
     let parts = null;
     try { parts = splitParts(normSay(raw, ctx)); } catch (_) { parts = null; }
@@ -1286,13 +1300,13 @@
       const t = String(p.seg || ''), v = p.v;
       const kept = out.filter((d, k) => k < i && !skip[k]), sum = kept.reduce((a, d) => a + (d.amount || 0), 0);
       let r = null;
-      if (i === parts.length - 1 && /\b(total|totals|in all|altogether|all together|overall|kul|milake|mila ke)\b/i.test(t) && (Math.abs(v - parts.slice(0, i).reduce((a, q) => a + (q.v || 0), 0)) <= Math.max(1, v * 0.03) || /\b(?:total|totals|kul|overall)\b[^\d]{0,24}\d/i.test(t))) r = 'total'; // 1.19: "dinner 800 in all" with lunch 450 is more spending
+      if (i === parts.length - 1 && /\b(total|totals|in all|altogether|all together|overall|kul|milake|mila ke)\b/i.test(t) && (Math.abs(v - parts.slice(0, i).reduce((a, q) => a + (q.v || 0), 0)) <= Math.max(1, v * 0.03) || /\b(?:total|totals|kul|overall)\b[^\d]{0,24}\d/i.test(t) || /^\W*(?:(?:rs\.?|₹|\$|inr)\s*)?[\d,.]+\s*k?\s*(?:rs|rupees|bucks|dollars|inr)?\s*(?:in total|total|in all|altogether|all together|overall)\b/i.test(t))) r = 'total'; // 1.19: "dinner 800 in all" with lunch 450 is more spending
       else if (i > 0 && /\b(?:effectively|in effect|net|in the end)\b/i.test(t)) r = 'total';
       // "Swiggy 389 plus 30 tip so 419", "...so yeah, 3,250 at the rooftop place": said again, not spent again
       else if (i > 0 && kept.length && /^[\s,.;]*(?:(?:and|aur)\s+)?(?:so(?: yeah| ya| basically)?|that's|thats|that is|which is|=|toh|matlab|basically|anyway|i\.e\.?)(?![a-z])/i.test(((/^\s*(?:(?:and|aur)\s+)?(?:so(?: yeah| ya| basically)?|that's|thats|that is|which is|toh|matlab|basically|anyway)\s*$/i.test(String(parts[i - 1].seg || '').replace(/^[\s\S]*[,;.\d]/, '')) ? String(parts[i - 1].seg || '').replace(/^[\s\S]*[,;.\d]/, '') : '') + ' ' + String(p.sep || '') + ' ' + t).trim()) && (Math.abs(v - sum) < 0.01 || Math.abs(v - kept[kept.length - 1].amount) < 0.01)) r = 'total';
       else if (!SPENT_ANY.test(t) && (/\b(left|remaining|balance|bal|bacha|bache|bachi|baki|baaki)\b/i.test(t) || /\b(?:still )?in (?:my |the |his |her )?(?:wallet|purse|pocket|account|bank|cash|hand)\b/i.test(t))) r = 'balance';
       // cash taken out, a budget or a plan, something not bought: not money spent
-      else if (/\b(?:took out|take out|withdrew|withdrawn|withdrawal|from the atm|atm se)\b/i.test(t)) r = 'cash';
+      else if (/\b(?:took out|take out|withdrew|withdrawn|withdrawal|from the atm|atm se)\b/i.test(t) && (!(out[i] && out[i].flow && out[i].flow.kind === 'cash') || parts.some((q, k) => k !== i && (SPENT.test(String(q.seg || '')) || /\b(left|remaining|balance|bacha|bache|bachi|baki|baaki|still in)\b/i.test(String(q.seg || '')))))) r = 'cash';
       else if (/\b(?:budget|plan was|planned|planning|max(?:imum)?(?: of| budget| limit| spend)|maximum|limit)\b/i.test(t) && !/\b(?:spent|paid|bought|became|came to|cost)\b/i.test(t)) r = 'budget';
       else if (/\b(?:tomorrow(?!'s| ka| ki| ke)|have to|has to|need to|needs to|will (?:pay|give|send|buy)|going to|gonna|dunga|dungi|denge|karna hai|karwana hai|dena hai|lena hai)\b/i.test(t) && !/\b(?:paid|spent|bought|gave|sent|diye|diya|liya|kiya)\b/i.test(t)) r = 'plan';
       else if (/\b(?:out of stock|sold out|not available|unavailable|didn'?t buy|did not buy)\b/i.test(t)) r = 'skip';
@@ -1301,7 +1315,7 @@
     if (!skip.some(x => !x)) return [one];
     // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
     const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|yesterday|today|tonight|kal|aaj|earlier|so|ok|okay|maine|mene|humne|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
-    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
+    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
     // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
     // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
@@ -1485,11 +1499,162 @@
     } catch (_) { return s0; }
   }
   // the note as said; sums are worked out first ("INR 300 + INR 200" reads as INR 500), d.math says how
+  /* ---------- 1.19: money that moves rather than gets spent ----------
+     Card bills, EMIs, cash from an ATM and wallet top-ups: the card asks whether to count them (flowOf → d.flow).
+     Savings (FD, PPF, "moved to savings") are investments; money between your own accounts is never spending. */
+  const FLOW_BANKS = 'hdfc|icici|sbi|axis|kotak|amex|american express|citi|citibank|hsbc|standard chartered|sc|rbl|indusind|yes bank|idfc|idfc first|au|bob|onecard|one card|scapia|slice|uni|dbs|ocbc|uob|maybank|posb|chase|capital one|discover|barclays|bofa|wells fargo';
+  const FLOW_SPENT = /\b(spent|spend|bought|buy|ordered|for (?:lunch|dinner|food|groceries|auto|cab|taxi)|take ?out|takeaway|takeout)\b/;
+  const FLOW_KIN = 'mom|mum|mummy|mother|maa|amma|dad|papa|father|pappa|bhai|brother|sister|didi|behen|wife|husband|son|daughter|beta|beti|friend|bro|sis|uncle|aunty|aunt|chacha|mama|nana|nani|dadi|dada|sasur|saas';
+  const FLOW_NOTWHO = /^(this|last|next|that|it|let|what|month|week|year|day|today|yesterday|tomorrow|night|morning|evening|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|one|everyone|someone|card|bank|hdfc|icici|sbi|axis|kotak|amex)$/;
+  const FLOW_BANK_NAME = { hdfc: 'HDFC', icici: 'ICICI', sbi: 'SBI', axis: 'Axis', kotak: 'Kotak', amex: 'Amex', 'american express': 'Amex', citi: 'Citi', citibank: 'Citibank', hsbc: 'HSBC', 'standard chartered': 'Standard Chartered', sc: 'SC', rbl: 'RBL', indusind: 'IndusInd', 'yes bank': 'Yes Bank', idfc: 'IDFC', 'idfc first': 'IDFC First', au: 'AU', bob: 'BOB', onecard: 'OneCard', 'one card': 'OneCard', scapia: 'Scapia', slice: 'Slice', uni: 'Uni', dbs: 'DBS', ocbc: 'OCBC', uob: 'UOB', maybank: 'Maybank', posb: 'POSB', chase: 'Chase', 'capital one': 'Capital One', discover: 'Discover', barclays: 'Barclays', bofa: 'BofA', 'wells fargo': 'Wells Fargo', pnb: 'PNB', canara: 'Canara', federal: 'Federal', iob: 'IOB', boi: 'BOI', union: 'Union' };
+  function flowClean(raw) { return String(raw || '').toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9'$₹ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  const flowCap = s => s.replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
+  const flowName = w => { w = String(w || '').trim(); return FLOW_BANK_NAME[w] || (w.length <= 3 ? w.toUpperCase() : flowCap(w)); };
+  /* 1.19: which kind of money move a note is. "strong" means the wording itself says so ("card bill", "from ATM", "top up Paytm",
+     "in FD", "to my SBI account"); anything weaker counts only when nothing else in the note was recognised (applyFlow), so plain
+     spending that merely looks like one ("auto to MG Rd", "take out dinner", "petrol, card payment") always stays spending. */
+  function flowOf(raw, people) {
+    const t = (' ' + flowClean(String(raw || '').replace(/(\d),(?=\d)/g, '$1').replace(/(\d)\.(\d)/g, '$1$2')) + ' ').replace(/(\d)\s*cc\b/g, '$1 ccm');
+    const B = '(' + FLOW_BANKS + ')';
+    // fees, interest and charges on a card or a loan are spending, said plainly
+    const fee = /\b(late fee|annual fee|joining fee|renewal fee|processing fee|interest|finance charges?|gst on|penalty|overlimit|over limit|bounce|bounced|charges?)\b/.test(t);
+    const kin = new RegExp('\\b(' + FLOW_KIN + ")(?:'s|s)?\\b").exec(t);
+    const named = (people || []).map(p => String(p || '').toLowerCase().trim()).filter(p => p.length > 1).find(p => new RegExp('\\b' + p.replace(/[^a-z0-9 ]/g, '') + "(?:'s|s)?\\b").test(t));
+    // ---- card bills ----
+    const cardWord = /\b(credit ?card|cc|card|amex|american express)\b/.test(t);
+    const billStrong = /\b(credit ?card|cc|card|amex|american express)\s+(?:ka\s+|ki\s+|ke\s+)?(bill|bills|dues|due|statement|outstanding)\b/.test(t) || /\b(bill|dues|statement|outstanding)\s+of\s+(?:my\s+)?(?:[a-z]+\s+)?(?:credit ?card|card|cc|amex)\b/.test(t) || new RegExp('\\b' + B + '\\s+(?:credit\\s*card\\s+|card\\s+|cc\\s+)?(?:bill|dues|statement|outstanding)\\b').exec(t) && !/\b(slice|uni|bob|au|sc|union|federal|discover)\s+(?:bill|dues|statement|outstanding)\b/.test(t);
+    const payee = /\bpaid\s+([a-z]+)/.exec(t);
+    const buyOnCard = /\bat\s+[a-z]/.test(t) || /\bfrom\s+(?:my\s+)?(?:[a-z]+\s+)?(?:credit\s*)?card\b/.test(t) || (payee && !new RegExp('^(?:' + FLOW_BANKS + '|credit|card|cc|amex|american|my|the|a|off|rs|bill|dues|full|total|minimum|min|it|to|for|on|via|by)$').test(payee[1]));
+    const billWeak = /\b(?:transferred|transfer|moved|sent)\b[^]*\b(?:to|into)\s+my\s+(?:[a-z]+\s+)?(?:credit\s*card|card|cc|amex)\b/.test(t) || !buyOnCard && (new RegExp('\\b' + B + '\\s+(?:\\d+\\s*k?\\s+)?(?:credit\\s*)?card\\b').test(t) || /\b(credit ?card|cc|amex|american express)\b/.test(t)) && /\b(payment|paid|pay|paying|cleared?|clearing|settled?)\b/.test(t) && !/\bcard\s+(?:printing|print|machine|swipe|replacement|holder|cover|reader|delivery|issuance|kit|fee|charges?)\b|\bnew\s+(?:[a-z]+\s+)?card\b/.test(t);
+    const notACard = /\b(debit card|gift card|sim card|card ?board|cards? (?:game|holder|reader|cover|case)|greeting card|birthday card|wedding card|invitation card|visiting card|business cards?|id card|pan card|aadhaar card|aadhar card|metro card|ez ?link card|memory card|sd card|graphics card|video card|sound card|scratch card|playing cards?|tarot|swiped|tapped)\b/.test(t);
+    const onCard = new RegExp('\\b(?:by|with|on|using|via|through|from)\\s+(?:my\\s+|the\\s+|a\\s+)?(?:' + FLOW_BANKS + ')?\\s*(?:credit\\s*)?(?:card|cc|amex)?\\b(?!\\s+(?:bill|dues|statement|outstanding))').exec(t);
+    const paidOnCard = !billStrong && onCard && /\b(?:by|with|on|using|via|through)\s+(?:my\s+|the\s+|a\s+)?(?:[a-z]+\s+)?(?:credit\s*)?(?:card|cc|amex)\b|\b(?:with|using|via|through)\s+(?:my\s+)?(?:hdfc|icici|sbi|axis|kotak|amex|citi|hsbc|rbl|indusind|idfc|onecard|scapia|dbs|ocbc|uob|chase|discover|barclays)\b/.test(t);
+    if ((billStrong || billWeak) && !notACard && !paidOnCard) {
+      if (fee) return null; // "card late fee 500": spending
+      // someone else's card bill: spending, in their bucket, no question
+      const poss = /\b([a-z]+)'s\s+(?:[a-z]+\s+){0,2}(?:credit ?card|card|cc|amex|bill)\b/.exec(t);
+      const who = kin ? kin[1] : named ? named : poss && !FLOW_NOTWHO.test(poss[1]) && poss[1] !== 'my' ? poss[1] : /\b(her|his|their)\s+(?:[a-z]+\s+)?(?:credit ?card|card|cc|amex)\b/.test(t) ? 'their' : '';
+      if (who) return who === 'their' ? { kind: 'other', title: 'Card bill' } : { kind: 'other', person: who, title: flowCap(who) + '’s card bill' };
+      // the card's bank: the one next to "card"/"bill", not the account it was paid from
+      const near = new RegExp('\\b' + B + '\\s+(?:[a-z0-9]+\\s+)?(?:credit\\s*card|card|cc|bill|dues|statement)\\b').exec(t) || (/\bamex\b|\bamerican express\b/.test(t) ? [0, /\bamex\b/.test(t) ? 'amex' : 'american express'] : null);
+      const any = new RegExp('(?:^|\\s)(?!from\\s|via\\s|using\\s)(?:[a-z]+\\s)?' + B + '\\b').exec(t.replace(/\b(?:from|via|using|through)\s+(?:my\s+)?[a-z]+(?:\s+bank)?(?:\s+account)?\b/g, ' '));
+      const b = near ? near[1] : any ? any[1] : '';
+      return { kind: 'bill', key: b || 'card', title: (b ? flowName(b) + ' card bill' : 'Card bill'), strong: billStrong };
+    }
+    // ---- savings (beside SIPs, under the Investments switch); before EMIs so "RD instalment" is savings ----
+    const kinFor = kin && new RegExp('\\b(?:for|of)\\s+(?:my\\s+)?(?:' + FLOW_KIN + ")(?:'s)?\\b|\\b(?:" + FLOW_KIN + ')\\s+(?:ke|ki|ka)\\s+liye\\b').test(t) && !new RegExp('\\b(?:to|gave|give|sent|diye|diya)\\s+(?:my\\s+)?(?:' + FLOW_KIN + ')\\b').test(t);
+    if (!/\b(interest|matured|maturity|broke|break|closed|withdr\w*|redeem\w*|from (?:my )?(?:fd|rd|ppf))\b/.test(t) && (!kin || kinFor) && !named && !/\b(?:his|her|their)\s+(?:fd|rd|ppf|nps)\b/.test(t) && !/\bsrs\s+(?:bus|travels?|tickets?|cinemas?|movie)\b/.test(t)) {
+      const P = '(fd|fds|fixed deposit|recurring deposit|ppf|nps|vpf|sukanya samriddhi|ssy|cpf top ?up|cpf|srs)';
+      const MV = /\b(put|putting|invested|invest|deposited|deposit|transferred|transfer|moved|move|added|add|kept|parked|daale|dala|dale|jama)\b/.test(t);
+      const rd = /\b(?:opened|booked|started|renewed)\s+(?:an?\s+|my\s+|new\s+)?rd\b|^\s(?:my\s+)?rd\s+\d+\s*(?:k|lakh|lakhs)?\s*$|(?<!\b(?:to|at|on|near|from|via|in|into)\s)\b(?:an|my|new)\s+rd\b(?=\s+(?:\d|of\b|instal|deposit|account|contribution))|\brd\s+(?:instal\w*|deposit|account|contribution|payment)\b/.test(t) || (/\b(put|putting|invested|invest|deposited|deposit|added|daale|dala|jama)\b/.test(t) && /\b(?:in|into)\s+(?:my\s+|an?\s+|new\s+)?rd\b/.test(t));
+      let S = new RegExp('\\b' + P + '\\b').exec(t) || /\bsukanya\s+(?:account|yojana|deposit)\b/.exec(t) && [0, 'sukanya'] || (rd ? [0, 'rd'] : null);
+      const BK = '(?:(?:' + FLOW_BANKS + ')\\s+|my\\s+|new\\s+|an?\\s+)?';
+      const AMT = '(?:rs\\s+|₹\\s*)?\\d[\\d,.]*\\s*(?:k|lakh|lakhs|l|cr)?';
+      const tK = kinFor ? t.replace(new RegExp('\\s(?:for|of)\\s+(?:my\\s+)?(?:' + FLOW_KIN + ")(?:'s)?(?:\\s+[a-z]+)?\\s*$"), ' ') : t; // "ssy 5000 for beti"
+      const MON = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec';
+      let tQ = tK; for (let n = 0; n < 3; n++) tQ = tQ.replace(new RegExp('\\s(?:today|yesterday|tonight|last\\s+(?:week|month|year)|this\\s+(?:week|month|year)|on\\s+\\w+|for\\s+\\d+\\s+(?:months?|years?|yrs?)|for\\s+(?:' + MON + ')|per\\s+month|monthly|at\\s+\\d+\\s*%?|(?:(?:in|at|with)\\s+)?(?:' + FLOW_BANKS + '))\\s*$'), ' ');
+      const rdOnly = new RegExp('^\\s(?:my\\s+)?rd\\s+' + AMT + '\\s*$|^\\s' + AMT + '\\s+(?:in|into)\\s+(?:my\\s+|an?\\s+)?rd\\s*$').test(tQ);
+      if (!S && rdOnly) S = [0, 'rd'];
+      const only = new RegExp('^\\s' + BK + P + '(?:\\s+(?:deposit|instal\\w*|contribution|account|top ?up))?\\s+(?:of\\s+)?' + AMT + '(?:\\s+(?:at|in|with)\\s+(?:' + FLOW_BANKS + '))?\\s*$').test(tQ) || new RegExp('^\\s' + AMT + '\\s+(?:in\\s+|into\\s+|for\\s+|to\\s+)?' + BK + P + '(?:\\s+(?:at|in|with)\\s+(?:' + FLOW_BANKS + '))?\\s*$').test(tQ);
+      const verbS = only || rd || (MV && new RegExp('\\b(?:in|into|to|towards|for)\\s+(?:my\\s+|an?\\s+|new\\s+|the\\s+)?(?:[a-z]+\\s+)?' + P + '\\b').test(t)) || new RegExp('\\b' + P + '\\s+(?:deposit|instal\\w*|contribution|top ?up|booked|opened|kiya|karwaya|karwai)\\b').test(t) || new RegExp('\\b(?:opened|booked|started|made|invested|deposited|karwai|karwaya|khola|kholi)\\s+(?:an?\\s+|my\\s+|new\\s+|one\\s+)?' + P + '\\b').test(t) || /\bsukanya\s+(?:account|yojana|deposit)\b/.test(t);
+      const sgOnly = S && /^(srs|cpf|cpf top ?up)$/.test(S[1]) && !(/\b(?:srs|cpf)\s+(?:contribution|top ?up|account|deposit)\b/.test(t) || (MV && /\b(?:to|into|in)\s+(?:my\s+)?(?:srs|cpf)\b/.test(t)));
+      if (S && (verbS || rdOnly) && !sgOnly) { const k = S[1]; const n = { fd: 'Fixed deposit', fds: 'Fixed deposit', 'fixed deposit': 'Fixed deposit', rd: 'Recurring deposit', 'recurring deposit': 'Recurring deposit', ppf: 'PPF', nps: 'NPS', vpf: 'VPF', sukanya: 'Sukanya Samriddhi', 'sukanya samriddhi': 'Sukanya Samriddhi', ssy: 'Sukanya Samriddhi', cpf: 'CPF top-up', srs: 'SRS' }[k] || (k.startsWith('cpf') ? 'CPF top-up' : flowCap(k)); return { kind: 'savings', title: n, strong: true }; }
+      if (!/\bfrom\s+(?:my\s+)?(?:own\s+)?(?:[a-z]+\s+){0,2}?(?:account|acct|current|salary|bank)\b/.test(t) && /\b(moved|move|put|transferred|transfer|sent|added|parked|kept|saved)\b[^]*\b(?:to|in|into)\s+(?:my\s+)?(?:savings|saving account|savings account|piggy bank|emergency fund)\b/.test(t) && !kin && !named) return { kind: 'savings', title: 'Savings', strong: true };
+    }
+    // ---- EMIs ----
+    if (/\b(emi|emis|instal{1,2}ments?)\b/.test(t) && !/\b(?:transferred|moved|sent)\b[^]*\b(?:to|into)\s+my\s+(?:[a-z]+\s+){0,2}?(?:account|acct)\b/.test(t)) {
+      if (/\b(home|house|housing|flat|apartment|property|plot|car|bike|scooter|personal|education|student|gold|business|mortgage)\s+loan\b|\bloan\b|\b(home|house|flat|car|bike)\s+(?:emi|emis|instal{1,2}ments?|kist|kisht)\b|\b(?:emi|emis|instal{1,2}ments?)\s+(?:for|of|on)\s+(?:my\s+|the\s+|new\s+)?(?:home|house|housing|flat|apartment|property|car|bike)\b/.test(t)) return null; // a loan's EMI: spending, no question
+      if (fee) return null;
+      if (/\b(fee|fees|tax|taxes|maintenance|tuition|coaching|booking|admission|school|college|gym|rent|deposit)\b/.test(t)) return null; // a fee or a tax paid in parts is spending
+      if (/\b(?:with|for|to|and|from)\s+Emi\b/.test(String(raw || '')) || /\bEmi\b(?!\s*\d)/.test(String(raw || '')) && !/\b(?:EMI|emi)\b/.test(String(raw || ''))) return null; // someone called Emi
+      if (/\b(sip|sips|mutual funds?|mf|lic|insurance|premium|chit|policy|stocks?|shares?)\b/.test(t)) return null; // an investment's or a policy's instalment
+      if (/\b(bought|purchased|buy|got|kharida|kharidi|liya|li)\b[^]*\bon\s+(?:no ?cost\s+)?emis?\b/.test(t) || /\d[\d,.]*\s*(?:k|lakh)?\s+on\s+(?:no ?cost\s+)?emis?\s*$/.test(t)) return null;
+      if (/\bwith\s+emi\b/.test(t) && !/\bEMI\b/.test(String(raw || '')) && !/\bemi\s+(?:for|of|on|paid)\b/.test(t)) return null;
+      // bought on EMI ("laptop 60000 on 6 month emi", "fridge on hdfc card emi"): the full price, plain spending
+      const onEmi = new RegExp('\\b(?:on|in|via|through|using|with|into|to)\\s+(?:(?:no|cost|\\d+|months?|mo|credit|card|my|the|a|easy|bank|bajaj|finserv|' + FLOW_BANKS + ')\\s+){0,4}(?:emis?|instal\\w*)\\b').test(t) || /\bconverted\s+(?:to|into)\s+emi/.test(t) || /\d+\s*(?:months?|mo)\s+emi\b/.test(t);
+      if ((onEmi && !/\b(paid|pay|paying|spent)\b/.test(t)) || /\d\s*(?:k|lakh)?\s+no ?cost\s+emis?\b/.test(t)) return null;
+      // someone else's EMI: family money, said as it is
+      const possE = /\b([a-z]+)'s\s+(?:[a-z]+\s+)?(?:emi|emis|instal)/.exec(t);
+      if (kin || named || /\b(?:his|her|their)\s+(?:[a-z]+\s+)?(?:emi|emis|instal)/.test(t) || (possE && !FLOW_NOTWHO.test(possE[1]))) return null; // someone called Emi // bought on EMI: the full price, plain spending
+      const DROP = /\b(paid|pay|paying|my|the|a|an|for|of|on|this|that|month'?s?|monthly|first|second|third|last|next|rs|inr|rupees|no|cost|today|yesterday|tomorrow|kal|aaj|ka|ki|ke|wala|wali|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|\d+(?:st|nd|rd|th))\b/g;
+      const m = /\b(?:emi|emis|instal{1,2}ments?)\b(?:\s+(?:for|of|on)\s+(?:my |the |a |new )?([a-z0-9][a-z0-9 ]{1,24}?))?(?=\s+\d|\s*$|\s+(?:paid|today|yesterday|this|last|and)\b)/.exec(t);
+      let before = /(?:^|\s)((?:[a-z0-9]+\s+)?[a-z0-9]+)\s+(?:no cost |no-cost )?(?:emi|emis|instal{1,2}ments?)\b/.exec(t);
+      if (before && /\b(account|acct|bank|transferred|sent|moved|to|for|from)\b/.test(before[1])) before = null;
+      const after = /\b(?:for|of|on)\s+(?:my\s+|the\s+|a\s+|new\s+)?([a-z][a-z0-9 ]{1,20}?)(?=\s+\d|\s*$)/.exec(t);
+      const itemOf = x => String(x || '').replace(DROP, ' ').replace(/\s+/g, ' ').trim().replace(/\b\d+\s*(?:k|lakh|lakhs|months?|mo)?\b/g, ' ').replace(new RegExp('\\b(?:credit|card|' + FLOW_BANKS + ')\\b', 'g'), ' ').replace(/\s+/g, ' ').trim();
+      let item = [m && m[1], before && !/^(?:no cost|no|cost)$/.test(before[1].trim()) ? before[1] : '', after && after[1]].map(itemOf).find(Boolean) || '';
+      if (item.split(' ').length > 3) item = item.split(' ').slice(-2).join(' ');
+      // the item as you wrote it ("iPhone"), capitalised only when you wrote it all in small letters
+      if (item) { const m2 = new RegExp('\\b' + item.replace(/[^a-z0-9 ]/g, '').replace(/ /g, '\\s+') + '\\b', 'i').exec(String(raw || '')); const w = m2 ? m2[0] : item; item = w === w.toLowerCase() ? flowCap(w) : w; }
+      return { kind: 'emi', key: item.toLowerCase() || 'emi', item, title: item ? item + ' EMI' : 'EMI', strong: true };
+    }
+    // ---- cash taken out ----
+    if (!/\bfrom (?:my )?(?:fd|savings|ppf|e?pf|rd|nps|sips?|mutual funds?|mf|investments?|stocks?|shares?|demat|zerodha|groww|upstox|broker)\b/.test(t) && !/\b(?:e?pf|ppf|fd|rd|nps|vpf|mf|mutual funds?|sips?|demat|zerodha|groww|upstox|stocks?|shares?|investments?)\s+withdraw\w*\b/.test(t) && !/\b(fee|charges?)\b/.test(t) && !/\batm\s+(?:card|pin|machine)\b/.test(t)) {
+      const cashStrong = /\b(?:from|at)\s+(?:the\s+|an\s+)?atm\b|\batm\s+(?:se|withdrawal|cash)\b|\bcash\s+(?:from\s+)?atm\b|^\s(?:rs\s+|₹\s*)?\d[\d,.]*k?\s+atm\s*$|^\satm\s+(?:rs\s+|₹\s*)?\d[\d,.]*k?\s*$|\b(?:withdrew|withdrawn|withdrawal|withdraw)\b/.test(t) || (/\bnik(?:a|aa)l[aei]\b/.test(t) && /\b(atm|cash|paise|paisa|rupaye|rupees|rs)\b/.test(t)) || /\b(?:took|take|taken)\s+out\s+(?:rs\s+|₹\s*)?(?:\d[\d,.]*k?\s+)?(?:cash|money|paise|paisa)\b/.test(t) || /\bcash\s+(?:withdrawal|out)\b/.test(t);
+      const cashWeak = /(?<!\b(?:to|near|towards|opposite)\s+(?:[a-z]+\s+)?)\batm\b/.test(t) || /\b(?:took|taken)\s+out\s+(?:rs\s+|₹\s*)?(?:\d|cash|money|paise)/.test(t) || /\bcash out\b/.test(t);
+      const purpose = /\bfor\s+[a-z]|\bke\s+liye\b|\bliye\b|\b(?:paid|pay|paying)\b/.test(t);
+      if (kin || named || /\b(gave|give|given|giving|diye|diya|handed)\b/.test(t)) return null; // cash handed to someone: spending or a loan
+      if ((cashStrong || cashWeak) && !FLOW_SPENT.test(t)) return { kind: 'cash', key: 'cash', title: 'Cash' + (/\batm\b/.test(t) ? ' from ATM' : ''), strong: cashStrong && !purpose };
+    }
+    // ---- wallets topped up (the wallet named, with a top-up word; paying from a wallet is spending) ----
+    const W = /\b(paytm|phonepe|phone pe|amazon pay|mobikwik|freecharge|ola money|airtel money|jiomoney|jio money|grabpay|grab pay|shopeepay|touch n go|tng|gopay|apple cash|venmo|paypal)\b/.exec(t) || /\b(ovo|dana)\b(?=\s+(?:wallet|top ?up|topup))/.exec(t);
+    const topUp = (/\b(add|added|adding|load|loaded|loading|top ?up|topped up|topup|reload|reloaded)\b/.test(t) && !/\badded\s+(?:a\s+)?(?:tip|to cart|cart|topping)/.test(t)) || /\b(?:mein|me|main)\s+(?:\S+\s+){0,2}(?:daale|dale|dala|daala)\b/.test(t) || /\b(?:put|transferred|transfer|moved|sent)\b[^]*\b(?:to|in|into)\s+(?:my\s+)?(?:[a-z]+\s+){0,2}wallet\b/.test(t);
+    const payFrom = /\b(?:paytm|phonepe|phone pe|amazon pay|mobikwik|gpay|google pay|wallet)\s+(?:se|pe|par|through|via)\b/.test(t) || /\b(?:via|using|through|from|with|se|by)\s+(?:my\s+)?(?:paytm|phonepe|phone pe|amazon pay|mobikwik|freecharge|ola money|airtel money|jio ?money|grab ?pay|shopee ?pay|touch n go|tng|gopay|ovo|dana|apple cash|venmo|paypal|wallet)\b/.test(t);
+    if ((W || /\bwallet\b/.test(t)) && topUp && !payFrom && !/\b(paid|pay|bought|spent|ordered|cashback|refund|got back|received|recharge|recharged|bill|leather|new wallet|buy|purchase)\b/.test(t.replace(/\b(amazon pay|apple pay|google pay|samsung pay|grab ?pay|shopee ?pay|go ?pay)\b/g, ' '))) {
+      const w = !W ? '' : ({ 'phone pe': 'PhonePe', phonepe: 'PhonePe', paytm: 'Paytm', 'amazon pay': 'Amazon Pay', 'grab pay': 'GrabPay', grabpay: 'GrabPay', tng: 'Touch n Go', 'touch n go': 'Touch n Go', mobikwik: 'MobiKwik', jiomoney: 'JioMoney', 'jio money': 'JioMoney', paypal: 'PayPal', 'apple cash': 'Apple Cash', 'ola money': 'Ola Money', 'airtel money': 'Airtel Money' }[W[1]] || flowCap(W[1]));
+      return { kind: 'wallet', key: w.toLowerCase() || 'wallet', item: w, title: w ? (/\bbalance\b/.test(t) ? w + ' balance' : w + ' wallet') : 'Wallet', strong: true };
+    }
+    // ---- between your own accounts (never spending, never income) ----
+    const acct = '(?:account|acct|bank account|bank|a c(?=\\s*(?:$|\\d|for\\b|from\\b|to\\b|into\\b|and\\b|today\\b|yesterday\\b)))(?=\\s*(?:$|\\d|for\\b|from\\b|to\\b|into\\b|and\\b|today\\b|yesterday\\b|via\\b|using\\b|through\\b|se\\b|mein?\\b|in\\b|on\\b|account\\b|acct\\b|rs\\b|inr\\b))';
+    const toMy = new RegExp('\\b(?:to|into)\\s+my\\s+(?:own\\s+)?((?:[a-z]+\\s+){0,2}?)' + acct + '\\b').exec(t);
+    const fromMy = new RegExp('\\bfrom\\s+my\\s+(?:own\\s+)?((?:[a-z]+\\s+){0,2}?)' + acct + '\\b').exec(t);
+    const ownWord = w => !w.trim() || w.trim().split(/\s+/).every(x => FLOW_BANK_NAME[x] || new RegExp('^(?:' + FLOW_BANKS + ')$').test(x) || /^(own|other|second|2nd|another|savings|saving|current|salary|joint|nre|nro|bank|fixed|sb)$/.test(x));
+    const someone = (toMy && !ownWord(toMy[1])) || (fromMy && !ownWord(fromMy[1])) || /\b(loan|mortgage)\b/.test(t) || /\bto\s+(?!my\b)[a-z]+\b(?!\s+(?:account|acct|bank))/.test(t.replace(/\bfrom\b[^]*$/, '').replace(/\b(?:to|into)\s+my\b[^]*$/, '')) && !toMy;
+    const both = !!(toMy && fromMy) || /\bfrom (?:my )?savings (?:account )?to (?:my )?current\b|\bfrom (?:my )?current (?:account )?to (?:my )?savings\b|\bbetween (?:my )?(?:own )?accounts\b/.test(t);
+    const theirs = /^\s*(?!i\b|we\b|me\b|maine\b|just\b|today\b|yesterday\b|aaj\b|kal\b|also\b|then\b|finally\b)[a-z]+(?:\s+[a-z]+)?\s+(?:sent|transferred|moved|bheje|bheja)\b/.test(t) || /\b(got|received|credited|recieved)\b/.test(t);
+    if (/\b(moved|move|transferred|transfer|sent|send|bheje|bheja|dale|daale)\b/.test(t) && (toMy || both) && !someone && !kin && !named && !theirs) {
+      const nm = toMy && toMy[1].trim() ? 'To ' + flowName(toMy[1].trim()) + ' account' : 'Between accounts';
+      return { kind: 'account', title: nm, strong: both || !!toMy, both };
+    }
+    return null;
+  }
+
+  const FLOW_LOANS = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
+  const FLOW_WORDS = new RegExp('\\b(?:' + FLOW_BANKS + '|credit|card|cards|cc|bill|bills|dues|due|statement|outstanding|payment|paid|pay|paying|cleared?|clearing|settled?|atm|cash|withdrew|withdrawn|withdrawal|withdraw|took|take|taken|out|nikala|nikale|nikali|nikaale|money|paise|paisa|wallet|balance|paytm|phonepe|phone pe|amazon pay|mobikwik|freecharge|ola money|airtel money|jiomoney|jio money|grabpay|grab pay|shopeepay|touch n go|tng|gopay|ovo|dana|apple cash|venmo|paypal|top|up|topup|topped|add|added|adding|load|loaded|reload|reloaded|put|transferred|transfer|moved|move|sent|send|my|own|to|into|in|from|at|account|acct|bank|fd|fds|fixed|deposit|rd|recurring|ppf|nps|vpf|ssy|sukanya|samriddhi|cpf|srs|savings|saving|current|salary|se|pe|par|ki|ka|ke|me|mein|the|a|an|of|for|on|with|rs|inr|rupees|rupaye|today|yesterday|kal|aaj|and|via|using|through|by|this|last|month|months|monthly)\\b', 'g');
+  // 1.19: what a note says once its money-move words are taken out; something left that's spending ("electricity", "dinner", "petrol")
+  // means it IS that spending, said with a card, cash or a wallet
+  function flowRest(raw) { return flowClean(raw).replace(/\d[\d,.]*\s*(?:k|lakh|lakhs|l|cr)?\b/g, ' ').replace(FLOW_WORDS, ' ').replace(/\s+/g, ' ').trim(); }
+  function flowGuard(f, d, raw) {
+    if (!f || f.kind === 'emi' || f.kind === 'other') return f;
+    const plain = d && (d.type === 'expense' || d.type === undefined) && d.bucket && d.bucket !== 'misc' && d.bucket !== 'investments' && d.bucket !== 'transfers' && d.confident !== false;
+    if (!plain) return f;
+    if (!f.strong) return null;
+    const rest = flowRest(f.kind === 'bill' ? flowClean(raw).replace(new RegExp('\\b[a-z]+(?:\\s+[a-z]+)?\\s+(?=(?:' + FLOW_BANKS + ')\\s+(?:credit\\s*)?card\\b)'), ' ') : raw); if (!rest) return f;
+    const c = classifyExpense(rest);
+    return c && c[0] && c[0] !== 'misc' ? null : f;
+  }
+  function applyFlow(d, raw, ctx) {
+    if (!d || FLOW_LOANS.includes(d.type) || d.type === 'refund' || d.split || d.splitN) return d;
+    const f = flowGuard(flowOf(raw, ctx && ctx.people), d, raw); if (!f) return d;
+    if (d.type === 'income' && !(f.kind === 'account' && f.both)) return d; // "salary 50000 to my SBI account" is income
+    // plain spending the parser was sure of stays spending unless the words themselves say otherwise
+    if (f.kind === 'other') { if (f.title && (d.type === 'expense')) { d.title = f.title; d.flowOther = true; } return d; } // someone else's bill: spending, no question
+    if (d.type === 'investment' && f.kind !== 'savings') return d; // a SIP or a fund stays an investment
+    d.flowFrom = d.type;
+    if (f.kind === 'savings') { d.type = 'investment'; d.bucket = 'investments'; d.sub = 'Savings'; d.title = f.title; d.flowSet = 'savings'; d.warnBucket = false; d.choices = null; d.missing = null; d.away = null; return d; }
+    if (f.kind === 'account') { d.type = 'transfer'; d.bucket = 'transfers'; d.sub = 'Between accounts'; d.title = f.title; d.flowSet = 'account'; d.warnBucket = false; d.choices = null; d.missing = null; d.away = null; d.person = null; return d; }
+    if (d.type !== 'expense') return d;
+    // counted as spending, these sit in Misc (card bills, cash) or where Sterling put them (EMIs, wallets)
+    const plainB = f.kind === 'bill' || f.kind === 'cash' || !bucketById(d.bucket);
+    d.flow = { kind: f.kind, key: f.key, item: f.item || '', title: f.title, bucket: plainB ? 'misc' : d.bucket, sub: plainB ? null : (d.sub || null) };
+    d.bucket = d.flow.bucket; d.sub = d.flow.sub; d.title = f.title; d.warnBucket = false; d.choices = null; d.missing = null;
+    return d;
+  }
   function parseText(raw, ctx) {
     const said = normSay(raw, ctx);
     const d = parseTextS(said, ctx);
     if (said !== String(raw == null ? '' : raw)) d.raw = String(raw || '').trim();
-    return d;
+    return applyFlow(d, raw, ctx);
   }
   function parseTextS(raw, ctx) {
     let scan = null;
@@ -1735,6 +1900,10 @@
   }
   function describe(raw, d) {
     d = d || {};
+    if (d.flow || d.flowSet || d.flowOther) { const f = flowOf(d.part && d.part.text && raw === d.raw ? d.part.text : raw); if (f && f.title) return Object.assign(describe0(raw, d), { title: f.title }); }
+    return describe0(raw, d);
+  }
+  function describe0(raw, d) {
     if (d.part && d.part.text && raw === d.raw) raw = d.part.text; // one of several entries from one note: its own words
     const raw0 = String(raw || '');
     if (d.amount != null) { let sc = null; try { sc = mathScan(String(raw || '')); } catch (_) { sc = null; } if (sc && sc.groups.some(g => Math.abs(g.v - d.amount) < 0.005)) raw = sc.text; } // "300 + 200 coffee": the sum isn't a word
@@ -1820,7 +1989,7 @@
   }
 
   /* ---------- sheet rows (shared by the app and the Google Sheet script) ---------- */
-  const SPECIAL_LABELS = { income: 'Income', investments: 'Investments', loans: 'Loans' };
+  const SPECIAL_LABELS = { income: 'Income', investments: 'Investments', loans: 'Loans', transfers: 'Not spending' };
   function effectOf(e) {
     return {
       spend: e.type === 'expense' ? e.amount : e.type === 'refund' ? -e.amount : 0,
@@ -1883,7 +2052,7 @@
   /* ---------- Gemini: the instructions and answer shapes, shared by the app (key on the phone) and the sheet script ---------- */
   const AI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash'];
   const AI_SCHEMA = { type: 'OBJECT', properties: {
-    type: { type: 'STRING', enum: ['expense', 'income', 'lent', 'repaid_to_me', 'borrowed', 'repaid_by_me', 'investment', 'refund'] },
+    type: { type: 'STRING', enum: ['expense', 'income', 'lent', 'repaid_to_me', 'borrowed', 'repaid_by_me', 'investment', 'refund', 'transfer'] },
     amount: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
     bucket: { type: 'STRING' }, sub: { type: 'STRING', nullable: true }, person: { type: 'STRING', nullable: true },
     title: { type: 'STRING' }, note: { type: 'STRING', nullable: true },
@@ -1901,6 +2070,7 @@
       (c.trip ? 'The user is travelling in ' + c.trip.country + (c.trip.withFamily ? ' with family' : '') + ': everyday travel, food, outings and shopping on this trip belong to the "travel" bucket if one exists' + (c.trip.withFamily ? ', otherwise to the family travel bucket' : '') + '.' : ''),
       'Types: expense (money spent), income (money earned, sources: ' + (c.incomeSources || []).join(', ') + '), lent (user gave a loan to someone), borrowed (user took a loan), repaid_to_me (someone returned money they owed the user), repaid_by_me (user returned borrowed money), investment (SIPs, stocks, gold), refund (money back from a purchase).',
       'Money given to a family member for their upkeep is an expense (family allowance), not a loan, unless the user says it is a loan.',
+      'transfer: money moved between the user\'s OWN accounts ("to my SBI account", "from savings"): bucket "transfers", sub "Between accounts". FD, RD, PPF, NPS, CPF top-ups or money moved to savings: investment, sub "Savings". A credit card bill, an EMI, cash from an ATM and a wallet top-up are expense (the app asks the user whether to count them); a card fee, interest, a loan EMI (home, car) and someone else\'s card bill are expense too.',
       'For expense and refund, pick bucket (use the id) and sub (exact sub-bucket text, or null) ONLY from this list:',
       lines.join('\n'),
       'For income use bucket "income" with sub = the source name. For investment use bucket "investments". For loans use bucket "loans" and set person.',
@@ -1971,7 +2141,7 @@
   }
   const AI = { MODELS: AI_MODELS, SCHEMA: AI_SCHEMA, SCAN_SCHEMA, LIST_SCHEMA, system: aiSystem, listSystem, amountsOk, scanSystem, RECAP_SYSTEM, RECAP_SCHEMA, suggestPrompt };
 
-  g.XT = { normSay, splitParts, groupMany, namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseMany, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
+  g.XT = { flowOf, flowGuard, TRANSFER_SUBS, normSay, splitParts, groupMany, namedCurrency, setCountries, findPlace, TMAP_TRIP: { Travel: 'Cabs & trains', Commute: 'Cabs & trains', Food: 'Food', Entertainment: 'Activities & experiences', Shopping: 'Shopping', Misc: 'Misc' }, splitShares, splitEntries, TRAVEL_BUCKET, TRAVEL_SUBS, AI, famPeople, cleanLearn, learnTokens, DEFAULT_BUCKETS, STARTER_BUCKETS, detectCurrency, isHomey, setBuckets, setRedirects, setRegions, detect, effectOf, toRow, SHEET_HEAD, draftToEntries, describe, BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, parseMany, parseAmount, parseDate, learnFrom, ymd, fromYmd, classifyExpense, detectType };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Google Sheet side ======================= */
@@ -2227,7 +2397,14 @@ function fromShortcut(body) {
   for (var i = 0; i < list.length; i++) {
     var d = list[i];
     var onTrip = false;
-    if (trip && (d.type === 'expense' || d.type === 'refund')) {
+    // 1.19: Siri can't ask the yellow question, so it uses the answer you last gave in the app (none yet: it counts as spending)
+    var fk = d.flow ? d.flow.kind : d.flowSet || null;
+    if (d.flow && (d.type === 'expense')) {
+      var ak = (fk === 'emi' || fk === 'cash') ? fk : fk + ':' + (d.flow.key || '');
+      if ((ctx.flowAns || {})[ak] === 'yes') { d.type = 'transfer'; d.bucket = 'transfers'; d.sub = { bill: 'Card bill', emi: 'EMI', cash: 'Cash', wallet: 'Wallet' }[fk] || 'Card bill'; }
+    }
+    if (trip && fk && fk !== 'cash' && !XT.detectCurrency(String((d.part && d.part.text) || text).toLowerCase(), pctx.dollar)) d.currency = home;
+    if (trip && (d.type === 'expense' || d.type === 'refund') && !(fk && fk !== 'cash')) {
       var own = String((d.part && d.part.text) || text).toLowerCase(), named = XT.detectCurrency(own, pctx.dollar);
       if (named) onTrip = named !== home;
       else if (XT.isHomey(own, d.bucket, pctx.homePack, trip.pack || null)) d.currency = home;
@@ -2243,11 +2420,13 @@ function fromShortcut(body) {
     }
     var entries = XT.draftToEntries(d, rate, function () { return 's_' + Utilities.getUuid().replace(/-/g, '').slice(0, 14); }, home);
     if (onTrip) entries.forEach(function (x) { if (x.type === 'expense' || x.type === 'refund') x.trip = trip.id; });
+    if (fk && entries[0]) entries[0].flowKind = fk;
     var e0 = entries[0];
     var b = XT.bucketById(e0.bucket);
     var what = loan ? XT.TYPES[d.type].label + ' · ' + d.person
       : d.type === 'income' ? 'Income · ' + (d.sub || 'Other')
-      : d.type === 'investment' ? 'Invested · ' + d.sub
+      : d.type === 'investment' ? (d.sub === 'Savings' ? 'Savings · not spending' : 'Invested · ' + d.sub)
+      : d.type === 'transfer' ? (d.sub === 'Between accounts' || !d.sub ? 'Transfer' : d.sub) + ' · not spending'
       : (d.type === 'refund' ? 'Refund · ' : '') + (b ? b.label : 'Misc') + (d.sub ? ' · ' + d.sub : '');
     var line = fmt(e0.amount) + ' · ' + (list.length > 1 && e0.title ? e0.title + ' · ' : '') + what;
     if (d.currency !== home) line += d.currency === 'USD' ? ' ($' + d.amount + ')' : ' (' + d.currency + ' ' + d.amount + ')';

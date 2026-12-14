@@ -290,3 +290,8 @@ body.selecting .snack{bottom:calc(84px + var(--safe-b))}
 .askopt span{display:block;color:#C9BFA6;font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .askopt.on{border-color:var(--warn);background:#2A2416}
 .mone{all:unset;align-self:center;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;min-height:36px;display:flex;align-items:center;cursor:pointer;padding:0 8px}
+
+/* 1.19: the yellow note under its own row in a list */
+.mflow{padding:0 10px 10px;border-bottom:1px solid var(--line2)}
+.mflow .askbox{margin:0}
+.mlist .mrow:has(+ .mflow){border-bottom:0}

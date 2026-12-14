@@ -1,4 +1,4 @@
-import os, sys
+import os, sys, re
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding='utf-8')
 # 1.18: updating your sheet script. While the sheet's script is older than the app, What's new (once), Settings → Backup
@@ -6,6 +6,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 # (iPhone, Android), and a public page, update/, with its own Copy button. Once the script says 118: up to date.
 import subprocess, time, json, tempfile, zlib, struct
 from playwright.sync_api import sync_playwright
+import _pre119  # 1.19: What's new and the past-entries card already seen
+
 def png(path, w=60, h=90):
   raw = b''.join(b'\x00' + b'\xff\xff\xff' * w for _ in range(h))
   chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
@@ -198,7 +200,8 @@ try:
     pg.goto(BASE + 'update/'); ok = wait_for(pg, "document.querySelector('#copy').textContent === 'Copy the script'")
     about = pg.inner_text('#about')
     lines = len((SCRIPT[:-1] if SCRIPT.endswith('\n') else SCRIPT).split('\n'))
-    check('the update page: Copy the script, with the version and length', ok and about == f'Sterling 1.18 · {lines:,} lines', about)
+    SV = int(re.search(r'var SCRIPT_V = (\d+)', open(os.path.join(APP, 'google-sheet', 'Code.gs'), encoding='utf-8').read()).group(1))
+    check('the update page: Copy the script, with the version and length', ok and about == f'Sterling 1.{SV - 100} · {lines:,} lines', about)
     check('…the three laptop steps and what happens after', all(x in pg.inner_text('main') for x in ['Extensions → Apps Script', 'paste (Ctrl+V or ⌘V)', 'New version', 'Not “New deployment”', 'Settings → Backup', '✓ Sheet script up to date']))
     shot(pg, 'page')
     pg.click('#copy'); pg.wait_for_timeout(300)

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.18.0';
+  const VERSION = '1.19.0';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -32,7 +32,9 @@
   let learn = load(K.l, {});
   { const cleaned = window.XT.cleanLearn(learn); if (Object.keys(cleaned).length !== Object.keys(learn).length) { learn = cleaned; settings.ctxAt = 0; try { localStorage.setItem(K.l, JSON.stringify(learn)); } catch (_) {} } }
   let queue = load(K.q, []);
+  let dataVer = 0; // 1.19: goes up with every saved change (the past-entries card works itself out again)
   function persist() {
+    dataVer++;
     try {
       localStorage.setItem(K.e, JSON.stringify(entries));
       localStorage.setItem(K.s, JSON.stringify(settings));
@@ -138,6 +140,7 @@
     misc: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
     income: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     investments: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    transfers: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
     loans: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
     tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>',
     travel: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>'
@@ -158,7 +161,8 @@
   const SPECIAL = {
     income: { label: 'Income', color: '#8FD8B4' },
     investments: { label: 'Investments', color: '#B9C2CC' },
-    loans: { label: 'Loans', color: '#F2C46D' }
+    loans: { label: 'Loans', color: '#F2C46D' },
+    transfers: { label: 'Not spending', color: '#9AA3AD' } // 1.19: card bills, EMIs, cash and wallets you'd log twice, and moves between your own accounts
   };
   const bucketInfo = id => bucketById(id) || SPECIAL[id] || { label: 'Misc', color: '#7D828A' };
 
@@ -244,6 +248,7 @@
     const title = e.title || e.note || cleanTitle(e.raw) || (LOAN_TYPES.includes(e.type) ? e.person : e.sub) || b.label;
     let sub;
     if (LOAN_TYPES.includes(e.type)) sub = `${TYPES[e.type].label}${e.person ? ' · ' + e.person : ''} · not spending`;
+    else if (e.type === 'transfer') sub = statusOf(e)[0];
     else if (e.type === 'refund') sub = `Refund · ${b.label}${e.sub ? ' · ' + e.sub : ''}`;
     else sub = `${b.label}${e.sub ? ' · ' + e.sub : ''}`;
     if (e.currency && e.currency !== HOME() && e.origAmount) sub += ` · ${fmtCur(e.currency, e.origAmount)}`;
@@ -254,7 +259,7 @@
     return `<div class="swipe${selIds ? ' picking' : ''}${picked ? ' picked' : ''}" data-sw="${esc(e.id)}"><div class="swacts"><button data-act="swbucket" data-id="${esc(e.id)}">${LOAN_TYPES.includes(e.type) || e.type === 'income' ? 'Edit' : 'Bucket'}</button><button data-act="swdel" data-id="${esc(e.id)}" class="del">Delete</button></div><button class="item" data-act="edit" data-id="${esc(e.id)}">
       ${selIds ? `<span class="selck" aria-hidden="true">${picked ? '✓' : ''}</span>` : ''}<div class="badge" style="background:${alpha(b.color, .14)}">${bicon(e.bucket, b.color, 18)}</div>
       <div class="grow"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>
-      <div class="num" style="color:${col};font-size:15px;white-space:nowrap">${sign}${money(e.amount)}</div></button></div>`;
+      ${e.type === 'transfer' ? `<div class="num" style="text-align:right;white-space:nowrap"><div class="muted" style="font-size:15px">${money(e.amount)}</div><div class="small muted" style="font-size:11px">Not in spending</div></div>` : `<div class="num" style="color:${col};font-size:15px;white-space:nowrap">${sign}${money(e.amount)}</div>`}</button></div>`;
   }
   function cleanTitle(raw) {
     if (!raw) return '';
@@ -463,9 +468,19 @@
       <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">Your ${MONTHS[Number(m.slice(5)) - 1]} recap is ready</span><span class="small muted">${money(r.spend)} spent${r.look.length ? ` · ${r.look.length} thing${r.look.length === 1 ? '' : 's'} worth a look` : ''}</span></span><span class="muted">${ICON.chev}</span></button>`;
   }
   const insightHtml = ins => ins ? `<div class="card row" style="gap:10px;align-items:flex-start"><span style="color:var(--plat)">✨</span><span style="font-size:14px;line-height:1.5">${esc(ins)}</span></div>` : '';
+  // 1.19: the recap lists what your answers left out, so a wrong one is one tap to fix
+  const LEFT_WHY = { 'Card bill': 'You’d already logged what you bought', EMI: 'You’d logged its full price when you bought it', Cash: 'You said you’d log what you buy with it', Wallet: 'You said you’d log what you buy with it' };
+  function leftOutHtml(m) {
+    const inM = e => e.date.slice(0, 7) === m, added = (layer && layer.added) || {};
+    const rows = entries.filter(e => inM(e) && ((e.type === 'transfer' && e.sub !== 'Between accounts') || added[e.id]));
+    const sav = entries.filter(e => inM(e) && e.type === 'investment').reduce((a, e) => a + e.amount, 0);
+    if (!rows.length && !sav) return '';
+    return `<div><h2>Left out of your spending</h2><div class="list" style="margin-top:10px">${rows.map(e => `<div class="item" style="gap:10px"><span class="grow" style="min-width:0"><span class="t" style="display:block">${esc(e.title || e.sub)}</span><span class="s" style="display:block;white-space:normal">${added[e.id] ? 'Added to your spending' : esc(LEFT_WHY[e.sub] || 'Not spending')}</span></span><span class="num">${money(e.amount)}</span><button class="btn ghost" data-act="${added[e.id] ? 'leftundo' : 'leftadd'}" data-id="${esc(e.id)}" style="width:auto;min-height:34px;padding:0 12px;font-size:13px;flex-shrink:0">${added[e.id] ? 'Undo' : 'Add it'}</button></div>`).join('')}${sav ? `<div class="item"><span class="grow"><span class="t" style="display:block">Savings and SIPs</span><span class="s">Saved and invested</span></span><span class="num">${money(sav)}</span></div>` : ''}</div>
+      <div class="small muted" style="margin-top:8px;line-height:1.5">Money moved between your own accounts isn't listed. It's never spending.</div></div>`;
+  }
   function openRecap(m) {
     const r = recapData(m);
-    layer = { kind: 'recap', m };
+    layer = { kind: 'recap', m, added: (layer && layer.kind === 'recap' && layer.m === m && layer.added) || {} };
     if (m === recapMonth() && settings.recapSeen !== m) { settings.recapSeen = m; persist(); }
     const diff = r.prevSpend > 0 ? Math.round((r.spend - r.prevSpend) / r.prevSpend * 100) : null;
     const prevName = MONTHS[Number(r.prev.slice(5)) - 1];
@@ -486,6 +501,7 @@
       <div id="recapInsight">${insightHtml(ins)}</div>
       <div><h2>Where it went</h2>
         ${r.top.length ? `<div class="col" style="gap:12px;margin-top:10px">${r.top.map(x => `<div><div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${x.color}"></span>${esc(x.label)}</span><span class="num">${money(x.total)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${x.total / maxT * 100}%;background:${x.color}"></i></div></div>`).join('')}</div>` : '<div class="small muted" style="margin-top:8px">No spending logged.</div>'}</div>
+      ${leftOutHtml(m)}
       <div><h2>Worth a look</h2>
         ${r.look.length ? `<div class="list" style="margin-top:10px">${r.look.map(x => `<div class="item small" style="line-height:1.45"><span style="color:var(--warn)">•</span><span class="grow" style="white-space:normal">${esc(x)}</span></div>`).join('')}</div>` : '<div class="card small muted" style="margin-top:10px">Nothing needs your attention.</div>'}</div>
       <div style="flex:1"></div>
@@ -1635,11 +1651,60 @@
     return askMoney([finishDraft(d, text)])[0];
   }
   // the app's part of reading an entry: the trip rule, split names, the rate, what needs a look
+  const FLOW_SUB = { bill: 'Card bill', emi: 'EMI', cash: 'Cash', wallet: 'Wallet' };
+  const flowKey = f => f.kind === 'emi' || f.kind === 'cash' ? f.kind : f.kind + ':' + (f.key || '');
+  // what you just tapped, kept for half an hour so re-typing the note or going back doesn't undo it
+  const flowPickMem = {};
+  const flowPicked = k => { const m = flowPickMem[k]; return m && Date.now() - m.at < 30 * 60000 ? m.v : null; };
+  // your tap, kept by the entry's title and amount, and by its title alone (for when you fix the amount)
+  const flowMemKey = (d, f, any) => flowKey(f) + '|' + (f.title || '') + '|' + (any ? '*' : (Number(d.amount) || 0));
+  const flowRemember = d => { if (d && d.flowAsk) { const m = { v: d.flowAsk.pick, at: Date.now() }; flowPickMem[flowMemKey(d, d.flowAsk)] = m; flowPickMem[flowMemKey(d, d.flowAsk, true)] = m; } };
+  function flowStart(d) {
+    const f = d.flow, ans = settings.flowAns || {}, k = flowKey(f);
+    const mem = flowPicked(flowMemKey(d, f)) || flowPicked(flowMemKey(d, f, true));
+    if (mem) { const r = flowStart0(d, f, ans, k); r.pick = mem; r.touched = true; return r; }
+    return flowStart0(d, f, ans, k);
+  }
+  function flowStart0(d, f, ans, k) {
+    if (f.kind === 'bill') {
+      const card = f.key && f.key !== 'card' ? String(f.key).replace(/\s+/g, '').toLowerCase() : '';
+      const lastBill = entries.filter(e => ((e.type === 'transfer' && e.sub === 'Card bill') || e.flowKind === 'bill') && (!card || String(e.title || '').replace(/\s+/g, '').toLowerCase().includes(card))).map(e => e.date).sort().pop() || null;
+      const from = lastBill || ymd(new Date(Date.now() - 30 * DAY));
+      const logged = round2(entries.filter(e => e.type === 'expense' && (!e.flowKind || e.flowKind === 'kept') && e.date > from && e.date <= todayYmd()).reduce((a, e) => a + e.amount, 0));
+      const amt = d.currency === HOME() ? d.amount : inHome(d);
+      const nudged = amt > 0 && logged < amt / 4;
+      return Object.assign({}, f, { pick: nudged ? 'no' : ans[k] === 'no' ? 'no' : 'yes', logged, since: lastBill ? 'since your last card bill' : 'in the last 30 days', nudged });
+    }
+    if (f.kind === 'emi') return Object.assign({}, f, { pick: ans[k] || 'no' });
+    return Object.assign({}, f, { pick: ans[k] || 'yes' });
+  }
+  // Yes: it's money you log again as you spend it, so it isn't spending. No: it's spending, in its own bucket.
+  // an EMI or a top-up you count as spending, with no clear bucket, still says "Not sure about the bucket" (bills and cash live in Misc)
+  const flowWarn = d => !!(d.flowAsk && d.type === 'expense' && (d.flowAsk.kind === 'emi' || d.flowAsk.kind === 'wallet') && d.bucket === 'misc' && d.confident === false);
+  function setFlow(d, v) {
+    const f = d.flowAsk; if (!f) return; f.pick = v === 'yes' ? 'yes' : 'no';
+    if (f.pick === 'yes') { d.type = 'transfer'; d.bucket = 'transfers'; d.sub = FLOW_SUB[f.kind] || 'Card bill'; }
+    else { d.type = 'expense'; d.bucket = f.bucket && bucketById(f.bucket) ? f.bucket : 'misc'; d.sub = f.bucket && bucketById(f.bucket) ? f.sub || null : null; }
+    d.choices = null; d.missing = null; d.warnBucket = flowWarn(d); d.split = null; d.splitN = null;
+    if (!d.tripTouched) d.tripTag = d.type === 'expense' ? !!d.flowTrip : false; // trip spending only when it's spending
+  }
   function finishDraft(d, text) {
+    // 1.19: on a trip, card bills, EMIs, wallet top-ups, savings and moves between your accounts are home money unless you name
+    // another; cash from an ATM is the trip's. Whether it's trip spending is worked out as if it were spending, for when you answer No.
+    let tripDone = false;
+    if (d.flow || d.flowSet) {
+      const ty = d.type; d.type = 'expense'; applyTripRule(d, text); d.type = ty; tripDone = true;
+      const kind = d.flow ? d.flow.kind : d.flowSet;
+      if (activeTrip() && kind !== 'cash' && !window.XT.detectCurrency(String(text || '').toLowerCase(), parseCtx().dollar)) { d.currency = HOME(); d.rate = 1; d.tripTag = false; }
+      d.flowTrip = !!d.tripTag;
+    }
+    if (d.flow && !d.flowAsk && (d.type === 'expense' || d.type === 'transfer')) { d.flowAsk = flowStart(d); setFlow(d, d.flowAsk.pick); } // 1.19
+    if (d.flowSet && !d.flowFixed) d.flowFixed = { type: d.type, bucket: d.bucket, sub: d.sub || null };
     d.suggested = { bucket: d.bucket, sub: d.sub || null };
-    applyTripRule(d, text);
+    if (!tripDone) applyTripRule(d, text); else if (d.type !== 'expense') d.tripTag = false;
     fillSplit(d);
     Object.assign(d, { rate: rateFor(d.currency) || null, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null, fromQuick: true });
+    if (d.flowAsk || d.flowSet) d.warnBucket = flowWarn(d); // 1.19: the note's answer decides the bucket
     if (d.math) d.mathOf = d.amount;
     wantRate(d);
     return d;
@@ -1654,7 +1719,7 @@
     if (list.length < 2) return [buildDraft(text)];
     parsedCat = null;
     // a total or a balance said with them starts out left out ("coffee 300 and cake 200, total 500"): Put back if it was spending
-    const ds = list.slice(0, 12).map(d => { d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, (d.part && d.part.text) || text); }); // 1.19: each entry's trip rule reads its own words
+    const ds = list.slice(0, 12).map(d => { if (d.part) d.part.at = d.part.i; d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, (d.part && d.part.text) || text); }); // 1.19: each entry's trip rule reads its own words
     // the same bucket and sub-bucket said together is one entry ("milk 60, bread 45, eggs 90"); "Make it 3 entries" brings the pieces back
     let g = X.groupMany ? X.groupMany(ds, text) : ds;
     const on = g.filter(d => !d.off); if (on.length === 1 && on[0].pieces && g.length > 1) g = on; // "..., total 195": the parts already add up to it
@@ -1705,7 +1770,7 @@
     const t = activeTrip(), from = t && t.currency ? t.currency : HOME(); // the money a note is read in when it doesn't say
     const byC = {};
     for (const d of list) {
-      if (!d || (d.type !== 'expense' && d.type !== 'refund') || d.fromScan || !d.away || !d.away.id || d.away.curSaid || d.currency !== from || !(d.amount > 0)) continue;
+      if (!d || (d.type !== 'expense' && d.type !== 'refund' && !d.flowAsk) || d.fromScan || !d.away || !d.away.id || d.away.curSaid || d.currency !== from || !(d.amount > 0)) continue;
       // the same money needs no question: your home off a trip, the trip's own country (or another country with its money) on one
       const c = countryById(d.away.id); if (!c || !c[2] || c[2] === from) continue;
       (byC[c[2]] = byC[c[2]] || []).push(d);
@@ -1900,12 +1965,21 @@
     if (!j || !j.ok || !Array.isArray(j.entries)) { if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); } return; }
     const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12);
     if (!es.length || !X.AI.amountsOk(text, es.map(e => e.amount), draftCtx())) return; // an amount that isn't in your words: ignore Gemini
+    const used = new Set();
     const gd = es.map((e, i) => {
       const d = buildDraft(text); d.amount = e.amount; d.math = null; d.mathOf = null; d.warnAmount = false; d.pieces = null; d.ask = null;
       // 1.19: the place and money come from the rules' entry with this amount ("Japan trip 200" is in Japan, the EMI isn't), not from the whole note
-      const twin = list.find(x => !x.ph && Math.abs((x.amount || 0) - e.amount) < 0.005);
-      if (twin) { for (const k of ['away', 'curAsk', 'currency', 'rate', 'where', 'tripTag', 'tripTouched']) d[k] = twin[k] && typeof twin[k] === 'object' ? Object.assign({}, twin[k]) : twin[k]; }
-      else { d.away = null; d.curAsk = null; if (!activeTrip()) { d.currency = HOME(); d.rate = 1; } }
+      const twin = list.find(x => !x.ph && !used.has(x) && Math.abs((x.amount || 0) - e.amount) < 0.005); if (twin) used.add(twin);
+      const tk = twin && (twin.flowAsk ? twin.flowAsk.kind : twin.flowSet || null), gf = X.flowOf([e.title, e.note].filter(Boolean).join(' '));
+      const sameKind = !!twin && (!tk || (gf && gf.kind === tk) || e.type === 'transfer' || (tk === 'savings' && e.type === 'investment'));
+      const clearFlow = () => { d.flow = null; d.flowAsk = null; d.flowSet = false; d.flowFixed = null; d.flowTrip = false; if (d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings')) { d.type = 'expense'; d.bucket = 'misc'; d.sub = null; } };
+      d.flowTwin = twin || null;
+      if (twin) {
+        for (const k of ['away', 'curAsk', 'currency', 'rate', 'where', 'tripTag', 'tripTouched']) d[k] = twin[k] && typeof twin[k] === 'object' ? Object.assign({}, twin[k]) : twin[k];
+        if (sameKind && tk) for (const k of ['flow', 'flowAsk', 'flowSet', 'flowFixed', 'flowTrip', 'type', 'bucket', 'sub']) d[k] = twin[k] && typeof twin[k] === 'object' ? Object.assign({}, twin[k]) : twin[k];
+        else clearFlow();
+      }
+      else { d.away = null; d.curAsk = null; clearFlow(); if (!activeTrip()) { d.currency = HOME(); d.rate = 1; } }
       // each entry is sorted by its own words first ("Cab to office"), not by the whole note; Gemini's bucket then applies as usual
       const own = X.classifyExpense(String(e.title || '').toLowerCase()); if (own && own[0] && (d.type === 'expense' || d.type === 'refund')) { d.bucket = own[0]; d.sub = own[1] || null; }
       if (e.currency && /^[A-Z]{3}$/.test(e.currency) && e.currency !== d.currency) { d.currency = e.currency; d.rate = d.currency === HOME() ? 1 : rateFor(d.currency) || null; }
@@ -1941,7 +2015,7 @@
   function askAnswer(theirs) {
     if (quickMany && quickMany.ask) {
       const t = quickMany.ask.theirs; quickMany.ask = null;
-      if (theirs) { t.forEach(d => { if (!(d.rate > 0)) { d.rateLook = null; wantRate(d); } }); if (t.length > 1) { quickMany = t; quickDraft = t[0]; } else { quickMany = null; quickDraft = t[0]; } }
+      if (theirs) { t.forEach(d => { if (!(d.rate > 0)) { d.rateLook = null; wantRate(d); } if (d.flowAsk && d.flowTwin && d.flowTwin.flowAsk) { setFlow(d, d.flowTwin.flowAsk.pick); d.flowAsk.touched = !!d.flowTwin.flowAsk.touched; } }); if (t.length > 1) { quickMany = t; quickDraft = t[0]; } else { quickMany = null; quickDraft = t[0]; } }
       renderQuick(quickDraft); return;
     }
     const d = quickDraft; if (!d || !d.ask) return;
@@ -1949,7 +2023,8 @@
     d.ask = null; renderQuick(d);
   }
   function aiMerge(d, a) {
-    if (a.type && TYPES[a.type]) d.type = a.type;
+    const keepFlow = d.flowAsk ? { t: d.title } : null; // 1.19: your answer in the yellow note decides; Gemini can't undo it
+    if (a.type && TYPES[a.type] && !(a.type === 'transfer' && !d.flowAsk && !d.flowSet) && !(a.type === 'investment' && a.sub === 'Savings' && d.flowSet !== 'savings' && d.type !== 'investment') && !d.flowAsk && !(d.flowSet && a.type !== d.type)) d.type = a.type;
     if (d.amount == null && typeof a.amount === 'number' && a.amount > 0) { d.amount = a.amount; d.warnAmount = false; }
     if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
     if (d.type === 'expense' || d.type === 'refund') {
@@ -1974,13 +2049,16 @@
     if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
     if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
     if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
-    if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.tripTouched && !d.curAsk && !(d.where && d.where.pick) && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
+    if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.flowAsk && !d.flowSet && !d.tripTouched && !d.curAsk && !(d.where && d.where.pick) && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
       d.tripTag = a.tripRelated;
       if (!a.tripRelated && d.currency !== HOME()) { d.currency = HOME(); d.rate = 1; }
       if (a.tripRelated && d.currency === HOME()) { d.currency = activeTrip().currency; d.rate = rateFor(d.currency) || null; wantRate(d); }
     }
     // where it was spent: Gemini can spot a trip the rules missed, and the right local dollar
     if (!activeTrip() && (d.type === 'expense' || d.type === 'refund')) aiAway(d, a);
+    if (keepFlow && (d.flowAsk.kind === 'emi' || d.flowAsk.kind === 'wallet') && (!d.flowAsk.bucket || d.flowAsk.bucket === 'misc') && bucketById(d.bucket) && !/^(misc|transfers|investments|income|loans)$/.test(d.bucket)) { d.flowAsk.bucket = d.bucket; d.flowAsk.sub = d.sub; d.confident = true; } // Gemini's bucket for when it's spending
+    if (keepFlow) { setFlow(d, d.flowAsk.pick); if (!d.titleEdited) d.title = d.flowAsk.title || keepFlow.t || d.title; }
+    else if (d.flowSet && d.flowFixed) { d.type = d.flowFixed.type; d.bucket = d.flowFixed.bucket; d.sub = d.flowFixed.sub; }
     d.ai = true; d.suggested = { bucket: d.bucket, sub: d.sub || null };
   }
   function aiAway(d, a) {
@@ -2049,10 +2127,22 @@
     if (layer && layer.kind === 'review') { openReview(); const b = $('#splitBox'); if (b) b.scrollIntoView({ block: 'nearest' }); }
     else if (quickDraft) renderQuick(quickDraft);
   }
+  // 1.19: the yellow note for a card bill, an EMI, cash or a wallet: on the card, or under its own row in a list
+  function flowBox(d, i, name) {
+    const f = d && d.flowAsk; if (!f || d.off || d.ph) return '';
+    const a = d.amount == null ? '' : d.currency !== HOME() ? fmtCur(d.currency, d.amount) : money2(d.amount);
+    const it = String(f.item || ''), itl = it.length > 1 && it[1] === it[1].toLowerCase() ? it[0].toLowerCase() + it.slice(1) : it;
+    const Q = { bill: 'Did you already log what you bought with this card?', emi: it ? `Did you log the ${esc(itl)}’s full price when you bought it?` : 'Did you log the full price when you bought it?', cash: 'Will you log what you buy with this cash?', wallet: `Will you log what you buy with ${esc(it || 'this wallet')}?` }[f.kind];
+    const Y = { bill: 'Leave the bill out of my spending', emi: 'Leave this EMI out of my spending', cash: 'Only what I buy with it goes in my spending', wallet: 'Only what I buy with it goes in my spending' }[f.kind];
+    const N = (f.kind === 'cash' || f.kind === 'wallet') ? `Add ${a} to my spending now` : `Add ${a} to my spending`;
+    const why = f.kind === 'bill' ? `<div class="small" style="color:#E9DDBF;line-height:1.5;margin:-2px 0 4px">You’ve logged ${f.nudged && f.pick === 'no' && !f.touched ? 'only ' : ''}${money2(f.logged || 0)} ${f.since}.</div>` : '';
+    const opt = (v, b, sub) => `<button class="askopt${f.pick === v ? ' on' : ''}" data-act="flowpick" data-i="${i}" data-v="${v}" aria-pressed="${f.pick === v}"><b>${b}</b><span>${sub}</span></button>`;
+    return `<div class="askbox flowbox" role="group" aria-label="${Q}">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${Q}</div>${why}${opt('yes', 'Yes', Y)}${opt('no', 'No', N)}</div>`;
+  }
   function renderQuick(d) {
     const qp = $('#quickPreview'); if (!qp) return;
     if (quickMany) { renderMany(quickMany); return; }
-    const st = STATUS[d.type]; const bi = bucketInfo(d.bucket);
+    const st = statusOf(d); const bi = bucketInfo(d.bucket);
     const wait = whereWait(d); // a bill that doesn't show its currency: no money sign until you say where it's from
     const amt = d.amount == null ? '<span style="color:var(--warn)">No amount heard</span>' : wait ? plainAmt(d.amount) : (d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? ` <span class="muted small">≈ ${fmtCur(HOME(), d.amount * d.rate)}</span>` : ''}` : money(d.amount));
     // 1.18: no rate yet: say so under the amount (never a made-up 1:1 figure)
@@ -2067,7 +2157,7 @@
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
     const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
     const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
-    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}${flowBox(d, -1)}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -2123,10 +2213,10 @@
       const amt = d.amount == null ? '<span style="color:var(--warn)">—</span>' : whereWait(d) ? plainAmt(d.amount) : d.currency !== HOME() ? `${fmtCur(d.currency, d.amount)}${d.rate > 0 ? `<span class="muted"> ≈ ${money(d.amount * d.rate)}</span>` : ''}` : money(d.amount);
       if (d.off) return `<div class="mrow off">${thumb(sj(d))}<span class="grow small muted">Left out · ${esc(d.part && d.part.skip === 'total' ? 'Total' : d.part && d.part.skip === 'balance' ? 'Balance' : d.title || 'Entry ' + (i + 1))} · ${amt}${d.offWhy ? `<span class="s" style="color:var(--warn)">${esc(d.offWhy)}</span>` : ''}</span><button class="btn ghost" data-act="manyput" data-i="${i}">Put back</button></div>`;
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
-      const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
+      const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings') ? esc(statusOf(d)[0]) : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
           <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
-          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>`;
+          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
     }).join('');
     const lead = on.find(d => d.away) || {};
     qp.innerHTML = `<div class="card manycard">${askBox(list)}${whereAsk(list)}${moneyAsk(list)}
@@ -2153,6 +2243,15 @@
     const list = (quickMany || []).filter(d => !d.off); if (!list.length) return;
     const b = $('#say'); const text = b ? b.value.trim() : list[0].raw || '';
     const one = buildDraft(text);
+    // 1.19: only rows of the same kind (two card bills) keep the note; otherwise the joined entry is spending
+    const kinds = new Set(list.map(d => d.flowAsk ? 'f:' + d.flowAsk.kind : d.flowSet ? 's:' + d.flowSet : '-'));
+    const k0 = [...kinds][0];
+    if (kinds.size === 1 && k0.startsWith('s:') && one.flowSet !== list[0].flowSet) { one.type = list[0].type; one.bucket = list[0].bucket; one.sub = list[0].sub; one.flowSet = list[0].flowSet; one.flowFixed = list[0].flowFixed ? Object.assign({}, list[0].flowFixed) : null; one.flow = null; one.flowAsk = null; one.warnBucket = false; }
+    if (kinds.size === 1 && k0.startsWith('f:') && !(one.flowAsk && 'f:' + one.flowAsk.kind === k0)) { one.flow = list[0].flow; one.flowAsk = Object.assign({}, list[0].flowAsk); one.flowSet = false; }
+    if (kinds.size > 1 || kinds.has('-') || !(one.flowAsk || one.flowSet)) {
+      one.flow = null; one.flowAsk = null; one.flowSet = false; one.flowFixed = null;
+      if (one.type === 'transfer' || (one.type === 'investment' && one.sub === 'Savings')) { one.type = 'expense'; const c = window.XT.classifyExpense(text.toLowerCase()); one.bucket = c[0]; one.sub = c[1] || null; one.warnBucket = one.bucket === 'misc'; }
+    } else if (one.flowAsk) { const picks = new Set(list.map(d => d.flowAsk && d.flowAsk.pick)); setFlow(one, picks.size === 1 && list[0].flowAsk ? list[0].flowAsk.pick : 'no'); one.flowAsk.touched = picks.size === 1 && list.every(d => d.flowAsk && d.flowAsk.touched); }
     const same = list.every(d => d.currency === list[0].currency);
     if (same) { one.currency = list[0].currency; one.rate = list[0].rate || rateFor(one.currency) || null; one.amount = round2(list.reduce((a, d) => a + (d.amount || 0), 0)); one.math = list.map(d => String(d.amount || 0)).join(' + '); one.mathOf = one.amount; }
     else { const v = list.map(inHome); if (v.some(x => x == null)) { snack('Add the rates first, then join them', 'warn'); return; } one.currency = HOME(); one.rate = 1; one.amount = round2(v.reduce((a, x) => a + x, 0)); one.math = null; one.curAsk = null; }
@@ -2226,14 +2325,18 @@
     lent: ['Loan · not spending', 'var(--warn)', '#4A3E26'],
     borrowed: ['Loan · not income', 'var(--warn)', '#4A3E26'],
     repaid_to_me: ['Repayment · net zero', 'var(--good)', '#23402F'],
-    repaid_by_me: ['Repayment · net zero', 'var(--good)', '#23402F']
+    repaid_by_me: ['Repayment · net zero', 'var(--good)', '#23402F'],
+    transfer: ['Not spending', '#C9CDD2', 'var(--line)']
   };
+  // 1.19: "Card bill · not spending", "Savings · not spending"
+  const statusOf = d => d.type === 'transfer' ? [(d.sub === 'Between accounts' ? 'Transfer' : d.sub || 'Transfer') + ' · not spending', '#C9CDD2', 'var(--line)']
+    : d.type === 'investment' && d.sub === 'Savings' ? ['Savings · not spending', '#C9CDD2', 'var(--line)'] : STATUS[d.type];
   function openReview() {
     layer = { kind: 'review' }; deleteArmed = false;
     const d = draft;
     // a row of a list: describe() reads its own words. A joined entry's title, or one Gemini wrote, stays unless the kind changed
     const keepTitle = (d.pieces && d.titleFor === d.type) || (d.aiTitle && d.aiTitle === d.type);
-    if (d.raw && !d.titleEdited && !keepTitle) d.title = window.XT.describe(d.raw, d).title; const st = STATUS[d.type];
+    if (d.raw && !d.titleEdited && !keepTitle) d.title = window.XT.describe(d.raw, d).title; const st = statusOf(d);
     const typeChips = Object.keys(TYPES).map(k => `<button class="${d.type === k ? 'on' : ''}" data-act="dtype" data-t="${k}">${TYPES[k].label}</button>`).join('');
     const pl = people();
     let fields = '';
@@ -2244,6 +2347,8 @@
       fields += `<div class="field ${d.warnBucket ? 'warn' : ''}"><label>Source</label><button class="val" data-act="picker">${esc(d.sub || 'Choose')}<span class="muted">${ICON.chev}</span></button></div>`;
     } else if (d.type === 'investment') {
       fields += `<div class="field"><label>Kind</label><select id="f_sub">${INVEST_SUBS.map(s => `<option ${d.sub === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+    } else if (d.type === 'transfer') {
+      fields += `<div class="field"><label>Kind</label><select id="f_sub">${window.XT.TRANSFER_SUBS.map(s => `<option ${d.sub === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
     } else {
       fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
     }
@@ -2321,9 +2426,14 @@
   function changeType(t) {
     readFields();
     const prev = draft.type; draft.type = t;
+    if (draft.flowAsk && prev !== t) { // 1.19
+      if (t === 'expense') { setFlow(draft, 'no'); draft.flowAsk.touched = true; flowRemember(draft); if (prev !== t) openReview(); return; }
+      if (t === 'transfer') { draft.flowAsk.touched = true; draft.flowAsk.pick = 'yes'; flowRemember(draft); } else draft.flowAsk = null;
+    }
     if (LOAN_TYPES.includes(t)) { draft.bucket = 'loans'; draft.sub = null; draft.warnPerson = !draft.person; }
     else if (t === 'income') { draft.bucket = 'income'; if (!settings.incomeSources.includes(draft.sub)) draft.sub = settings.incomeSources[0] || 'Other'; }
     else if (t === 'investment') { draft.bucket = 'investments'; if (!INVEST_SUBS.includes(draft.sub)) draft.sub = INVEST_SUBS[0]; }
+    else if (t === 'transfer') { draft.bucket = 'transfers'; if (!window.XT.TRANSFER_SUBS.includes(draft.sub)) draft.sub = (draft.flowAsk && FLOW_SUB[draft.flowAsk.kind]) || 'Between accounts'; if (draft.flowAsk) draft.flowAsk.pick = 'yes'; }
     else if (!bucketById(draft.bucket)) {
       // back to expense/refund: re-classify from words
       const said = (draft.part && draft.part.text) || draft.raw || ''; // a row of a list: only its own words
@@ -2361,6 +2471,11 @@
       bucket: d.bucket, sub: d.sub || null, person: LOAN_TYPES.includes(d.type) ? d.person : null, title: d.title || window.XT.describe('', d).title, note: d.note || '', createdAt: old ? old.createdAt : Date.now(), group: old ? old.group || null : null, splitTotal: null
     };
     if (old && old.splitTotal && !old.splitN && old.type === 'expense' && e.type === 'expense' && Math.abs(old.amount - inr) < 0.01) e.splitTotal = old.splitTotal;
+    // 1.19: the yellow note's answer: remembered for next time, and the bill marked so it isn't counted as "logged since"
+    if (d.flowAsk && (e.type === 'transfer' || e.type === 'expense')) { if (!editId && (d.flowAsk.touched || !d.flowAsk.nudged)) settings.flowAns = Object.assign({}, settings.flowAns, { [flowKey(d.flowAsk)]: d.flowAsk.pick }); for (const k of Object.keys(flowPickMem)) if (k.startsWith(flowKey(d.flowAsk) + '|')) delete flowPickMem[k]; e.flowKind = d.flowAsk.kind; }
+    else if (d.flowSet && ((d.flowSet === 'savings' && e.type === 'investment') || (d.flowSet === 'account' && e.type === 'transfer'))) e.flowKind = d.flowSet;
+    else if (old && old.flowKind && (e.type === 'transfer' || e.type === 'expense' || (e.type === 'investment' && old.flowKind === 'savings'))) e.flowKind = old.flowKind;
+    else if ((d.flowSet || d.flow) && e.type === 'expense' && !e.flowKind) e.flowKind = 'kept';
     let out = [e];
     // editing a group split: its old who-owes-whom entries are replaced by the new ones (repayments stay)
     const oldLinked = old && old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== old.id && (x.type === 'lent' || x.type === 'borrowed')) : [];
@@ -2985,6 +3100,11 @@
     return L.map(([a, b]) => `<div class="field" style="flex-direction:column;align-items:flex-start;gap:2px"><span>${a}</span><span class="small muted">${b}</span></div>`).join('');
   }
   // 1.18: kept short, with a thank-you at the top. A phone that skipped 1.17 also gets 1.17's bucket question below it.
+  // 1.19 first; what 1.18 brought shows too if you skipped it
+  const WHATS_NEW_119 = [
+    ['⇄', 'Card bills, EMIs and cash', 'Sterling asks if you already logged what you bought with them, so nothing counts twice.'],
+    ['✓', 'Many small fixes', 'A place you say for one entry now stays with that entry.']
+  ];
   const WHATS_NEW = [
     ['+', 'Say a few things at once', '“Coffee 200 and cab 300” makes two entries.'],
     ['▦', 'Scan up to 10 bills in one go', ''],
@@ -2995,8 +3115,8 @@
     layer = { kind: 'whatsnew', plan: !!p };
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
-      <div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>
-      <div class="list">${WHATS_NEW.map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
+      ${settings.seen118 ? '' : `<div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
+      <div class="list">${(settings.seen119 ? [] : WHATS_NEW_119).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
       ${scriptOld() ? `<div class="card" id="wnScript" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">One small update for your Google Sheet</div>
         <div class="small muted" style="margin-top:4px;line-height:1.5">It adds ${scriptGains()}. Everything works without it. About 3 minutes, on a laptop.</div>
         <button class="btn ghost" data-act="scripthelp" data-from="whatsnew" style="margin-top:12px;min-height:42px;font-size:14px">Show me how</button></div>` : ''}
@@ -3067,7 +3187,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if ((settings.seen117 && settings.seen118) || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118 && settings.seen119) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -3162,7 +3282,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen119past = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -3240,7 +3360,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz() };
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {} };
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -3303,7 +3423,8 @@
     return { id: String(e.id).slice(0, 60), date: e.date, type: e.type, amount: e.amount, currency: /^[A-Z]{3}$/.test(e.currency || '') ? e.currency : HOME(), origAmount: typeof e.origAmount === 'number' ? e.origAmount : null, rate: typeof e.rate === 'number' ? e.rate : null,
       trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
       createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null,
-      splitN: Number.isInteger(e.splitN) && e.splitN >= 2 && e.splitN <= 30 ? e.splitN : null, paidBy: t(e.paidBy, 60), splitOrig: typeof e.splitOrig === 'number' ? e.splitOrig : null };
+      splitN: Number.isInteger(e.splitN) && e.splitN >= 2 && e.splitN <= 30 ? e.splitN : null, paidBy: t(e.paidBy, 60), splitOrig: typeof e.splitOrig === 'number' ? e.splitOrig : null,
+      flowKind: /^(bill|emi|cash|wallet|savings|account|kept)$/.test(e.flowKind || '') ? e.flowKind : null };
   }
   // compare two copies of an entry, ignoring when they were first saved
   const entryKey = e => { const c = cleanEntry(e); delete c.createdAt; return JSON.stringify(c); };
@@ -3325,7 +3446,20 @@
     let n = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i]; const rem = remote.get(e.id);
-      if (rem && !pending.has(e.id) && entryKey(rem) !== entryKey(e)) { entries[i] = cleanEntry(rem); n++; }
+      if (rem && settings.flowGuard && settings.flowGuard[e.id] && rem.flowKind && rem.flowKind === e.flowKind) { // the sheet has ours now: the count stays, so an old phone can't make it go round for ever
+        const w = settings.flowGuard[e.id]; if (!w.ok) w.ok = Date.now(); else if (Date.now() - w.ok > 7 * 864e5) delete settings.flowGuard[e.id];
+      }
+      if (rem && !pending.has(e.id) && entryKey(rem) !== entryKey(e)) {
+        // 1.19: a phone still on 1.18 drops "not spending" entries it can't read and sends back its old spending copy; keep ours
+        if (e.flowKind && e.flowKind !== 'kept' && (e.type === 'transfer' || e.type === 'investment') && rem.type === 'expense' && !rem.flowKind && Math.abs(rem.amount - e.amount) < 0.005 && rem.date === e.date) {
+          // sent back a few times, ten minutes apart; then it says why
+          const g = settings.flowGuard = settings.flowGuard || {}, w = g[e.id] || { n: 0, at: 0 };
+          if (w.n < 5 && Date.now() - w.at > 10 * 60000) { g[e.id] = { n: w.n + 1, at: Date.now() }; enqueue({ op: 'upsert', id: e.id, entry: e }, true); }
+          else if (w.n >= 5) { if (Date.now() - w.at > 864e5) { g[e.id] = { n: w.n + 1, at: Date.now() }; enqueue({ op: 'upsert', id: e.id, entry: e }, true); } setIssue('info', 'Another phone on your sheet still has the old Sterling, so some card bills and cash went back into spending there. Open Sterling on that phone to update it.'); }
+          continue;
+        }
+        entries[i] = cleanEntry(rem); n++;
+      }
     }
     const have = new Set(entries.map(e => e.id));
     for (const [id, e] of remote) if (!have.has(id) && !pending.has(id)) { entries.push(cleanEntry(e)); n++; }
@@ -3515,6 +3649,53 @@
   let issue = null;
   function setIssue(kind, msg, act, label) { issue = { kind, msg, act: act || null, label: label || null, hidden: false }; if (!layer) render(); }
   function clearIssue(kind) { if (issue && (!kind || issue.kind === kind)) { issue = null; if (!layer) render(); } }
+  // 1.19: entries logged before the notes existed that look like card bills, EMIs, cash, wallets, savings or moves between your accounts. Shown once.
+  function pastFlows() {
+    if (settings.seen119past || !entries.length) return [];
+    if (!settings.at119) settings.at119 = Date.now(); // entries made from here on are answered while saving
+    if (pastFlows.ver === dataVer && pastFlows.v) return pastFlows.v;
+    const X = window.XT, out = [], fl = new Map(), byMonth = {};
+    for (const e of entries) if (e.type === 'expense') { const said = e.raw && /\d/.test(e.raw) ? e.raw : [e.title, e.amount].filter(Boolean).join(' '); let f = e.flowKind === 'kept' ? null : e.flowKind ? { kind: e.flowKind } : X.flowGuard(X.flowOf(said, people()), { type: 'expense', bucket: e.bucket, confident: true }, said); fl.set(e.id, f); if (!f) { const mo = e.date.slice(0, 7); byMonth[mo] = (byMonth[mo] || 0) + e.amount; } }
+    for (const e of entries) {
+      if (e.type !== 'expense' || e.flowKind || e.group || (e.createdAt || 0) >= settings.at119) continue;
+      const f = fl.get(e.id); if (!f || f.kind === 'other') continue;
+      let tick = false, why = '';
+      if (f.kind === 'bill') { const mo = e.date.slice(0, 7); const logged = round2(byMonth[mo] || 0); tick = logged >= e.amount / 4; why = tick ? `You logged ${money(logged)} that month, so it’s ticked` : `You logged only ${money(logged)} that month, so it isn’t ticked`; }
+      else if (f.kind === 'emi') why = 'Tick it if you logged its full price when you bought it';
+      else if (f.kind === 'cash' || f.kind === 'wallet') why = 'Tick it if you log what you buy with it';
+      else if (f.kind === 'savings') { tick = true; why = 'Moved to Investments as “Savings”'; }
+      else if (f.kind === 'account') { tick = true; why = 'Money moved between your own accounts'; }
+      const to = f.kind === 'savings' ? 'Savings · not spending' : f.kind === 'account' ? 'Transfer · not spending' : (FLOW_SUB[f.kind] || 'Card bill') + ' · not spending';
+      out.push({ e, f, tick, why, to });
+    }
+    pastFlows.ver = dataVer; pastFlows.v = out.sort((a, b) => b.e.date.localeCompare(a.e.date)).slice(0, 30);
+    return pastFlows.v;
+  }
+  const pastKinds = list => { const k = [...new Set(list.map(x => ({ bill: 'Card bills', emi: 'EMIs', cash: 'cash', wallet: 'wallets', savings: 'savings', account: 'transfers' })[x.f.kind]))]; return k.length > 1 ? k.slice(0, -1).join(', ') + ' and ' + k[k.length - 1] : k[0]; };
+  function openPast() {
+    const list = pastFlows(); if (!list.length) return;
+    const sel = Object.fromEntries(list.map(x => [x.e.id, x.tick]));
+    const n = list.filter(x => sel[x.e.id]).length;
+    showSheet(`<div class="grab"></div><h1 style="font-size:18px">Take these out of your spending?</h1>
+      <div class="small muted" style="margin-top:-6px;line-height:1.5">Ticked ones stop adding to your spending. You can change any of them later.</div>
+      <div class="list">${list.map(x => `<label class="field" style="gap:10px;align-items:flex-start"><input type="checkbox" data-pastck="${esc(x.e.id)}" ${sel[x.e.id] ? 'checked' : ''} style="width:20px;height:20px;margin-top:2px;flex-shrink:0"><span style="flex:1;min-width:0"><span style="display:block">${esc(x.e.title || 'Entry')} · ${esc(dayLabel(x.e.date))} · ${money(x.e.amount)}</span><span class="small muted" style="display:block;line-height:1.45">${esc(x.why)}<br>Becomes: ${esc(x.to)}</span></span></label>`).join('')}</div>
+      <button class="btn" data-act="pastmove" id="pastmove" ${n ? '' : 'disabled style="opacity:.4"'}>${n ? `Take ${n} out of spending` : 'Nothing ticked'}</button>
+      <button class="btn ghost" data-act="pastleave">Leave them all</button>`);
+    const sh = $('#pickerSheet'); if (sh) sh.addEventListener('change', () => { const k = sh.querySelectorAll('[data-pastck]:checked').length, b = $('#pastmove'); if (b) { b.disabled = !k; b.style.opacity = k ? '' : '.4'; b.textContent = k ? `Take ${k} out of spending` : 'Nothing ticked'; } });
+  }
+  function movePast() {
+    const list = pastFlows(), sel = {}, was = [];
+    document.querySelectorAll('[data-pastck]').forEach(c => { sel[c.dataset.pastck] = c.checked; });
+    for (const x of list) if (sel[x.e.id]) {
+      const e = entries.find(y => y.id === x.e.id); if (!e || e.type !== 'expense') continue; was.push(JSON.parse(JSON.stringify(e)));
+      if (x.f.kind === 'savings') { e.type = 'investment'; e.bucket = 'investments'; e.sub = 'Savings'; e.flowKind = 'savings'; }
+      else if (x.f.kind === 'account') { e.type = 'transfer'; e.bucket = 'transfers'; e.sub = 'Between accounts'; e.flowKind = 'account'; }
+      else { e.type = 'transfer'; e.bucket = 'transfers'; e.sub = FLOW_SUB[x.f.kind]; e.flowKind = x.f.kind; }
+      e.split = undefined; enqueue({ op: 'upsert', id: e.id, entry: e });
+    }
+    settings.seen119past = true; pastFlows.v = null; persist(); closePicker(); render(); sync(false);
+    if (was.length) { setUndo(() => { for (const o of was) upsert(Object.assign(o, { flowKind: 'kept' })); settings.seen119past = true; }); toast('Taken out of your spending', true); }
+  }
   function homeCards() {
     let out = '';
     const w = settings.welcome; const wt = w && tripById(w.trip);
@@ -3523,6 +3704,7 @@
       out += `<div class="card col" style="gap:10px;border-color:#2C3E52;background:#111A24"><div class="between" style="align-items:flex-start;gap:10px"><div><div style="font-weight:600;color:#CFE3F7">✈ Welcome back from ${esc(wt.place || wt.country)}</div><div class="small muted" style="margin-top:4px">${money(tripSpend(wt.id))} spent${owed ? ` · ${owed} ${owed === 1 ? 'person' : 'people'} to settle up with` : ''}</div></div><button class="iconbtn" data-act="welcomex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>
         <div class="row" style="gap:8px"><button class="btn" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">See the trip</button>${owed ? `<button class="btn ghost" data-act="tripopen" data-id="${esc(wt.id)}" style="flex:1;min-height:42px;font-size:14px">Settle up</button>` : ''}</div></div>`;
     }
+    const past = pastFlows(); if (past.length) out += `<button class="card row" data-act="pastopen" style="gap:12px;width:100%;text-align:left;background:#111A24;border-color:#2C3E52;padding:12px 14px;color:#CFE3F7"><span style="font-size:18px" aria-hidden="true">⇄</span><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">${plural(past.length, 'past entry', 'past entries')} may not be spending</span><span class="small muted">${esc(pastKinds(past))} · ${money(past.reduce((a, x) => a + x.e.amount, 0))} · Review</span></span><span style="color:#9CC3E8">›</span></button>`;
     if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
     return out;
   }
@@ -3536,9 +3718,9 @@
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; settings.seen118 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; persist(); closeLayer(); render(); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -3569,6 +3751,12 @@
         if (d) { setWhere(d, el.dataset.w); renderQuick(quickDraft); }
         break;
       }
+      case 'pastopen': openPast(); break;
+      case 'pastmove': movePast(); break;
+      case 'pastleave': settings.seen119past = true; pastFlows.v = null; persist(); closePicker(); render(); toast('Left as they were'); break;
+      case 'leftadd': { const e = entries.find(x => x.id === el.dataset.id); if (e && e.type === 'transfer' && layer && layer.kind === 'recap') { layer.added[e.id] = e.sub; e.type = 'expense'; e.bucket = 'misc'; e.sub = null; if (settings.recapInsight) delete settings.recapInsight[layer.m]; enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(false); openRecap(layer.m); } break; }
+      case 'leftundo': { const e = entries.find(x => x.id === el.dataset.id); if (e && layer && layer.kind === 'recap' && layer.added[e.id]) { e.type = 'transfer'; e.bucket = 'transfers'; e.sub = layer.added[e.id]; delete layer.added[e.id]; if (settings.recapInsight) delete settings.recapInsight[layer.m]; enqueue({ op: 'upsert', id: e.id, entry: e }); persist(); sync(false); openRecap(layer.m); } break; }
+      case 'flowpick': { const i = Number(el.dataset.i); const d = i >= 0 ? quickMany && quickMany[i] : quickDraft; if (d && d.flowAsk) { setFlow(d, el.dataset.v); d.flowAsk.touched = true; flowRemember(d); d.titleEdited = d.titleEdited || false; renderQuick(quickDraft); } break; }
       case 'curpick': { const c = el.dataset.c, l = el.dataset.l; const rs = (quickMany || (quickDraft ? [quickDraft] : [])).filter(d => d.curAsk && (!l || d.curAsk.local === l)); rs.forEach(d => setMoney(d, c)); if (rs[0]) curPickMem = { local: rs[0].curAsk.local, sel: c, at: Date.now() }; if (quickDraft) renderQuick(quickDraft); break; }
       case 'askkeep': askAnswer(false); break;
       case 'scanretry': { const j = scanJobs.find(x => x.n === Number(el.dataset.n)); if (j) { const was = scanStop; scanJobs.forEach(x => { if (x === j || (was && x.state === 'fail' && x.err === was)) { x.state = 'wait'; x.err = null; } }); scanStop = null; scanList(); pumpScans(); } break; }
@@ -3819,7 +4007,7 @@
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'scripthelp': {
         const from = el.dataset.from || '';
-        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; if (!layer.plan) settings.seen117 = true; persist(); }
         if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
         closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
       }

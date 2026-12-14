@@ -6,6 +6,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 # with your settings right after you update the script, and again whenever your buckets change.
 import subprocess, time, json, tempfile, zlib, struct
 from playwright.sync_api import sync_playwright
+import _pre119  # 1.19: What's new and the past-entries card already seen
+
 def png(path, w=60, h=90):
   raw = b''.join(b'\x00' + b'\xff\xff\xff' * w for _ in range(h))
   chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)

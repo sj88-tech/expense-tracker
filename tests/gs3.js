@@ -40,4 +40,14 @@ r = P({ say: 'grab 12' });
 ck('Singapore home: "grab 12" is SGD 12', r.ok && /^SGD 12 · /.test(r.summary), r);
 r = P({ say: '20 euros souvenir' });
 ck('Singapore home, no euro rate: Siri says so', !r.ok && /EUR rate/.test(r.summary), r);
+// 1.19: Siri uses the answer you last gave in the app for that card; with none it counts as spending; moves say "not spending"
+P({ ops: [], ctx: { people: [], incomeSources: ['Salary'], learn: {}, usdRate: 84.5, flowAns: { 'bill:hdfc': 'yes' } } });
+r = P({ say: 'paid HDFC card bill 30000' });
+ck('Siri: HDFC card bill, last answer Yes: "Card bill · not spending"', r.ok && /Card bill · not spending/.test(r.summary), r);
+r = P({ say: 'paid ICICI card bill 20000' });
+ck('Siri: a card with no answer yet counts as spending', r.ok && !/not spending/.test(r.summary), r);
+r = P({ say: 'moved 5000 to my SBI account' });
+ck('Siri: "Transfer · not spending"', r.ok && /Transfer · not spending/.test(r.summary), r);
+r = P({ say: 'auto to mg rd 150' });
+ck('Siri: "auto to MG Rd" stays spending', r.ok && !/not spending|Savings/.test(r.summary), r);
 console.log(fail ? `${fail} failures` : 'all Siri checks passed');

@@ -7,6 +7,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 import subprocess, time, json, re, datetime
 from playwright.sync_api import sync_playwright
 
+import _pre119  # 1.19: What's new and the past-entries card already seen
+
 fails = []
 def check(name, ok, extra=''):
   print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra))
@@ -46,7 +48,7 @@ try:
     def say(pg, t, wait=1300):
       pg.fill('#say', ''); pg.fill('#say', t); pg.wait_for_timeout(wait)
       return pg.inner_text('#quickPreview')
-    asks = lambda pg: ' | '.join(pg.eval_on_selector_all('#quickPreview .askbox', 'bs => bs.map(b => b.innerText.replace(/\\s+/g, " "))'))
+    asks = lambda pg: ' | '.join(pg.eval_on_selector_all('#quickPreview .askbox:not(.flowbox)', 'bs => bs.map(b => b.innerText.replace(/\\s+/g, " "))'))
 
     # 1. the money question is the Japan entry's, and names it
     c, pg = phone()
