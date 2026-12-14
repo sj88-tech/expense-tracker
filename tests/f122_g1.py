@@ -99,6 +99,20 @@ try:
     check('B031 "coffee 3 euros 50" is saved as EUR 3.50', e.get('currency') == 'EUR' and e.get('origAmount') == 3.5, e)
     c.close()
 
+    # B103: amounts written the rupiah or euro way at those homes
+    c, pg = phone('IDR', 'id', 'Asia/Jakarta')
+    say(pg, 'coffee 35.000'); e = last(pg)
+    check('B103 Indonesia home: "coffee 35.000" is saved as Rp35,000', e.get('currency') == 'IDR' and e.get('amount') == 35000, e)
+    say(pg, 'rent 4.500.000'); e = last(pg)
+    check('B103 Indonesia home: "rent 4.500.000" is saved as Rp4,500,000', e.get('amount') == 4500000, e)
+    c.close()
+    c, pg = phone('EUR', 'de', 'Europe/Berlin')
+    say(pg, 'coffee 3,50'); e = last(pg)
+    check('B103 euro home: "coffee 3,50" is saved as 3.50', e.get('currency') == 'EUR' and e.get('amount') == 3.5, e)
+    say(pg, 'groceries 1.234,56'); e = last(pg)
+    check('B103 euro home: "groceries 1.234,56" is saved as 1,234.56', e.get('amount') == 1234.56, e)
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

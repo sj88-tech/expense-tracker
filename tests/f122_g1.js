@@ -54,5 +54,14 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   for (const [t, a] of cases) { const d = P(t); check('B034 "' + t + '": ' + a, d.amount === a, pick(d)); }
 }
 
+/* ---------- B103: amounts written the euro, rupiah and dong way ---------- */
+{
+  const EUR = { currency: 'EUR', homeCountry: 'de' }, IDR = { currency: 'IDR', homeCountry: 'id' }, VND = { currency: 'VND', homeCountry: 'vn' };
+  const cases = [['coffee 3,50', EUR, 3.5], ['groceries 1.234,56', EUR, 1234.56], ['lunch 12,90 euro', EUR, 12.9], ['dinner 45,5', EUR, 45.5],
+    ['coffee 35.000', IDR, 35000], ['rent 4.500.000', IDR, 4500000], ['pho 45.000', VND, 45000], ['rent 4.500.000', EUR, 4500000],
+    ['coffee 3.50', EUR, 3.5], ['coffee 35.000', EUR, 35], ['rent 1,50,000', {}, 150000], ['shoes 1,500', {}, 1500], ['tv 45,000', {}, 45000], ['lunch 12,90 euro', {}, 12.9]];
+  for (const [t, ctx, a] of cases) { const d = P(t, ctx); check('B103 "' + t + '" (' + (ctx.currency || 'INR') + ' home): ' + a, d.amount === a, pick(d)); }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

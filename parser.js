@@ -1455,10 +1455,17 @@
   // a number that isn't money ("took bus 174", "Bangkok day 2", "the 2027 planner") is kept in wide digits, which no amount rule reads
   const wide = d => String(d).replace(/\d/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
   const unwide = x => String(x).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const DOT_K = new Set(['IDR', 'VND', 'JPY', 'KRW', 'HUF', 'CLP', 'COP', 'ISK', 'KHR', 'LAK', 'MMK']); // money without cents, where "35.000" is thirty-five thousand
   function normSay(raw, ctx) {
     const s0 = String(raw == null ? '' : raw).replace(/[’‘]/g, "'");
     try {
       let s = s0.replace(/[०-९]/g, c => String('०१२३४५६७८९'.indexOf(c))).replace(/[\u0900-\u097F]+/g, w => DEV_W[w] || w);
+      // 1.22: numbers written the euro, rupiah and dong way: "3,50" and "1.234,56" have a decimal comma; "4.500.000" and, where money has no cents, "35.000" group thousands with dots
+      const cur0 = detectCurrency(s.toLowerCase(), ctx && ctx.dollar) || (ctx && ctx.currency) || 'INR';
+      s = s.replace(/\b(\d{1,3}(?:\.\d{3})+),(\d{1,2})(?![.,]?\d)/g, (m, a, b) => a.replace(/\./g, '') + '.' + b)
+        .replace(/\b\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)/g, m => m.replace(/\./g, ''))
+        .replace(/\b(\d{1,3})\.(\d{3})(?![.,]?\d)/g, (m, a, b) => DOT_K.has(cur0) ? a + b : m)
+        .replace(/\b(\d+),(\d{1,2})(?![.,]?\d)/g, '$1.$2');
       // money as dictation writes it: "99 rupees 50 paise", "5 dollars 50 cents", "1.5L", "Rs. 750/-", "ate hundred", "125-0000", "recharge 4 299"
       s = s.replace(/\b(\d+)\s*(rupees?|rs\.?|dollars?|bucks|ringgit|euros?|pounds?)\s+(?:and\s+)?(\d{1,2})\s*(?:paise|paisa|cents?|sen|pence)\b/gi, (m, a, u, b) => a + '.' + b.padStart(2, '0') + ' ' + u)
         // 1.22: "3 euros 50", "12 dollars 99" are 3.50 and 12.99 when nothing else follows the cents
