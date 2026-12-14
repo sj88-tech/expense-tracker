@@ -144,6 +144,21 @@ try:
     check('B049 a split you said still shows ("Rahul owes you ₹600")', 'Rahul owes you ₹600' in t, t)
     close_all(pg)
 
+    # B052: no date said, so Gemini's other day (last year) isn't taken; a date you did say shows its year
+    LY = T.replace(year=T.year - 1).isoformat() if not (T.month == 2 and T.day == 29) else T.replace(year=T.year - 1, day=28).isoformat()
+    A['groceries 1200'] = gem_ok(entry('Groceries', 1200, date=LY, bucket='household', sub='Grocery'))
+    t = speak(pg, 'groceries 1200')
+    check('B052 "groceries 1200": the card stays on Today, not Gemini\'s day last year', 'Today' in t and 'Sorted by Gemini' in t, t)
+    n0 = len(ents(pg)); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+    new = sorted(ents(pg), key=lambda x: x['createdAt'])[n0:]
+    check('B052 …and it is saved on today', len(new) == 1 and new[0]['date'] == T.isoformat(), new)
+    close_all(pg)
+    said = 'groceries 1200 on %d %s last year' % (T.day, T.strftime('%B').lower())
+    A[said] = gem_ok(entry('Groceries', 1200, date=LY, bucket='household', sub='Grocery'))
+    t = speak(pg, said)
+    check('B052 a day last year that you said: the card shows the year (%s)' % LY[:4], LY[:4] in t, t)
+    close_all(pg)
+
     print('page errors:', errs)
     check('no page errors', not errs, errs)
     c.close()

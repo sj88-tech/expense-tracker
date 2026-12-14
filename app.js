@@ -2497,7 +2497,9 @@
     if (a.type && TYPES[a.type] && !(a.type === 'transfer' && !d.flowAsk && !d.flowSet) && !(a.type === 'investment' && a.sub === 'Savings' && d.flowSet !== 'savings' && d.type !== 'investment') && !d.flowAsk && !(d.flowSet && a.type !== d.type)) d.type = a.type;
     // 1.22: only an amount that's in your words (a bill photo has no words to check)
     if (d.amount == null && typeof a.amount === 'number' && a.amount > 0 && (d.fromScan || window.XT.AI.amountsOk(d.raw, [a.amount], draftCtx()))) { d.amount = a.amount; d.warnAmount = false; }
-    if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
+    // 1.22: another day only when you named one (a bill photo shows its own date); "groceries 1200" stays today
+    const daySaid = d.fromScan || d.date !== todayYmd() || /\b(yesterday|ago|back|before|earlier|last|previous|kal|parso|parson|parsoo|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|\d{1,2}(?:st|nd|rd|th)|\d{1,2}[\/.-]\d{1,2}|date|week|month|year)\b/i.test(String(d.raw || ''));
+    if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd() && daySaid) d.date = a.date;
     if (d.type === 'expense' || d.type === 'refund') {
       const b = bucketById(a.bucket);
       // on a family trip, keep the family-travel routing even if Gemini says Personal
@@ -2636,7 +2638,7 @@
         ${mathLine(d)}${rateLine}
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
         ${d.fromScan && d.note ? `<div class="small muted" style="margin-top:4px;line-height:1.45">${esc(d.note)}</div>` : ''}
-        <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
+        <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(niceDay(d.date))}</span></div>
         ${splitLine}
         ${d.splitN ? (() => { const st = splitState(d); return st && st.ok ? `<div class="small" style="color:var(--warn);margin-top:6px">Your share ${st.cur(st.share)} · ${st.lines.join(' · ')}</div>` : ''; })() : ''}
         ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? `<div class="small muted" style="margin-top:6px">✨ ${d.fromScan ? 'Read' : 'Sorted'} by Gemini</div>` : ''}
@@ -2688,7 +2690,7 @@
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings') ? esc(statusOf(d)[0]) : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
-          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
+          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(niceDay(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
           <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}${d.billAsk && billAskBox(d, i) ? `<div class="mflow">${billAskBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
     }).join('');
     const lead = on.find(d => d.away) || {};
