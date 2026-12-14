@@ -321,6 +321,28 @@ try:
       check('B070 …and Netflix isn\'t due on Home', ph.pg.locator('#billsDue [data-id=bnet]').count() == 0, ph.text('#billsDue'))
       ph.close()
 
+    # B004: a Siri note is dated the day it was said, and "yesterday" counts from that day
+    if want('B004'):
+      siri = [{'id': 'w1', 'text': 'dinner at Brightleaf 1800', 'at': ms(ist(2026, 11, 30, 23, 50))}, {'id': 'w2', 'text': 'cab 300 yesterday', 'at': ms(ist(2026, 11, 30, 23, 55))}]
+      ph = Phone(b, ist(2026, 12, 1, 8, 0), siri=siri)
+      pg = ph.pg
+      wait_for(pg, "!!document.querySelector('#siriCard') && !!document.querySelector('[data-act=quicksave]')")
+      card = ph.text('#quickPreview')
+      check('B004 the check card shows the day it was said (Yesterday), not Today', 'Today' not in card and 'Yesterday' in card, card)
+      pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+      wait_for(pg, "!!document.querySelector('#siriCard') && !!document.querySelector('[data-act=quicksave]')")
+      pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+      got = sorted((e['title'], e['date']) for e in ph.entv())
+      check('B004 the dinner is dated 30 Nov and the cab 29 Nov', got == [('Cab', '2026-11-29'), ('Dinner · at Brightleaf', '2026-11-30')], got)
+      ph.close()
+      # typed or said on the phone today: still today
+      ph = Phone(b, ist(2026, 12, 1, 8, 0))
+      ph.pg.locator('#app [data-act=capture][data-m=speak]').first.click()
+      ph.pg.wait_for_timeout(300); ph.pg.fill('#say', 'chai 40'); ph.pg.dispatch_event('#say', 'input'); ph.pg.wait_for_timeout(500)
+      ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(400)
+      check('B004 a note said now is still dated today', [e['date'] for e in ph.entv()] == ['2026-12-01'], ph.entv())
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

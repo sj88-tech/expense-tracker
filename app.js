@@ -2131,7 +2131,9 @@
     renderQuick(quickDraft);
   }
   function stopListening() { /* the built-in mic is gone; kept so older calls stay harmless */ }
-  const draftCtx = () => Object.assign({ today: new Date(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx());
+  // 1.22: a Siri note is read on the day it was said ("yesterday" from then too), not the day it's opened
+  function sayDay() { const n = siriCur && layer && layer.kind === 'capture' ? siriNotes().find(x => x.id === siriCur) : null; return n && n.at > 0 && n.at < Date.now() ? new Date(n.at) : new Date(); }
+  const draftCtx = () => Object.assign({ today: sayDay(), people: people(), incomeSources: settings.incomeSources, learn }, parseCtx());
   function buildDraft(text) {
     window.XT.setRegions(activeRegions());
     const d = parseText(text, draftCtx());
@@ -2440,7 +2442,7 @@
   }
   function aiContext() {
     const t = activeTrip();
-    return { today: todayYmd(), home: HOME(), homeCountry: settings.homeCountry || 'in', local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
+    return { today: ymd(sayDay()), home: HOME(), homeCountry: settings.homeCountry || 'in', local: parseCtx().currency, trip: t ? { country: t.country, currency: t.currency, withFamily: !!t.withFamily } : null, incomeSources: settings.incomeSources,
       buckets: BUCKETS.map(b => ({ id: b.id, label: b.label, subs: b.subs, words: b.words || '', subWords: b.subWords || {} })), corrections: (settings.corrections || []).slice(-25) };
   }
   async function aiCheck(d) {
