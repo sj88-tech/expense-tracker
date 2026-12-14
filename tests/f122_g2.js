@@ -27,5 +27,19 @@ for (const [t, who, amt] of [['gave Priya 1000 back', 'Priya', 1000], ['gave pri
   ck('B024 "gave me 500 back" is still money back to you', m.type === 'repaid_to_me', brief(m));
 }
 
+/* ---------- B025 + T09: who borrowed from whom ---------- */
+{
+  const a = P('rahul borrowed 500');
+  ck('B025 "rahul borrowed 500": Rahul borrowed from you = lent to Rahul', a.type === 'lent' && a.person === 'Rahul', brief(a));
+  const b = P('rahul ne mujhe 500 udhaar diye');
+  ck('B025 "rahul ne mujhe 500 udhaar diye": he lent to you = borrowed from Rahul', b.type === 'borrowed' && b.person === 'Rahul', brief(b));
+  const c = P('rahul ko 500 udhaar diye'), e = P('rahul se 500 udhaar liye'), f = P('i borrowed 500 from rahul'), g = P('borrowed 500 from priya');
+  ck('B025 unchanged: "ko … udhaar diye" lent, "se … udhaar liye" borrowed, "I borrowed from Rahul", "borrowed from Priya"', c.type === 'lent' && e.type === 'borrowed' && f.type === 'borrowed' && f.person === 'Rahul' && g.type === 'borrowed' && g.person === 'Priya', [c.type, e.type, f.type, g.type]);
+  const t = P('Meera borrowed 400 from me', { people: [] });
+  ck('T09 "Meera borrowed 400 from me" (new name): lent, person Meera', t.type === 'lent' && t.person === 'Meera' && t.title === 'Lent to Meera', brief(t));
+  const y = P('yesterday borrowed 2000');
+  ck('B025 "yesterday borrowed 2000" is still you borrowing', y.type === 'borrowed' && !y.person, brief(y));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

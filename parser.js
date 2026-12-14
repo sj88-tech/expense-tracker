@@ -210,7 +210,7 @@
     }
     const pats = [
       /\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?([a-z]+)/g,
-      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne)\b/g
+      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne|borrowed)\b/g
     ];
     for (const re of pats) {
       let m;
@@ -256,6 +256,7 @@
     if (/\b[a-z]+ ne\b.*\b(wapas|vapas|vaapas|lautaye|lauta|return)\b/.test(t)) return 'repaid_to_me';
     if (/\b(wapas|vapas)\b.*\b(kiye|kiya|diye|diya|de diye)\b/.test(t) && /\bko\b/.test(t)) return 'repaid_by_me';
     if (/\budhaar\b/.test(t) && /\bliye|liya\b/.test(t)) return 'borrowed';
+    if (/\budhaar\b/.test(t) && /\bne\b/.test(t) && /\b(?:mujhe|mujhko|hume|humein|hamein|humko)\b/.test(t)) return 'borrowed'; // 1.22: "rahul ne mujhe 500 udhaar diye": he lent to you
     if (/\budhaar\b/.test(t)) return 'lent';
     // "got 500 back from amazon for the returned shoes": money back from a shop or an order is a refund
     if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) && /\b(returned|return|returning|order|ordered|cancel(?:l)?ed|cancel(?:l)?ation|amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|uber|ola|rapido|airline|indigo|irctc|makemytrip|goibibo|hotel|store|shop|mall|merchant|seller)\b/.test(t)) return 'refund';
@@ -263,6 +264,9 @@
       return 'repaid_to_me';
     if (/\b(?:i|we) (?:still )?owe\b/.test(t)) return 'borrowed';
     if (/\bborrowed\b.*\bfrom (?:me|us)\b/.test(t)) return 'lent'; // 1.19: someone borrowed from you
+    // 1.22: "rahul borrowed 500": someone else is the one who borrowed (not "I borrowed", not "borrowed from Priya")
+    const bw = /^(?:(?:today|yesterday|kal|aaj|just|also|finally|so|ok|okay|and|then)\s+)*([a-z]+)\s+(?:(?:has|had|just|also|again)\s+)*borrowed\b(.*)$/.exec(t);
+    if (bw && !/^(i|we|me|us|you|money|cash|amount|loan|have|has|had|just|already|maine|mene|humne|today|yesterday|kal|aaj)$/.test(bw[1]) && !/\bfrom\s+(?!me\b|us\b)[a-z]/.test(bw[2])) return 'lent';
     if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook (?:₹|rs\.?\s*)?(?:\d[\d,]*k?|money|cash|some money|a few)\b.* from\b/.test(t) && !/\bfrom (?:the )?(atm|bank|account)\b/.test(t))
       return 'borrowed';
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
