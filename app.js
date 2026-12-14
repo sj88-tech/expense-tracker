@@ -419,10 +419,10 @@
     if (!(o.amount > 0)) return `<div class="ghostbar" style="margin-top:12px" aria-hidden="true"></div>
       <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>`;
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
-    const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
-    const left = o.amount - p.counted;
+    const left = o.amount - p.counted, over = left < 0; // 1.22: over is decided on the money, not the rounded percent (₹40 over ₹10,000 is over)
+    const col = over ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
     const part = p.counted !== totals(e => e.date.slice(0, 7) === m).spend ? `${money(p.counted)} counted · ` : '';
-    const line = pct > 100 ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
+    const line = over ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
       : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} monthly budget</span>`;
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">

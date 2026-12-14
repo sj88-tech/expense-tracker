@@ -113,6 +113,14 @@ try:
       check(f'B011 {lbl}: Home says Heading over', tag == 'Heading over', tag)
       c.close()
 
+    # B012 / B087: just over the monthly budget is red "... over", never amber "−₹40 left"
+    for lim, spent, over in [(10000, 10040, '₹40'), (50000, 50200, '₹200')]:
+      c, pg = phone(extra={'monthBudget': {'amount': lim, 'family': False, 'invest': False}}, ents=[ent('o1', 3, spent, 'personal', 'Laptop')])
+      line = pg.inner_text('#homeBudget')
+      col = pg.evaluate("getComputedStyle(document.querySelector('#homeBudget .bar i')).backgroundColor")
+      check(f'B012/B087 spent {spent} of {lim}: "{over} over your" in red', f'{over} over your' in line and 'left of' not in line and col == pg.evaluate("(()=>{const d=document.createElement('i');d.style.background='var(--bad)';document.body.appendChild(d);const c=getComputedStyle(d).backgroundColor;d.remove();return c})()"), [line, col])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
