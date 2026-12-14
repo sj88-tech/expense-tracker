@@ -108,7 +108,9 @@
       return shift(diff);
     }
     const MON = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
-    const md = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON + ')[a-z]*\\b')) || t.match(new RegExp('\\b(' + MON + ')[a-z]* (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b'));
+    // 1.22: only real month names, so "2 novels", "3 decaf" and "Marriott 20" aren't dates
+    const MONW = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
+    const md = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MONW + ')(?![a-z])')) || t.match(new RegExp('\\b(' + MONW + ') (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b'));
     if (md) { // 1.19: a month said with the day
       const a1 = /^\d/.test(md[1]), day = Number(a1 ? md[1] : md[2]), mon = MON.split('|').indexOf((a1 ? md[2] : md[1]).slice(0, 3));
       if (day >= 1 && day <= 31 && mon >= 0) { let d = new Date(base.getFullYear(), mon, day); if (d > base) d = new Date(base.getFullYear() - 1, mon, day); if (d.getDate() === day) return d; }
@@ -138,6 +140,7 @@
       const w = toks[i], next = toks[i + 1];
       if (w in NUMW) { cur += NUMW[w]; active = true; }
       else if (w === 'a' && next && (next === 'hundred' || next in BIG)) { cur += 1; active = true; }
+      else if (!active && /^(hundred|thousand|lakhs?|lacs?|crores?|million)$/.test(w)) { if (w === 'hundred') cur = 100; else total = BIG[w]; active = true; } // 1.22: "paid hundred", "thousand two hundred"
       else if (w === 'half' && active) { cur += 0.5; }
       else if (w === 'hundred' && active) { cur = (cur || 1) * 100; }
       else if (w in BIG && active) { total += (cur || 1) * BIG[w]; cur = 0; }
@@ -151,11 +154,11 @@
   // Currencies said out loud. Order matters: specific names before generic ones ("sri lankan rupees" before "rupees").
   const CUR_WORDS = [
     ['USD', /\b(usd|us dollars?|american dollars?)\b|\bus\$/], ['SGD', /\b(sgd|singapore dollars?|sing dollars?)\b|\bsg?\$/],
-    ['AUD', /\b(aud|australian dollars?)\b|\bau?\$/], ['CAD', /\b(cad|canadian dollars?)\b|\bca?\$/], ['HKD', /\b(hkd|hong kong dollars?)\b|\bhk\$/], ['NZD', /\b(nzd|new zealand dollars?)\b|\bnz\$/],
-    ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
+    ['AUD', /\b(aud|australian dollars?|aussie dollars?)\b|\bau?\$/], ['CAD', /\b(cad|canadian dollars?)\b|\bca?\$/], ['HKD', /\b(hkd|hong kong dollars?)\b|\bhk\$/], ['NZD', /\b(nzd|new zealand dollars?|kiwi dollars?)\b|\bnz\$/],
+    ['EUR', /€|\b(eur|euros?)\b/], ['GBP', /£|\b(gbp|pounds? sterling|quid)\b|(?<!\b(?:lost|lose|losing|gained|gain|weigh|weighs|weighed|weighing)\s+[\d.]*)\d\s?pounds?\b(?!\s*\d|\s+(?:of|chicken|mutton|meat|beef|pork|lamb|fish|prawns?|shrimps?|salmon|rice|flour|atta|sugar|dal|potatoes|onions|tomatoes|apples|bananas|grapes|coffee beans|cheese|butter|paneer|veggies|vegetables)\b)/], ['JPY', /¥|\b(jpy|yen)\b/], ['THB', /฿|\b(thb|baht)\b/],
     ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\bpesos?\b|\bphp\s?\d|\d\s?php\b/], ['VND', /₫|\bvnd\b|\d\s?dong\b/], // "php course", "Dong Phuong": only next to a number
-    ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b/],
-    ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b/],
+    ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b|\d\s?won\b(?!\s*\d|\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\b)/],
+    ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b|\d\s?francs?\b/],
     ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?![a-z])/]
   ];
   // The currency a sentence names, or null. "dollars" alone means the local dollar when travelling (e.g. SGD), else US dollars.
@@ -778,8 +781,8 @@
   const M_SYM = { '₹': 'INR', '$': '$', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '฿': 'THB', '₱': 'PHP', '₫': 'VND', '₩': 'KRW' };
   const M_DOLLAR = { s: 'SGD', sg: 'SGD', us: 'USD', a: 'AUD', au: 'AUD', c: 'CAD', ca: 'CAD', hk: 'HKD', nz: 'NZD' };
   const M_PRE = { rs: 'INR', inr: 'INR', sgd: 'SGD', usd: 'USD', aud: 'AUD', cad: 'CAD', hkd: 'HKD', nzd: 'NZD', eur: 'EUR', gbp: 'GBP', jpy: 'JPY', thb: 'THB', myr: 'MYR', rm: 'MYR', idr: 'IDR', php: 'PHP', vnd: 'VND', aed: 'AED', lkr: 'LKR', npr: 'NPR', krw: 'KRW', cny: 'CNY', rmb: 'CNY', chf: 'CHF' };
-  const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
-  const M_CUR2 = { 'singapore dollar': 'SGD', 'sing dollar': 'SGD', 'us dollar': 'USD', 'american dollar': 'USD', 'australian dollar': 'AUD', 'aussie dollar': 'AUD', 'canadian dollar': 'CAD', 'hong kong dollar': 'HKD', 'new zealand dollar': 'NZD', 'sri lankan rupee': 'LKR', 'nepali rupee': 'NPR', 'nepalese rupee': 'NPR', 'swiss franc': 'CHF', 'indian rupee': 'INR', 'thai baht': 'THB', 'japanese yen': 'JPY', 'malaysian ringgit': 'MYR', 'indonesian rupiah': 'IDR', 'uae dirham': 'AED' };
+  const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', franc: 'CHF', francs: 'CHF', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
+  const M_CUR2 = { 'singapore dollar': 'SGD', 'sing dollar': 'SGD', 'us dollar': 'USD', 'american dollar': 'USD', 'australian dollar': 'AUD', 'aussie dollar': 'AUD', 'canadian dollar': 'CAD', 'hong kong dollar': 'HKD', 'new zealand dollar': 'NZD', 'kiwi dollar': 'NZD', 'sri lankan rupee': 'LKR', 'nepali rupee': 'NPR', 'nepalese rupee': 'NPR', 'swiss franc': 'CHF', 'indian rupee': 'INR', 'thai baht': 'THB', 'japanese yen': 'JPY', 'malaysian ringgit': 'MYR', 'indonesian rupiah': 'IDR', 'uae dirham': 'AED' };
   const mCur2 = (T, j) => { for (const n of [3, 2]) { const ws = T.slice(j, j + n); if (ws.length === n && ws.every(x => x && x.k === 'w')) { const c = M_CUR2[ws.map(x => x.v).join(' ').replace(/s$/, '')]; if (c) return [c, n]; } } return null; };
   const M_SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100, million: 1e6 };
   const M_NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -1454,12 +1457,21 @@
   // a number that isn't money ("took bus 174", "Bangkok day 2", "the 2027 planner") is kept in wide digits, which no amount rule reads
   const wide = d => String(d).replace(/\d/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
   const unwide = x => String(x).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const DOT_K = new Set(['IDR', 'VND', 'JPY', 'KRW', 'HUF', 'CLP', 'COP', 'ISK', 'KHR', 'LAK', 'MMK']); // money without cents, where "35.000" is thirty-five thousand
   function normSay(raw, ctx) {
     const s0 = String(raw == null ? '' : raw).replace(/[’‘]/g, "'");
     try {
       let s = s0.replace(/[०-९]/g, c => String('०१२३४५६७८९'.indexOf(c))).replace(/[\u0900-\u097F]+/g, w => DEV_W[w] || w);
+      // 1.22: numbers written the euro, rupiah and dong way: "3,50" and "1.234,56" have a decimal comma; "4.500.000" and, where money has no cents, "35.000" group thousands with dots
+      const cur0 = detectCurrency(s.toLowerCase(), ctx && ctx.dollar) || (ctx && ctx.currency) || 'INR';
+      s = s.replace(/\b(\d{1,3}(?:\.\d{3})+),(\d{1,2})(?![.,]?\d)/g, (m, a, b) => a.replace(/\./g, '') + '.' + b)
+        .replace(/\b\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)/g, m => m.replace(/\./g, ''))
+        .replace(/\b(\d{1,3})\.(\d{3})(?![.,]?\d)/g, (m, a, b) => DOT_K.has(cur0) ? a + b : m)
+        .replace(/\b(\d+),(\d{1,2})(?![.,]?\d)/g, '$1.$2');
       // money as dictation writes it: "99 rupees 50 paise", "5 dollars 50 cents", "1.5L", "Rs. 750/-", "ate hundred", "125-0000", "recharge 4 299"
       s = s.replace(/\b(\d+)\s*(rupees?|rs\.?|dollars?|bucks|ringgit|euros?|pounds?)\s+(?:and\s+)?(\d{1,2})\s*(?:paise|paisa|cents?|sen|pence)\b/gi, (m, a, u, b) => a + '.' + b.padStart(2, '0') + ' ' + u)
+        // 1.22: "3 euros 50", "12 dollars 99" are 3.50 and 12.99 when nothing else follows the cents
+        .replace(/\b(\d+)\s+(dollars?|bucks|euros?|sgd|usd|aud|cad|nzd|hkd|eur|gbp|myr|ringgit|chf|aed|dirhams?|quid)\s+(\d{2})(?=\s*$|\s*[,;!?]|\s*\.(?!\d)|\s+(?:at|in|from|today|yesterday|tonight|for|on|each|only)\b)/gi, (m, a, u, b) => a + '.' + b + ' ' + u)
         .replace(/\b(\d+(?:\.\d+)?)\s?L\b/g, (m, a, off, all) => /\b(milk|doodh|water|oil|juice|coke|pepsi|sprite|soda|cola|bottle|bottles|can|cans|tin|pack|petrol|diesel|fuel|paint|ghee|curd|dahi|beer|wine)\b/i.test(all) || /\d/.test(all.slice(0, off) + all.slice(off + m.length)) ? m : numTxt(parseFloat(a) * 1e5))
         .replace(/\b(\d+(?:\.\d+)?)\s?(?:cr|crs)\b\.?/gi, (m, a) => numTxt(parseFloat(a) * 1e7))
         .replace(/(\d)\s*\/-/g, '$1')
@@ -1484,6 +1496,8 @@
       });
       const many = (s.match(/\d+(?:[.,]\d+)*/g) || []).length > 1;
       if (many) s = s.replace(/\b(platform|gate|terminal|seat|room|flat|block|tower|ward|bed|counter|pnr|day)(\s+(?:no\.?\s*|number\s+)?)(\d{1,4})\b(?!\s*(?:k\b|rs\b|rupees|dollars|bucks|sgd|inr|baht|%|[.,]\d))/gi, (m, w, sp, n) => /^day$/i.test(w) && Number(n) > 31 ? m : w + sp + wide(n))
+        // 1.22: "pnr 4512378", "order number 4521", "trip id 99812", "meter 5523", "shop no 1250", "sector 1830" name a thing, not what was paid (an auto or taxi meter shows the fare)
+        .replace(/\b(pnr|order\s+(?:no\.?|number|id|#)|(?:trip|booking|ride|ticket|transaction|txn)\s+(?:id|no\.?|number|ref)|meter(?:\s+(?:no\.?|number|reading))?|(?:shop|house|flat|plot|door)\s+(?:no\.?|number)|sector)(\s*#?\s*)(\d{1,12})\b(?!\s*(?:k\b|rs\b|rupees|dollars|bucks|sgd|inr|baht|%|[.,]\d))/gi, (m, w, sp, n, off, all) => /^meter$/i.test(w) && /\b(auto|autos|taxi|cab|rickshaw|tuk|uber|ola|ride|fare)\b/i.test(all) ? m : w + sp + wide(n))
         .replace(/\b((?:took|take|taking|caught|catch)\s+(?:the\s+)?bus\s+(?:no\.?\s*)?)(\d{1,3})\b(?![.,]\d)/gi, (m, w, n) => cents || Number(n) >= 100 ? w + wide(n) : m)
         .replace(/\b(the|a|my)\s+((?:19|20)\d{2})\s+(planner|calendar|diary|model|edition|collection|season|batch|series|version|range|lineup)\b/gi, (m, w, y, n) => w + ' ' + wide(y) + ' ' + n)
         .replace(/\b(in|since|year|class of|batch of)\s+((?:19|20)\d{2})\b(?!\s*(?:rs\b|rupees|dollars|bucks|k\b))/gi, (m, w, y) => w + ' ' + wide(y));
@@ -1768,7 +1782,7 @@
     const forUs = tt.match(/\bfor (?:me and ([a-z]+)|([a-z]+) and me)\b/);
     const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
     const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
-    const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*)/);
+    const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d{1,2}(?!\d))?)/);
     if (type === 'expense' && !d.splitN && (splitWith || owesHalf || owesAmt)) {
       const who = (splitWith && splitWith[1]) || (owesHalf && owesHalf[1]) || (owesAmt && owesAmt[1]);
       if (who && !STOP.has(who)) {
@@ -1861,7 +1875,7 @@
   // in titles, "bhai" is your brother's name when your Family bucket has one ("Movie with Kabir")
   ['bhai', 'bhaiya', 'brother'].forEach(w => Object.defineProperty(TR, w, { enumerable: true, get: () => { const p = broPerson(); return p ? cap(p.name) : 'Brother'; } }));
   const AMT_RE = /(?:₹|\brs\.?|\binr|\$|\busd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?(?![.,]\d)\s*(?:k|lakhs?|thousand|hundred|million)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
-  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
+  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z])|\d{1,2}(?:st|nd|rd|th)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z]))\b/gi;
   const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
   const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
   const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
@@ -1870,11 +1884,14 @@
   const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
   // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
   const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
-  const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?';
+  const T_NAMES = '(?:singapore|sing|us|american|australian|aussie|canadian|hong kong|new zealand|kiwi) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|francs?|won(?!\\s*\\d|\\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\\b)';
   const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
+  // 1.22: "5 March", "March 5th", "on the 5th of March" anywhere in the note, taken out before the amounts so the month word doesn't stay behind
+  const T_MONW = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
+  const T_DAYMON = new RegExp('\\b(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ' + T_MONW + '(?![a-z])|\\b(?:on )?' + T_MONW + ' (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b(?![.,]?\\d)', 'gi');
   function strip(raw) {
-    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(T_DAYMON, (m, a, b) => +(a || b) >= 1 && +(a || b) <= 31 ? ' ' : m).replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {

@@ -54,7 +54,8 @@
     GBP: ['£', 'en-GB', 'British pound'], AED: ['AED ', 'en-AE', 'UAE dirham'], THB: ['฿', 'th-TH', 'Thai baht'], MYR: ['RM', 'en-MY', 'Malaysian ringgit'],
     IDR: ['Rp', 'id-ID', 'Indonesian rupiah'], PHP: ['₱', 'en-PH', 'Philippine peso'], VND: ['₫', 'vi-VN', 'Vietnamese dong'], JPY: ['¥', 'ja-JP', 'Japanese yen'],
     AUD: ['A$', 'en-AU', 'Australian dollar'], CAD: ['C$', 'en-CA', 'Canadian dollar'], HKD: ['HK$', 'en-HK', 'Hong Kong dollar'], NZD: ['NZ$', 'en-NZ', 'NZ dollar'],
-    LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc']
+    LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc'],
+    TWD: ['NT$', 'zh-TW', 'Taiwan dollar'], BND: ['B$', 'ms-BN', 'Brunei dollar'], FJD: ['FJ$', 'en-FJ', 'Fiji dollar']
   };
   // Countries for home and travel. pack = Sterling's local vocabulary pack, if it has one.
   // 1.20: fifteen more, for the places people go most. A trip uses its country's words, even one started before it had them.
@@ -86,10 +87,10 @@
   }
   // the home currency changed (setup, a restore, Settings): rates kept for the old one are wrong now
   function homeRates() { if (settings.ratesFor === HOME()) return; settings.rates = {}; settings.ratesFor = HOME(); settings.rateDate = null; }
-  const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
+  const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD', 'TWD', 'BND', 'FJD', 'XCD', 'BSD', 'BBD', 'BZD', 'GYD', 'JMD', 'LRD', 'NAD', 'SBD', 'SRD', 'TTD']); // every trip country whose money is a dollar
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
-    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
+    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : t ? 'USD' : null, familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
   }
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (tripPack(t)) out.push(tripPack(t)); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
@@ -747,7 +748,7 @@
   function stripBillWords(title) {
     let x = String(title || '');
     for (const [, rx] of BILL_RX) x = x.replace(new RegExp(rx.source, 'gi'), ' ');
-    x = x.replace(/\b(?:of\s+every|due|on\s+the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b/gi, ' ').replace(/\b(?:months?|years?)\s*$/i, '').replace(/\s+/g, ' ').trim();
+    x = x.replace(/\b(?:of\s+every|due|on\s+the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b/gi, ' ').replace(/\b(?:months?|years?|(?:teen\s+)?mahin[ae]|saal)\s*$/i, '').replace(/\s+/g, ' ').trim();
     return x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
   }
   // the box on the check card (and under a row of a list): add it to your bills, or just log this one
