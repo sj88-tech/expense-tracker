@@ -179,5 +179,15 @@ for (const [t, bucket, sub] of [['bought milk 60', 'household', 'Grocery'], ['bo
   ck('B039 unchanged: "shirt and groceries 600" still asks (L062)', !!(d.choices && d.choices.length === 2), d.choices);
 }
 
+/* ---------- B042: "tip was 200" after a bill is the bill's tip ---------- */
+for (const [t, want, title] of [['dinner 2400, tip was 200', 2600, 'Dinner + tip'], ['dinner 2400, tip came to 200', 2600, 'Dinner + tip'], ['lunch 300 and the tip was 30', 330, 'Lunch + tip']]) {
+  const g = M(t);
+  ck(`B042 "${t}" = one ${want} "${title}"`, g.length === 1 && g[0].amount === want && g[0].title === title && g[0].math, g.map(d => [d.amount, d.title, d.math]));
+}
+{
+  const g = M('salary 50000, tax was 5000');
+  ck('B042 unchanged: "salary 50000, tax was 5000" stays one 50,000 income (L021)', g.length === 1 && g[0].type === 'income' && g[0].amount === 50000, g.map(brief));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

@@ -1149,6 +1149,7 @@
       } else {
         const d0 = offAt(k), f0 = feeAt(k);
         let kk = k + (d0 || f0); if (isW(seq[kk], 'of')) kk++;
+        else if (f0 && isW(seq[kk], /^(was|is|came)$/)) { kk++; if (isW(seq[kk], 'to')) kk++; } // 1.22: "dinner 2400, tip was 200"
         const a2 = seq[kk];
         if (a2 && a2.k === 'A' && !a2.used && (a2.nm === null || a2.nm === 'pct')) {
           if (d0 && conn && conn !== 'plus') { off = a2; end = kk; }
