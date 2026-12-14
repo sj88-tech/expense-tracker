@@ -4182,7 +4182,8 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     return true;
   }
-  const csvCell = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  // 1.22: the same rules as Activity's export: text that starts like a formula gets a ' in front
+  const csvCell = v => { let s = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
   /* ================= misc ui ================= */
   let toastTimer = null;
@@ -4792,7 +4793,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'csv': {
         const head = window.XT.SHEET_HEAD;
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
-        shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
+        shareOrDownload(`sterling-${todayYmd()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv'); break;
       }
       case 'addbackdefaults': {
         // brings back Sterling's original buckets and sub-buckets you're missing; keeps your names, colours and extras
