@@ -641,7 +641,7 @@
       } else r = keep(['family', fp.sub, true]);
     }
     // two different things mentioned: also read it by the thing said first, and ask if the readings disagree
-    const det = detect(t);
+    const det = detect(t.replace(/\b(?:bought|purchase|purchased)\b/g, ' ')); // 1.22: a verb isn't a kind ("bought milk 60" doesn't ask Grocery or Shopping)
     const cats = CATEGORY.filter(k => det.has(k)).sort((a, b) => det.get(a) - det.get(b));
     const GROUP = { wifi: 'net', mobile: 'net', internet: 'net', food: 'food', foodApp: 'food', cab: 'go', train: 'go', flight: 'go', stay: 'go', visa: 'go', med: 'med', health: 'med' };
     if (cats.length >= 2 && new Set(cats.map(k => GROUP[k] || k)).size >= 2 && (GROUP[cats[0]] || cats[0]) !== (GROUP[cats[1]] || cats[1])) {

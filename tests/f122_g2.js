@@ -169,5 +169,15 @@ for (const [t, want] of [['petrol 5 litres 525', 525], ['2 pizzas at 600', 600],
   ck(`B040 unchanged: "${t}" = ${want}`, d.amount === want, [d.amount, d.math]);
 }
 
+/* ---------- B039: "bought" is a verb, not a second kind: no "Which one is it?" ---------- */
+for (const [t, bucket, sub] of [['bought milk 60', 'household', 'Grocery'], ['bought groceries 1200', 'household', 'Grocery'], ['bought vegetables 200', 'household', 'Grocery'], ['bought a gift for mom 1500', 'gifts', 'Family'], ['purchased vegetables 200', 'household', 'Grocery'], ['bought a book 499', 'personal', 'Shopping']]) {
+  const d = P(t);
+  ck(`B039 "${t}" = ${bucket} · ${sub}, no question`, !d.choices && d.bucket === bucket && d.sub === sub, [d.bucket, d.sub, d.choices]);
+}
+{
+  const d = P('shirt and groceries 600');
+  ck('B039 unchanged: "shirt and groceries 600" still asks (L062)', !!(d.choices && d.choices.length === 2), d.choices);
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
