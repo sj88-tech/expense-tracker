@@ -203,5 +203,15 @@ for (const [t, type, who] of [['lent 1000 to my brother', 'lent', 'Kabir'], ['le
   ck('B043 unchanged: "gave bro 1500" = Given to Kabir (L071)', g.type === 'expense' && g.title === 'Given to Kabir', brief(g));
 }
 
+/* ---------- B044: Hindi in Devanagari: each thing keeps its own name, loans are loans ---------- */
+for (const [t, want] of [['दूध 60 और ब्रेड 40', 'expense 60 Milk household|expense 40 Bread household'], ['चाय 20 और समोसा 30', 'expense 20 Chai personal|expense 30 Samosa personal'], ['पेट्रोल 500', 'expense 500 Petrol personal'], ['राहुल को 500 उधार दिए', 'lent 500 Lent to Rahul loans'], ['प्रिया से 300 उधार लिए', 'borrowed 300 Borrowed from Priya loans'], ['मीरा को 500 उधार दिए', 'lent 500 Lent to मीरा loans']]) {
+  const got = M(t).map(d => [d.type, d.amount, d.title, d.bucket].join(' ')).join('|');
+  ck(`B044 "${t}" = ${want}`, got === want, got);
+}
+{
+  const g = M('चाय 20 और समोसा 30');
+  ck('B044 the second item is not given the first one\'s name', g.length === 2 && g[0].title !== g[1].title, g.map(x => x.title));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

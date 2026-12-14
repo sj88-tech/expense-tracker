@@ -201,6 +201,14 @@
   // your income sources ("Salary", a client's name) are never read as a person (set for each note from your own settings)
   let SRC_WORDS = new Set();
   const notPerson = w => STOP.has(w) || SRC_WORDS.has(w);
+  // 1.22: Devanagari letters to plain Latin, only to match a name with your people ("राहुल" → "rahul", "प्रिया" → "priya")
+  const DV_C = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'f', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h' };
+  const DV_V = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n' };
+  function devLatin(w) {
+    const cs = [...String(w).replace(/\u093C/g, '')]; let out = '';
+    cs.forEach((c, i) => { if (DV_C[c]) { out += DV_C[c]; if (cs[i + 1] && DV_C[cs[i + 1]]) out += 'a'; } else if (DV_V[c]) out += DV_V[c]; });
+    return out;
+  }
   function findPerson(t, raw, people) {
     // known people first (longest name first)
     const known = [...people].sort((a, b) => b.length - a.length);
@@ -208,6 +216,9 @@
       const re = new RegExp('\\b' + p.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
       if (re.test(t)) return p;
     }
+    // 1.22: a name in Devanagari ("राहुल को 500 उधार दिए"): one of your people when it sounds the same, else the name as said
+    const dv = /([\u0900-\u097F]+)\s+(?:ko|ne|se)\b/.exec(t);
+    if (dv) { const sq = x => String(x).toLowerCase().replace(/w/g, 'v').replace(/(.)\1+/g, '$1'); const lat = sq(devLatin(dv[1])); return known.find(p => sq(p) === lat) || dv[1]; }
     // 1.22: "lent 500 to my friend Meera": the name after friend/colleague/cousin
     const fm = /\bmy\s+(?:friend|colleague|cousin|buddy|roommate|flatmate|neighbou?r)\s+([a-z]+)/.exec(t);
     if (fm && !notPerson(fm[1]) && !PERSON.bro.test(fm[1]) && fm[1].length > 1) { const o = raw.match(new RegExp('\\b' + fm[1] + '\\b', 'i')); const s = o ? o[0] : fm[1]; return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -852,7 +863,7 @@
   function mRead(raw) {
     const low = raw.toLowerCase();
     if (low.length !== raw.length || !/\d/.test(low)) return null;
-    const T = []; const re = /(\d+(?:[.,]\d+)*)|([a-z]+)|(\s+)|([^\sa-z\d])/g; let m;
+    const T = []; const re = /(\d+(?:[.,]\d+)*)|([a-z\u0900-\u097F]+)|(\s+)|([^\sa-z\u0900-\u097F\d])/g; let m; // 1.22: a Devanagari word is a word ("दूध 60 और ब्रेड 40")
     while ((m = re.exec(low))) { if (m[3]) { if (T.length) T[T.length - 1].sp = 1; continue; } T.push({ k: m[1] ? 'n' : m[2] ? 'w' : 's', v: m[0], s: m.index, e: re.lastIndex, sp: 0 }); }
     const seq = [];
     for (let i = 0; i < T.length; i++) {
@@ -1346,7 +1357,7 @@
     });
   }
   // 1.21.1: "Northwind paid $200 and $1200": the second piece is just an amount, so it's read with the first one's words (two incomes, not one lost)
-  const bareSeg = sg => !/[a-z]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
+  const bareSeg = sg => !/[a-z]{2}|[\u0900-\u097F]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
   const LOAN_T = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
@@ -1536,7 +1547,10 @@
   const C_AMT = '(?:(?:rs\\.?|₹|inr|sgd|s\\$|us\\$|\\$|usd|rm)\\s*)?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:k|lakhs?|thousand|hundred))?(?:\\s*(?:rs|rupees|rupaye|bucks|dollars|sgd|inr))?';
   const C_FIX = new RegExp('(?:\\bnot\\s+)?' + C_AMT + '(?:\\s+(?:each|per (?:head|person|piece|plate)|only|total))?\\s*[,.?!]?\\s*(?:(?:no+|nope|sorry|wait|oops|i mean|i meant|actually|correction|or rather|rather|make (?:that|it)|scratch that|nahi|nahin|nai|matlab|but)\\b[\\s,.:;!?-]*)+(?:(?:it was|it is|it\'s|its|that\'s|thats|was|it|it showed|it shows|it came to|it became|the bill was|the total was|the fare was|showed|came to|became)\\s+)?(?:like\\s+)?(?=' + C_AMT + '(?![\\d,.]*\\d))', 'gi');
   // Hindi voice typing writes Devanagari: the words and digits Sterling reads money and days from
-  const DEV_W = { 'डेढ़': 'dedh', 'डेढ': 'dedh', 'ढाई': 'dhai', 'सवा': 'sawa', 'साढ़े': 'saade', 'साढे': 'saade', 'पौने': 'paune', 'सौ': 'sau', 'हज़ार': 'hazaar', 'हजार': 'hazaar', 'लाख': 'lakh', 'करोड़': 'crore', 'एक': 'ek', 'दो': 'do', 'तीन': 'teen', 'चार': 'char', 'पांच': 'paanch', 'पाँच': 'paanch', 'छह': 'chhe', 'सात': 'saat', 'आठ': 'aath', 'नौ': 'nau', 'दस': 'das', 'बीस': 'bees', 'पचास': 'pachaas', 'रुपये': 'rupaye', 'रुपए': 'rupaye', 'रुपया': 'rupaye', 'का': 'ka', 'की': 'ki', 'के': 'ke', 'कल': 'kal', 'आज': 'aaj', 'परसों': 'parso', 'रात': 'raat', 'सुबह': 'subah', 'शाम': 'shaam', 'और': 'aur', 'भी': 'bhi', 'दिए': 'diye', 'दिये': 'diye', 'दिया': 'diya', 'लिया': 'liya', 'मंगाया': 'mangaya', 'करवाया': 'karwaya' };
+  const DEV_W = { 'डेढ़': 'dedh', 'डेढ': 'dedh', 'ढाई': 'dhai', 'सवा': 'sawa', 'साढ़े': 'saade', 'साढे': 'saade', 'पौने': 'paune', 'सौ': 'sau', 'हज़ार': 'hazaar', 'हजार': 'hazaar', 'लाख': 'lakh', 'करोड़': 'crore', 'एक': 'ek', 'दो': 'do', 'तीन': 'teen', 'चार': 'char', 'पांच': 'paanch', 'पाँच': 'paanch', 'छह': 'chhe', 'सात': 'saat', 'आठ': 'aath', 'नौ': 'nau', 'दस': 'das', 'बीस': 'bees', 'पचास': 'pachaas', 'रुपये': 'rupaye', 'रुपए': 'rupaye', 'रुपया': 'rupaye', 'का': 'ka', 'की': 'ki', 'के': 'ke', 'कल': 'kal', 'आज': 'aaj', 'परसों': 'parso', 'रात': 'raat', 'सुबह': 'subah', 'शाम': 'shaam', 'और': 'aur', 'भी': 'bhi', 'दिए': 'diye', 'दिये': 'diye', 'दिया': 'diya', 'लिया': 'liya', 'मंगाया': 'mangaya', 'करवाया': 'karwaya',
+    // 1.22: loans and the everyday things said most ("राहुल को 500 उधार दिए", "पेट्रोल 500", "दूध 60")
+    'उधार': 'udhaar', 'को': 'ko', 'ने': 'ne', 'से': 'se', 'लिए': 'liye', 'लिये': 'liye', 'लिया': 'liya', 'वापस': 'wapas', 'लौटाए': 'lautaye', 'लौटाये': 'lautaye', 'मुझे': 'mujhe',
+    'पेट्रोल': 'petrol', 'डीजल': 'diesel', 'डीज़ल': 'diesel', 'दूध': 'doodh', 'ब्रेड': 'bread', 'चाय': 'chai', 'समोसा': 'samosa', 'खाना': 'khana', 'सब्ज़ी': 'sabzi', 'सब्जी': 'sabzi', 'किराया': 'kiraya', 'किराना': 'kirana', 'बिजली': 'bijli', 'दवाई': 'dawai', 'दवा': 'dawai', 'ऑटो': 'auto', 'टैक्सी': 'taxi' };
   // a number that isn't money ("took bus 174", "Bangkok day 2", "the 2027 planner") is kept in wide digits, which no amount rule reads
   const wide = d => String(d).replace(/\d/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
   const unwide = x => String(x).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
