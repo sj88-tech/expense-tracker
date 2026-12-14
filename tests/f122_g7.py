@@ -261,6 +261,21 @@ try:
         check(f'B106 "{text}" still goes to Family · {sub}', e['bucket'] == 'family' and e['sub'] == sub, (e['bucket'], e['sub'], e['title']))
       c.close()
 
+    # ---------- B063: a message shown inside a screen moves back above the tab bar when the screen closes ----------
+    if run('B063'):
+      c, pg, S = phone()
+      pg.tap('#app [data-act=settings]'); pg.wait_for_timeout(250); pg.tap('#layer [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(300)
+      pg.locator('#layer [data-act=sync]').first.tap(); pg.wait_for_timeout(400)
+      pg.tap('#layer [data-act=setsec][data-s=""]'); pg.wait_for_timeout(100); pg.tap('#layer [data-act=close]'); pg.wait_for_timeout(150)
+      vis = pg.evaluate("(()=>{const t=document.querySelector('#toast');return !!t && t.style.display!=='none'})()")
+      bb = pg.locator('nav.tabs [data-v=activity]').bounding_box(); x, y = bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2
+      hit = pg.evaluate("([x,y])=>{const e=document.elementFromPoint(x,y);return !!(e&&e.closest('nav.tabs'))}", [x, y])
+      r = pg.evaluate("(()=>{const a=document.querySelector('#toast').getBoundingClientRect(),b=document.querySelector('nav.tabs').getBoundingClientRect();return [a.bottom,b.top]})()")
+      check('B063 after closing Settings the message is still up, but above the tab bar', vis and r[0] <= r[1] + 1 and hit, (vis, r, hit))
+      pg.touchscreen.tap(x, y); pg.wait_for_timeout(300)
+      check('B063 …and a tap on Activity opens Activity', pg.evaluate("document.querySelector('nav.tabs [data-v=activity]').classList.contains('on')") or 'Activity' in pg.inner_text('#app')[:40], pg.inner_text('#app')[:60])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

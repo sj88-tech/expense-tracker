@@ -4292,7 +4292,7 @@
     if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
     return out;
   }
-  function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; }
+  function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; const t = $('#toast'); if (t) t.classList.remove('over'); } // 1.22: a message still up moves back above the tab bar
 
   /* ================= 1.20: notes from Siri ================= */
   // "Hey Siri, Sterling" leaves what you said on your sheet, unsaved. A sync brings it here, where it opens on Speak,
