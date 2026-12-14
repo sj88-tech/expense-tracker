@@ -1740,7 +1740,10 @@
         return ro > 0 ? '≈ ' + fmtCur(other, sum / ro) : curName(c, other);
       };
       const opt = c => `<button class="askopt${c === sel ? ' on' : ''}" data-act="curpick" data-c="${esc(c)}" data-l="${esc(local)}" aria-pressed="${c === sel}" style="flex:1;min-width:0"><b>${c === home ? money2(sum) : esc(fmtCur(c, sum))}</b><span>${esc(sub(c))}</span></button>`;
-      const q = curName(from, local) + ' or ' + curName(local, from) + '?';
+      let q = curName(from, local) + ' or ' + curName(local, from) + '?';
+      // several entries, and this money is only some of them: say which ("Japan trip: rupees or yen?")
+      const rows = list.filter(d => d && !d.off), names = set.map(d => String(d.title || '').split(' · ')[0]).filter(Boolean);
+      if (rows.length > set.length && names.length === set.length && set.length <= 2) q = names.join(' and ') + ': ' + q;
       return `<div class="askbox" role="group" aria-label="Which money?"><div class="q">${esc(q.charAt(0).toUpperCase() + q.slice(1))}</div><div class="row" style="gap:8px">${opt(from)}${opt(local)}</div></div>`;
     }).join('');
   }

@@ -1276,10 +1276,22 @@
     const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
     if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
+    // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
+    // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
+    const sameAway = d => !!(d.away && one.away && d.away.id === one.away.id);
+    const owners = out.map((d, i) => sameAway(d) ? i : -1).filter(i => i >= 0);
+    const placeFirst = i => {
+      const t = String(parts[i].text || '').toLowerCase(), k = t.search(/\d/);
+      const w = (k >= 0 ? t.slice(0, k) : t).replace(/^\s*(?:(?:we|i)\s*(?:'re|'m|am|are|was|were)?\s+)?(?:(?:while |when |back )?(?:in|at|from)\s+)?/, '').split(/[^a-z]+/).filter(Boolean);
+      for (let j = 1; j <= Math.min(4, w.length); j++) { const f = findPlace(w.slice(0, j).join(' ')); if (f && f.id === one.away.id) return !(j > 1 && findPlace(w.slice(1, j).join(' '))); }
+      return false;
+    };
+    const placeLast = i => { const t = String(parts[i].text || '').toLowerCase(), m = /\d[\d,.]*(?!.*\d)/.exec(t); const f = m ? findPlace(t.slice(m.index + m[0].length)) : null; return !!(f && f.id === one.away.id); };
+    const shareAway = !!one.away && (!owners.length || (owners.length === 1 && ((owners[0] === 0 && placeFirst(0)) || (owners[0] === out.length - 1 && placeLast(owners[0])))));
     out.forEach((d, i) => {
       d.raw = rawT; d.part = { i, n: out.length, text: parts[i].text }; if (skip[i]) d.part.skip = skip[i];
       if (!String(parts[i].text).match(DATE_RE)) d.date = one.date;
-      if (!d.away && one.away && d.currency === one.currency) d.away = Object.assign({}, one.away); // "in Bangkok: coffee 300 and cake 200"
+      if (!d.away && shareAway && d.currency === one.currency) d.away = Object.assign({}, one.away);
     });
     // "uber 250 to office and 50 tip": a tip, tax or fee said on its own belongs to the entry before it (the same words sums use)
     const hasK = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
