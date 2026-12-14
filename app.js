@@ -817,6 +817,8 @@
     if (s === 'late') return `<span style="color:var(--warn)">Was due ${esc(billDay(billDue(b, m)))}</span>`;
     const n = billNext(b); return n ? esc(billDay(n)) : '';
   }
+  // 1.22: a bill left in a bucket that was deleted logs into where that bucket's things went
+  const billBucket = b => bucketById(b.bucket) || !(settings.redirects || {})[b.bucket] || !bucketById(settings.redirects[b.bucket]) ? b.bucket : settings.redirects[b.bucket];
   // logging it makes an ordinary entry (same id on both phones, so it's never there twice)
   function logBill(b, quiet, m, amt) {
     m = m || todayYmd().slice(0, 7); const due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
@@ -824,7 +826,7 @@
     // 1.22: never write over an entry that was moved to another month; the same next id on both phones, so still never doubled
     let id = billKey(b, m); for (let k = 2; entries.some(x => x.id === id); k++) id = billKey(b, m).slice(0, 56) + '_' + k;
     const e = { id, date, type: b.type === 'investment' ? 'investment' : 'expense', amount: amt > 0 ? amt : b.amount, currency: HOME(), origAmount: null, rate: null,
-      trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
+      trip: null, bucket: b.type === 'investment' ? 'investments' : billBucket(b), sub: billBucket(b) === b.bucket ? b.sub || null : null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
     upsert(e);
     if (settings.billSkips && settings.billSkips[b.id]) settings.billSkips[b.id] = settings.billSkips[b.id].filter(x => x !== m);
     persist(); if (!quiet) sync(false);
@@ -3501,8 +3503,10 @@
   function deleteBucket(to, moves) {
     const e = bEdit || (bDel && bucketById(bDel.id) && { id: bDel.id }); if (!e || e.id === 'misc') return;
     to = bucketById(to) && to !== e.id ? to : 'misc';
-    const snap = { buckets: JSON.parse(JSON.stringify(BUCKETS)), redirects: Object.assign({}, settings.redirects), budgets: Object.assign({}, settings.budgets), learn: JSON.parse(JSON.stringify(learn)), entries: [] };
+    const snap = { buckets: JSON.parse(JSON.stringify(BUCKETS)), redirects: Object.assign({}, settings.redirects), budgets: Object.assign({}, settings.budgets), learn: JSON.parse(JSON.stringify(learn)), entries: [], bills: [] };
     let moved = 0;
+    // 1.22: its bills go where its things go
+    for (const b of billsAll()) if (b.bucket === e.id) { snap.bills.push({ id: b.id, bucket: b.bucket, sub: b.sub || null }); b.bucket = to; b.sub = null; }
     for (const x of entries) if (x.bucket === e.id) {
       snap.entries.push(JSON.parse(JSON.stringify(x)));
       const m = moves && moves.get(x.id);
@@ -3520,6 +3524,7 @@
     setUndo(() => {
       window.XT.setBuckets(snap.buckets); settings.redirects = snap.redirects; window.XT.setRedirects(snap.redirects); settings.budgets = snap.budgets; learn = snap.learn;
       for (const o of snap.entries) { const x = entries.find(y => y.id === o.id); if (x) { x.bucket = o.bucket; x.sub = o.sub; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
+      for (const o of snap.bills) { const b = billsAll().find(y => y.id === o.id); if (b) { b.bucket = o.bucket; b.sub = o.sub; } }
       saveBuckets(); if (layer && layer.kind === 'settings') openSettings('buckets');
     });
     undoSpot = { near: '.list:has([data-act=editbucket])' };
