@@ -121,5 +121,15 @@ for (const [t, want] of [
   ['cab 900 split', 'Nnull:'], ['split 600 between me, Rahul and Priya', 'N3:Rahul+Priya'], ['dinner 3000 split with meera', 'with Meera 1500'],
 ]) { const d = P(t); ck(`B019/B029/B030/B051 "${t}" = ${want}`, sp(d) === want && d.amount === (Number((t.match(/\d+/) || [])[0])), [sp(d), d.amount]); }
 
+/* ---------- B037: "<name> owes me <amount>" with no bill said is money lent to them ---------- */
+for (const [t, who, amt] of [['rahul owes me 500', 'Rahul', 500], ['Priya owes me 1200', 'Priya', 1200], ['asha owes me 300 for the movie', 'Asha', 300], ['Priya owes me 1200 for the cab', 'Priya', 1200]]) {
+  const d = P(t);
+  ck(`B037 "${t}" = lent to ${who} ${amt}`, d.type === 'lent' && d.person === who && d.amount === amt && !d.split && d.bucket === 'loans', brief(d));
+}
+{
+  const d = P('dinner 3000 and priya owes me 1200');
+  ck('B037 unchanged: "dinner 3000 and priya owes me 1200" is a 3000 bill with Priya owing 1200 (L099)', d.type === 'expense' && d.amount === 3000 && d.split && d.split.person === 'Priya' && d.split.share === 1200, brief(d));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

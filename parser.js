@@ -1871,7 +1871,9 @@
         const { amount: total } = parseAmount(tt.replace(owesAmt && !owesHalf ? owesAmt[0] : '§', ''));
         if (total) d.amount = total;
         if (!share && d.amount) share = Math.round(d.amount / 2);
-        d.split = { person: name, share };
+        // 1.22: "rahul owes me 500" with no bill said: money lent to Rahul, not a split of nothing
+        if (owesAmt && !owesHalf && !splitWith && !total && !/\bsplit\b/.test(tt)) { type = 'lent'; d.type = 'lent'; d.amount = share; }
+        else d.split = { person: name, share };
       }
     }
 
