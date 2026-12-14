@@ -84,11 +84,11 @@
     if (/\bday before yesterday\b/.test(t)) return shift(2);
     if (/\byesterday\b/.test(t)) return shift(1);
     if (/\blast (?:night|evening)\b/.test(t)) return shift(1);
-    const ago = t.match(/\b(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?)\s+(days?|weeks?)\s+(?:ago|back|before)\b/);
+    const ago = t.match(/\b(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?)\s+(days?|weeks?)\s+(?:ago|back|before)\b/) || t.match(/\b(\d{1,2}|ek|do|teen|char|paanch)\s+(din|hafte|hafta)\s+(?:pehle|pahle|pehele)\b/); // 1.22: "3 din pehle"
     if (ago) {
-      const AGO_N = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, 'couple of': 2 };
+      const AGO_N = { ek: 1, do: 2, teen: 3, char: 4, paanch: 5, a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, 'couple of': 2 };
       const n = /^\d+$/.test(ago[1]) ? Number(ago[1]) : AGO_N[ago[1]];
-      const days = /^week/.test(ago[2]) ? n * 7 : n;
+      const days = /^(?:week|haft)/.test(ago[2]) ? n * 7 : n;
       if (days > 0 && days <= 62) return shift(days);
     }
     // Hindi: "kal 500 diye" is yesterday and "parso" the day before; "kal dunga", "kal karwana hai" is still to come.
@@ -1998,7 +1998,7 @@
   // in titles, "bhai" is your brother's name when your Family bucket has one ("Movie with Kabir")
   ['bhai', 'bhaiya', 'brother'].forEach(w => Object.defineProperty(TR, w, { enumerable: true, get: () => { const p = broPerson(); return p ? cap(p.name) : 'Brother'; } }));
   const AMT_RE = /(?:₹|\brs\.?|\binr|\$|\busd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?(?![.,]\d)\s*(?:k|lakhs?|thousand|hundred|million)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
-  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
+  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|(?:(?:\d{1,2}|ek|do|teen|char|paanch) )?(?:din|hafte|hafta) (?:pehle|pahle|pehele)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
   const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
   const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
   const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
@@ -2007,11 +2007,12 @@
   const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
   // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
   const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
-  const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?';
+  const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|(?:japanese|thai|malaysian|indonesian|philippine|uae|indian|vietnamese|korean|chinese) (?:yen|baht|ringgit|rupiah|pesos?|dirhams?|rupees?|dong|won|yuan)|dollar|rupee'; // 1.22: "3000 japanese yen", "20 dollar"
   const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
   function strip(raw) {
-    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(/(?<![\d,.])[\d\uFF10-\uFF19]+\s*(?:days?|weeks?|months?|nights?|hours?|hrs?|kgs?|kilos?|grams?|gms?|gm|dozen)\b/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ')
+      .replace(/(^|\s)[\d\uFF10-\uFF19]+(?:\.\d+)?\s*[-–](?=\s|$)/g, ' '); // 1.22: "5-6k", "300-400": what's left of a range
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {
@@ -2019,7 +2020,7 @@
     return s ? s.split(' ').map(w => { const l = w.toLowerCase().replace(/['’]s$/, ''); return TR[w.toLowerCase()] || (TR[l] && /^[A-Z]/.test(TR[l]) ? TR[l] : w); }) : [];
   }
   // 1.18 titles: the words that name the thing, after the chatter ("so um I went to the mall and bought like a shirt" is a shirt)
-  const T_FILL = new Set(("maine humne hamne mujhe hum mera meri mere apna apni apne he she they them him that this these those roughly nearly almost only exactly another overall altogether lol haha lmao yaar bro na toh bhi wo woh ye yeh mangaya mangwaya manga li khareeda kharida khareedi kharidi dalwaya dalwayi dalwai bharwaya bharwayi bhara bhari karaya karwaya karvaya gaye gaya gayi aaya aayi laga lage lagi hua hui hue bheja bheje chukaya chukaye listen think guess know mean yeah ya yup hmm hmmm share portion hissa i'm im i've ive i'll it's that's thats there's we're what else subah shaam sham raat dopahar effectively net quick note achha acha matlab karwana karwani karna between one").split(' '));
+  const T_FILL = new Set(("maine humne hamne mujhe hum mera meri mere apna apni apne he she they them him that this these those roughly nearly almost only exactly another overall altogether lol haha lmao yaar bro na toh bhi wo woh ye yeh mangaya mangwaya manga li khareeda kharida khareedi kharidi dalwaya dalwayi dalwai bharwaya bharwayi bhara bhari karaya karwaya karvaya gaye gaya gayi aaya aayi laga lage lagi hua hui hue bheja bheje chukaya chukaye listen think guess know mean yeah ya yup hmm hmmm share portion hissa i'm im i've ive i'll it's that's thats there's we're what else subah shaam sham raat dopahar effectively net quick note achha acha matlab karwana karwani karna between one dala dali dale dalaya khaya khayi khaye piya piye pi").split(' ')); // 1.22: "petrol 500 dala", "khana khaya"
   const T_VERBS = new Set('went go going came come ate eat eaten grabbed picked pick filled fill refilled refuelled refueled used use hired hire called visited visit watched played tipped donated contributed shopped splurged treated dropped withdrew collected received earned lost wasted blew tried decided ended became become stopped reached'.split(' '));
   const T_START = new Set('then phir fir after afterwards later next finally first plus up out off down over'.split(' '));
   const T_STOP = new Set('got get gets getting came comes coming cost costs costed charged charges charging renewed renews debited deducted credited refunded reversed went goes took takes including incl inclusive which who whom whose so but then after before while when where as till until into near per each both became becomes become ended paid spent bought ordered booked purchased gave sent transferred invested received earned lent borrowed due bol'.split(' '));
@@ -2036,6 +2037,7 @@
     const start = i, head = [];
     for (; i < ws.length && head.length < 4; i++) {
       if (CONNECT.has(low[i]) || ws[i] === ',' || tFill(low[i]) || /^(because|coz|cuz|since|kyunki|kyuki|kyonki)$/.test(low[i]) || (low[i] === 'out' && low[i + 1] === 'of') || (head.length && T_STOP.has(low[i]))) break;
+      if (head.length && FAM.includes(ws[i]) && /^(ke|ki|ka|liye|lie|,)?$/.test(low[i + 1] || '')) break; // 1.22: "dawai 450 mummy ke liye": Medicines, for Mom
       head.push(ws[i]);
     }
     // "a new pair of running shoes": the shoes
@@ -2085,6 +2087,14 @@
           if (H.place && head.some(w => /^[A-Z]/.test(w)) && H.start > 0) placeW = head.join(' ');
           head = C.head;
         }
+      }
+      // 1.22: "book 499", "bought a book for 499", "recharge 299": the thing is a word that is also a verb
+      if (!head.length) { const vi = low.findIndex(w => /^(book|recharge|order)$/.test(w)); if (vi >= 0) head = [ws[vi]]; }
+      // 1.22: "total bill 3400 for dinner": the dinner; "spent 1,850 at Decathlon on running shoes": the shoes, at Decathlon
+      if (head.length) {
+        const hi = low.indexOf(head.length ? head[0].toLowerCase() : '§');
+        const oi = head.length === 1 && /^(bill|amount|payment|total)$/i.test(head[0]) ? low.findIndex((w, k) => k > hi && /^(for|on)$/.test(w)) : H.start > 0 && /^(at|from)$/.test(low[H.start - 1]) && /^[A-Z]/.test(head[0] || '') ? low.findIndex((w, k) => k > hi && w === 'on') : -1;
+        if (oi > hi && hi >= 0) { const F = headFrom(ws, low, FAM, oi + 1); if (F.head.length && CATEGORY.some(k => detect(F.head.join(' ').toLowerCase()).has(k))) { if (!/^(bill|amount|payment|total)$/i.test(head[0])) placeW = head.join(' '); head = F.head; } }
       }
       // 1.22: "Rahul paid 6000 for the taxi", "paid 500 to rahul for the concert tickets": the title is what it was for, not who paid or was paid
       if (head.length === 1 && forI > 0 && d.type === 'expense') {

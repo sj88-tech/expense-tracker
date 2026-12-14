@@ -213,5 +213,16 @@ for (const [t, want] of [['दूध 60 और ब्रेड 40', 'expense 60 
   ck('B044 the second item is not given the first one\'s name', g.length === 2 && g[0].title !== g[1].title, g.map(x => x.title));
 }
 
+/* ---------- B045: titles name the thing, without counts, ranges, currency names or Hinglish verbs ---------- */
+for (const [t, title] of [['paid 100 for 3 days of parking', 'Parking'], ['recharge 299 for 28 days', 'Recharge'], ['bought a book for 499', 'Book'], ['book 499', 'Book'], ['paid 500 for 2 kg mangoes', 'Mangoes'], ['total bill 3400 for dinner', 'Dinner'], ['spent 5-6k on shopping', 'Shopping'], ['lunch 300-400', 'Lunch'], ['sushi 3000 japanese yen', 'Sushi'], ['lunch 20 dollar', 'Lunch'], ['petrol 500 dala', 'Petrol'], ['kal 500 ka khana khaya', 'Food'], ['3 din pehle petrol 500', 'Petrol'], ['dawai 450 mummy ke liye', 'Medicines · for Mom'], ['spent 1,850 at Decathlon on running shoes', 'Running shoes · at Decathlon'], ['we each paid 500 for the cab', 'Cab'], ['coffee 200 sorry not coffee tea 200', 'Tea']]) {
+  const g = M(t); // as Speak reads it
+  ck(`B045 "${t}" = "${title}"`, g.length === 1 && g[0].title === title, g.map(d => d.title));
+}
+{
+  const d = P('3 din pehle petrol 500');
+  ck('B045 "3 din pehle petrol 500" is dated 3 days ago', d.date === '2026-12-11', d.date);
+  for (const [t, title] of [['booked cab 500', 'Cab'], ['dinner at Toit 2400', 'Dinner · at Toit'], ['cab 400 for ladakh trip', 'Cab · Ladakh trip'], ['3 kg apples at 180 per kg', 'Apples']]) { const x = P(t); ck(`B045 unchanged: "${t}" = "${title}"`, x.title === title, x.title); }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
