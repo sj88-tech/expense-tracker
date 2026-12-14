@@ -1,0 +1,83 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group 1 (the app half of f122_g1.js): amounts, currencies, numbers and date words as the app reads them.
+# Run: python -X utf8 tests/f122_g1.py [webkit]   (or through runport.py)
+import subprocess, time, json
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra))
+  if not ok: fails.append(name)
+
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8781', '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = 'http://localhost:8781/'
+NOW = time.time() * 1000
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+# home money per 1 unit, as if INR were home
+PER_INR = {'INR': 1, 'USD': 85.0, 'SGD': 63.0, 'TWD': 2.65, 'BND': 63.0, 'FJD': 37.0, 'EUR': 90.0, 'GBP': 105.0, 'AUD': 55.0, 'CHF': 95.0, 'THB': 2.4, 'IDR': 0.0053}
+def rates_body(home):
+  h = PER_INR.get(home, 1)
+  return json.dumps({'result': 'success', 'base_code': home, 'rates': {c: h / v for c, v in PER_INR.items()}})
+
+try:
+  with sync_playwright() as p:
+    bt = sys.argv[1] if len(sys.argv) > 1 else 'chromium'
+    b = getattr(p, bt).launch(); errs = []
+    def phone(home='INR', country='in', tz='Asia/Kolkata', extra=None):
+      def router(r):
+        u = r.request.url
+        if 'open.er-api.com/v6/latest/' in u: return r.fulfill(status=200, headers=H, body=rates_body(u.rsplit('/', 1)[1][:3]))
+        return r.continue_() if u.startswith('http://localhost') else r.abort()
+      c = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id=tz, has_touch=True); c.route('**/*', router)
+      c.add_init_script('delete window.webkitSpeechRecognition')
+      pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
+      nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+      ST = {'setupDone': True, 'name': 'Asha', 'home': home, 'homeCountry': country, 'homePack': country, 'homeTz': tz, 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+            'buckets': nb, 'trips': [], 'lastBackup': int(NOW), 'people': ['Rahul', 'Priya', 'Kabir']}
+      ST.update(extra or {})
+      pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, []])
+      pg.reload(); pg.wait_for_timeout(700)
+      return c, pg
+    ents = lambda pg: pg.evaluate('JSON.parse(JSON.stringify(__ledger.entries))')
+    def close_all(pg):
+      for _ in range(3):
+        if pg.locator('#layer [data-act=close]').count(): pg.click('#layer [data-act=close]'); pg.wait_for_timeout(200)
+        elif pg.locator('#layer [data-act=capclose]').count(): pg.click('#layer [data-act=capclose]'); pg.wait_for_timeout(200)
+    def say(pg, text, save=True):
+      if not pg.is_visible('#say'):
+        close_all(pg); pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(250)
+      pg.fill('#say', ''); pg.fill('#say', text); pg.wait_for_timeout(1100)
+      card = pg.inner_text('#quickPreview') if pg.locator('#quickPreview').count() else ''
+      if save: pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
+      return card
+    def last(pg):
+      E = ents(pg); return sorted(E, key=lambda e: e.get('createdAt') or 0)[-1] if E else {}
+    def start_trip(pg, q, cid):
+      close_all(pg)
+      pg.click('#app [data-act=trip]'); pg.wait_for_timeout(250)
+      pg.fill('#tripSearch', q); pg.wait_for_timeout(250)
+      pg.click(f'#tripList [data-act=tripc][data-c={cid}]'); pg.wait_for_timeout(200)
+      pg.click('[data-act=tripl][data-l="7"]'); pg.wait_for_timeout(120)
+      pg.click('[data-act=tripstart]'); pg.wait_for_timeout(400)
+      return pg.evaluate('JSON.parse(localStorage.xt_settings).trip')
+
+    # B023: "bucks" at an India home is home money (L127), while "$" and "dollars" stay US dollars
+    c, pg = phone()
+    say(pg, 'haircut 300 bucks'); e = last(pg)
+    check('B023 "haircut 300 bucks" at an India home: ₹300', e.get('currency') == 'INR' and e.get('amount') == 300, e)
+    say(pg, 'a thousand bucks for shoes'); e = last(pg)
+    check('B023 "a thousand bucks for shoes": ₹1,000', e.get('currency') == 'INR' and e.get('amount') == 1000, e)
+    say(pg, 'dinner $45'); e = last(pg)
+    check('B023 "dinner $45" at home is still US dollars', e.get('currency') == 'USD' and e.get('origAmount') == 45, e)
+    say(pg, 'taxi 30 dollars'); e = last(pg)
+    check('B023 "taxi 30 dollars" at home is still US dollars', e.get('currency') == 'USD' and e.get('origAmount') == 30, e)
+    c.close()
+
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('all passed' if not fails else f'{len(fails)} failed')
+sys.exit(1 if fails else 0)

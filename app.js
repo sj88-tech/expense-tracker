@@ -89,7 +89,7 @@
   const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
-    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
+    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : t ? 'USD' : null, familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
   }
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (tripPack(t)) out.push(tripPack(t)); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
