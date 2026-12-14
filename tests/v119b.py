@@ -37,7 +37,7 @@ try:
       c.add_init_script('delete window.webkitSpeechRecognition')
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      S = dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen119past': True, 'buckets': nb, 'trips': []}, **(extra or {}))
+      S = dict({'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen119past': True, 'buckets': nb, 'trips': []}, **(extra or {}))
       pg.evaluate("([s,e,g])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s);if(g)localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')}", [S, entries or [], gem])
       pg.reload(); pg.wait_for_timeout(900)
       return c, pg

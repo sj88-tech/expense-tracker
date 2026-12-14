@@ -51,8 +51,10 @@ Connect Gemini in **⚙ Settings → Gemini**. The screen walks you through it i
 ## Monthly limits
 Tap any bucket under **This month** on Home to set, change or remove its limit. During the first week of each month a card on Home opens last month's recap.
 
-## Opening from Siri later
-`https://sj88-tech.github.io/expense-tracker/?say=Swiggy 450` opens the review screen with that text already parsed. The Siri Shortcut will use this.
+## Siri
+Say “Hey Siri, Sterling” and what you spent. A shortcut sends your words to your own sheet script, which keeps them unsaved until Sterling syncs; then they open on Speak, sorted, for you to check and save (or wait on Home). Set it up in **Settings → Siri**, which shows the shortcut description to paste into the Shortcuts app.
+
+`https://sj88-tech.github.io/expense-tracker/?say=Swiggy 450` still opens the review screen with that text already read.
 
 ## Updating the app
 When an update is published, close the app fully and open it again. It picks up the new version by itself.

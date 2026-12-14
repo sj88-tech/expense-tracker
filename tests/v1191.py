@@ -32,7 +32,7 @@ try:
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
       S = {'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen119past': True, 'buckets': nb, 'trips': [], 'autoSync': False}
       if sheet: S.update({'sheetUrl': SHEET, 'aiOn': True, 'scriptV': 119, 'scriptSeen': True})
-      S.setdefault('seen1191', True); S.update(extra or {})
+      S.setdefault('seen1191', True); S.setdefault('seen120', True); S.update(extra or {})
       pg.evaluate("([s,k])=>{localStorage.clear();localStorage.xt_entries='[]';localStorage.xt_settings=JSON.stringify(s);if(k)localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')}", [S, key])
       pg.reload(); pg.wait_for_timeout(900); seen.clear()
       return c, pg, seen
@@ -117,7 +117,7 @@ try:
     c, pg, seen = phone(sheet=True, extra={'seen1191': False, 'scriptV': 118})
     t = pg.inner_text('#layer')
     check('1.18 script: "Optional: update your sheet script" in What\'s new', pg.locator('#wnScript').count() == 1 and 'Optional: update your sheet script' in t, t[-700:])
-    check('…says why (Siri) and that skipping is fine', 'It helps Siri log things the way Sterling does' in t and 'Skip it. Everything else works the same either way.' in t and 'Buckets tab' not in pg.inner_text('#wnScript'), pg.inner_text('#wnScript'))
+    check('…says why (Siri) and that skipping is fine', 'It lets Siri hand what you say to Sterling' in t and 'Skip it. Everything else works the same either way.' in t and 'Buckets tab' not in pg.inner_text('#wnScript'), pg.inner_text('#wnScript'))
     pg.click('#wnScript [data-act=wnskip]'); pg.wait_for_timeout(150)
     check('…Skip hides the card and leaves What\'s new open', pg.locator('#wnScript').count() == 0 and 'Faster sorting' in pg.inner_text('#layer'))
     pg.click('#layer [data-act=wnok]'); pg.wait_for_timeout(150)
@@ -125,22 +125,26 @@ try:
     check('…still offered any time in Settings → Backup, with the same reasons', pg.locator('#setScript').count() == 1 and 'Siri' in pg.inner_text('#setScript') and 'Skip it' in pg.inner_text('#setScript'))
     c.close()
     c, pg, seen = phone(sheet=True, extra={'seen1191': False, 'scriptV': 119})
-    check('1.19 script: no update card', pg.locator('#wnScript').count() == 0 and 'Faster sorting' in pg.inner_text('#layer'))
+    check('1.20: a 1.19 script is offered the update too, for Siri', pg.locator('#wnScript').count() == 1 and 'Siri' in pg.inner_text('#wnScript'))
+    c.close()
+    c, pg, seen = phone(sheet=True, extra={'seen1191': False, 'scriptV': 120})
+    check('…and a 1.20 script gets no update card', pg.locator('#wnScript').count() == 0 and 'Faster sorting' in pg.inner_text('#layer'))
     c.close()
     # 8. 1.19.2: the 1.20 script (laptop dashboard in your own money and time) is asked for only where home isn't India
     c, pg, seen = phone(sheet=True, extra={'scriptV': 119, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
     t = pg.inner_text('#setScript') if pg.locator('#setScript').count() else ''
-    check('Singapore home on the 1.19 script: offered, for the dashboard in SGD', 'laptop dashboard will show amounts in SGD' in t and 'Siri log things' not in t and 'Skip it' in t, t)
+    check('Singapore home on the 1.19 script: offered, for Siri and the dashboard in SGD', 'laptop dashboard will show amounts in SGD' in t and 'Siri hand what you say' in t and 'Skip it' in t, t)
     c.close()
     c, pg, seen = phone(sheet=True, extra={'scriptV': 119, 'homeTz': 'Asia/Kolkata'})
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
-    check('India home on the 1.19 script: nothing to update, the tick shows', pg.locator('#setScript').count() == 0 and pg.locator('#setScriptOk').count() == 1)
+    t = pg.inner_text('#setScript') if pg.locator('#setScript').count() else ''
+    check('India home on the 1.19 script: offered for Siri only (the dashboard is already in rupees)', 'Siri hand what you say' in t and 'laptop dashboard' not in t and 'Skip it' in t, t)
     c.close()
     c, pg, seen = phone(sheet=True, extra={'scriptV': 118, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
     t = pg.inner_text('#setScript') if pg.locator('#setScript').count() else ''
-    check('Singapore home on the 1.18 script: both reasons (Siri and the dashboard)', 'Siri log things' in t and 'laptop dashboard will show amounts in SGD' in t and 'Siri or the laptop dashboard' in t, t)
+    check('Singapore home on the 1.18 script: both reasons (Siri and the dashboard)', 'Siri hand what you say' in t and 'laptop dashboard will show amounts in SGD' in t and 'Siri or the laptop dashboard' in t, t)
     c.close()
     c, pg, seen = phone(sheet=True, extra={'scriptV': 120, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
     pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)

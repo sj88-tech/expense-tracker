@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.19.2';
+  const VERSION = '1.20';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -57,7 +57,9 @@
     LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc']
   };
   // Countries for home and travel. pack = Sterling's local vocabulary pack, if it has one.
-  const PACKS = { in: 'in', sg: 'sg' };
+  // 1.20: fifteen more, for the places people go most. A trip uses its country's words, even one started before it had them.
+  const PACKS = { in: 'in', sg: 'sg', jp: 'jp', th: 'th', my: 'my', id: 'id', vn: 'vn', lk: 'lk', np: 'np', mv: 'mv', ae: 'ae', gb: 'gb', us: 'us', au: 'au', fr: 'fr', it: 'it', ch: 'ch' };
+  const tripPack = t => (t && (t.pack || PACKS[t.countryId])) || null;
   const COUNTRY_DATA = 'af Afghanistan AFN|al Albania ALL|dz Algeria DZD|ad Andorra EUR|ao Angola AOA|ag Antigua and Barbuda XCD|ar Argentina ARS|am Armenia AMD|aw Aruba AWG|au Australia AUD|at Austria EUR|az Azerbaijan AZN|bs Bahamas BSD|bh Bahrain BHD|bd Bangladesh BDT|bb Barbados BBD|by Belarus BYN|be Belgium EUR|bz Belize BZD|bj Benin XOF|bt Bhutan BTN|bo Bolivia BOB|ba Bosnia and Herzegovina BAM|bw Botswana BWP|br Brazil BRL|bn Brunei BND|bg Bulgaria BGN|bf Burkina Faso XOF|bi Burundi BIF|kh Cambodia KHR|cm Cameroon XAF|ca Canada CAD|cv Cape Verde CVE|cf Central African Republic XAF|td Chad XAF|cl Chile CLP|cn China CNY|co Colombia COP|km Comoros KMF|cg Congo XAF|cd Congo (DRC) CDF|cr Costa Rica CRC|ci Côte d\'Ivoire XOF|hr Croatia EUR|cu Cuba CUP|cy Cyprus EUR|cz Czechia CZK|dk Denmark DKK|dj Djibouti DJF|dm Dominica XCD|do Dominican Republic DOP|ec Ecuador USD|eg Egypt EGP|sv El Salvador USD|gq Equatorial Guinea XAF|er Eritrea ERN|ee Estonia EUR|sz Eswatini SZL|et Ethiopia ETB|fj Fiji FJD|fi Finland EUR|fr France EUR|ga Gabon XAF|gm Gambia GMD|ge Georgia GEL|de Germany EUR|gh Ghana GHS|gr Greece EUR|gd Grenada XCD|gt Guatemala GTQ|gn Guinea GNF|gw Guinea-Bissau XOF|gy Guyana GYD|ht Haiti HTG|hn Honduras HNL|hk Hong Kong HKD|hu Hungary HUF|is Iceland ISK|in India INR|id Indonesia IDR|ir Iran IRR|iq Iraq IQD|ie Ireland EUR|il Israel ILS|it Italy EUR|jm Jamaica JMD|jp Japan JPY|jo Jordan JOD|kz Kazakhstan KZT|ke Kenya KES|ki Kiribati AUD|xk Kosovo EUR|kw Kuwait KWD|kg Kyrgyzstan KGS|la Laos LAK|lv Latvia EUR|lb Lebanon LBP|ls Lesotho LSL|lr Liberia LRD|ly Libya LYD|li Liechtenstein CHF|lt Lithuania EUR|lu Luxembourg EUR|mo Macau MOP|mg Madagascar MGA|mw Malawi MWK|my Malaysia MYR|mv Maldives MVR|ml Mali XOF|mt Malta EUR|mh Marshall Islands USD|mr Mauritania MRU|mu Mauritius MUR|mx Mexico MXN|fm Micronesia USD|md Moldova MDL|mc Monaco EUR|mn Mongolia MNT|me Montenegro EUR|ma Morocco MAD|mz Mozambique MZN|mm Myanmar MMK|na Namibia NAD|nr Nauru AUD|np Nepal NPR|nl Netherlands EUR|nz New Zealand NZD|ni Nicaragua NIO|ne Niger XOF|ng Nigeria NGN|kp North Korea KPW|mk North Macedonia MKD|no Norway NOK|om Oman OMR|pk Pakistan PKR|pw Palau USD|ps Palestine ILS|pa Panama PAB|pg Papua New Guinea PGK|py Paraguay PYG|pe Peru PEN|ph Philippines PHP|pl Poland PLN|pt Portugal EUR|pr Puerto Rico USD|qa Qatar QAR|ro Romania RON|ru Russia RUB|rw Rwanda RWF|kn Saint Kitts and Nevis XCD|lc Saint Lucia XCD|vc Saint Vincent and the Grenadines XCD|ws Samoa WST|sm San Marino EUR|st São Tomé and Príncipe STN|sa Saudi Arabia SAR|sn Senegal XOF|rs Serbia RSD|sc Seychelles SCR|sl Sierra Leone SLE|sg Singapore SGD|sk Slovakia EUR|si Slovenia EUR|sb Solomon Islands SBD|so Somalia SOS|za South Africa ZAR|kr South Korea KRW|ss South Sudan SSP|es Spain EUR|lk Sri Lanka LKR|sd Sudan SDG|sr Suriname SRD|se Sweden SEK|ch Switzerland CHF|sy Syria SYP|tw Taiwan TWD|tj Tajikistan TJS|tz Tanzania TZS|th Thailand THB|tl Timor-Leste USD|tg Togo XOF|to Tonga TOP|tt Trinidad and Tobago TTD|tn Tunisia TND|tr Turkey TRY|tm Turkmenistan TMT|tv Tuvalu AUD|ug Uganda UGX|ua Ukraine UAH|ae UAE AED|gb UK GBP|us USA USD|uy Uruguay UYU|uz Uzbekistan UZS|vu Vanuatu VUV|va Vatican City EUR|ve Venezuela VES|vn Vietnam VND|ye Yemen YER|zm Zambia ZMW|zw Zimbabwe ZWG';
   const COUNTRIES = COUNTRY_DATA.split('|').map(x => { const i = x.indexOf(' '), j = x.lastIndexOf(' '); const id = x.slice(0, i); return [id, x.slice(i + 1, j), x.slice(j + 1), PACKS[id]]; });
   const countryById = id => COUNTRIES.find(c => c[0] === id);
@@ -87,9 +89,9 @@
   const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
-    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: t ? t.pack || null : null };
+    return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : 'USD', familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
   }
-  function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (t && t.pack) out.push(t.pack); return [...new Set(out)]; }
+  function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (tripPack(t)) out.push(tripPack(t)); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
   function tripFor(date) { const t = activeTrip(); return t && date >= t.start && (!t.end || date <= t.end || date <= todayYmd()) ? t.id : null; }
   const kfmt = n => { const a = Math.abs(n); const s = a >= 1e5 ? (a / 1e5).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + 'L' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
@@ -306,7 +308,7 @@
     return `<div class="col" style="gap:18px">
       <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
-      ${tripBar()}${homeCards()}${awayCards()}
+      ${siriHomeCard()}${tripBar()}${homeCards()}${awayCards()}
       ${recapCard()}
       <div class="card" style="padding:18px">
         <div class="small muted">Spent this month</div>
@@ -1366,6 +1368,7 @@
     const mode = opts.mode || 'speak';
     if (mode === 'type') { openManual(true); return; }
     layer = { kind: 'capture', mode, saved: opts.saved || '' }; quickDraft = null; quickMany = null;
+    siriCur = mode === 'speak' && opts.siri ? opts.siri : null;
     if (!(mode === 'scan' && opts.keep && scanJobs.length)) dropScans();
     if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); warmAI(); }
     const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
@@ -1379,6 +1382,7 @@
       <div class="between"><button class="iconbtn" data-act="close" aria-label="Close">${ICON.x}</button><span class="cap" id="capState">${opts.saved ? 'Saved' : 'Log something'}</span><span style="width:44px"></span></div>
       ${logTabs(mode)}
       ${savedCard}
+      ${siriCur ? siriCard() : ''}
       ${body}
     </div>`;
     if (mode === 'scan' && opts.keep && scanJobs.length) { scanList(); return; }
@@ -1749,7 +1753,7 @@
     if (!t || (d.type !== 'expense' && d.type !== 'refund')) return;
     const named = window.XT.detectCurrency(String(text || '').toLowerCase(), parseCtx().dollar);
     if (named) { d.tripTag = named !== HOME(); return; }
-    if (window.XT.isHomey(String(text || '').toLowerCase(), d.bucket, settings.homePack || 'in', t.pack || null)) { d.tripTag = false; d.currency = HOME(); d.rate = 1; return; }
+    if (window.XT.isHomey(String(text || '').toLowerCase(), d.bucket, settings.homePack || 'in', tripPack(t))) { d.tripTag = false; d.currency = HOME(); d.rate = 1; return; }
     d.tripTag = true;
   }
   function tripChip(d) {
@@ -2305,9 +2309,10 @@
     setUndo(() => { made.forEach(x => removeEntry(x.id)); });
     const total = firsts.reduce((a, e) => a + e.amount, 0);
     const go = (quickDraft && quickDraft.awayGo) || null; const lead = list.find(d => d.away);
+    const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     persist(); closeLayer(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
-    openCapture('', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak' });
+    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
     // 1.19: only the entries said abroad go into the trip ("phone EMI 1200, Japan trip 200": the EMI stays home)
     if (lead) { const mine = list.map((d, i) => d.away && d.away.id === lead.away.id && firsts[i] && (firsts[i].type === 'expense' || firsts[i].type === 'refund') ? firsts[i] : null).filter(Boolean); if (mine.length) afterAway(Object.assign({ date: mine[0].date }, lead.away), mine.map(e => e.id), go); }
   }
@@ -2522,11 +2527,12 @@
     for (const x of out) upsert(x);
     setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); });
     const wasQuick = d.fromQuick && !editingId; const wasQuickPre = wasQuick;
+    const sid = wasQuick ? siriCur : null; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
     const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture('', { saved: 'Saved ' + summary, undo: true, mode }); if (away) afterAway(away, [e.id], d.awayGo); return; }
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary, undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
     draft = null; editingId = null; parsedCat = null;
@@ -2744,9 +2750,36 @@
         ${settingsRow('money', '₹', 'Money & travel', `${esc(HOME())} · ${t ? 'travelling in ' + esc(t.country) : 'travel mode off'}`)}
         ${settingsRow('sheet', '⇅', 'Backup', backupSummary(), !!(backupDue() && backupDue().late))}
         ${settingsRow('gemini', '✦', 'Gemini', geminiOn() ? 'Sorting, receipts, monthly recap' : 'Not connected · tap to set up', !geminiOn())}
+        ${settingsRow('siri', '◉', 'Siri', !settings.sheetUrl ? 'Needs the Google Sheet copy' : siriScriptOld() ? 'Update your sheet script first' : siriNotes().length ? plural(siriNotes().length, 'note', 'notes') + ' waiting' : 'Say “Hey Siri, Sterling”', !!(settings.sheetUrl && siriScriptOld()))}
         ${settingsRow('advanced', '⋯', 'Advanced', 'Your name, quick open, learned words')}
       </div>
       <div class="small muted" style="text-align:center;padding:6px 0">Sterling ${VERSION} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} on this phone</div>`;
+    } else if (sec === 'siri') {
+      const waiting = siriNotes().length, copied = ui.siriCopied; ui.siriCopied = null;
+      const step = (n, t, d) => `<div class="row" style="gap:12px;align-items:flex-start"><span style="width:24px;height:24px;border-radius:12px;background:#2A2D33;color:var(--bright);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">${n}</span><div style="flex:1;min-width:0"><div style="font-weight:600;color:var(--bright);font-size:15px">${t}</div>${d ? `<div class="small muted" style="margin-top:3px;line-height:1.5">${d}</div>` : ''}</div></div>`;
+      body = `${head('Siri')}
+      <div class="card row" style="gap:12px;align-items:flex-start">${SIRI_DOT}<div class="small" style="line-height:1.55;flex:1">Say <b style="color:var(--bright)">“Hey Siri, Sterling”</b> and what you spent, even with your phone locked. Siri hands your words to Sterling, and next time you open it they’re on Speak, sorted, ready to check and save. <span class="muted">Nothing is saved until you tap Save. Free.</span></div></div>
+      ${waiting ? `<button class="btn ghost" data-act="sirichk">Check ${plural(waiting, 'note', 'notes')} from Siri</button>` : ''}
+      ${!settings.sheetUrl ? `<div class="card" id="siriNeed"><div style="font-weight:600;color:var(--bright)">Siri needs your Google Sheet copy</div><div class="small muted" style="margin-top:4px;line-height:1.5">Siri leaves your words on your own Google Sheet, and Sterling picks them up from there.</div><button class="btn ghost" data-act="setsec" data-s="sheet" style="margin-top:12px">Set up the Google Sheet copy</button></div>`
+      : siriScriptOld() ? `<div class="card" id="siriNeed" style="border-color:#2C3E52;background:#111A24"><div style="font-weight:600;color:#CFE3F7">First, update your sheet script</div><div class="small muted" style="margin-top:4px;line-height:1.5">So your sheet can hold what you tell Siri until Sterling picks it up. About 3 minutes, on a laptop. Then come back here.</div><button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:12px">Show me how</button></div>`
+      : `<div class="cap">Set it up once · about 3 minutes</div>
+      <div class="card col" id="siriSteps" style="gap:16px">
+        ${step(1, 'Copy the shortcut description', 'It has everything the Shortcuts app needs, including your sheet’s private link. Paste it only into Shortcuts.')}
+        <div id="siriPrompt" class="small" style="white-space:pre-wrap;line-height:1.5;background:#0E0F12;border:1px solid var(--line);border-radius:12px;padding:12px 14px;max-height:220px;overflow:auto;user-select:text;-webkit-user-select:text;color:var(--text)">${esc(siriPrompt(shortLink(settings.sheetUrl)))}</div>
+        <button class="btn${copied === 'prompt' ? ' ghost' : ''}" data-act="siricopy" id="siriCopy">${copied === 'prompt' ? '✓ Copied' : 'Copy description'}</button>
+        ${step(2, 'Paste it into Shortcuts', 'Open the <b>Shortcuts</b> app, tap <b>+</b>, and paste it where it asks you to describe your shortcut. Make sure it’s named <b>Sterling</b>.')}
+        ${step(3, 'Check the four actions', 'Dictate Text, Get Contents of URL, Get Dictionary Value, Show Result. Tap Done.')}
+        ${step(4, 'Try it', 'Say “Hey Siri, Sterling”, then “coffee 120”. The first time, tap <b>Always Allow</b> when it asks to connect to script.google.com. Siri says “Sent to Sterling.” Open Sterling: it’s waiting for you.')}
+      </div>
+      <details class="card" id="siriHand"><summary style="cursor:pointer;font-size:15px">Build it by hand instead</summary>
+        <div class="small" style="margin-top:10px;line-height:1.65">In Shortcuts, tap <b>+</b>, name it <b>Sterling</b>, and add these, finding each by typing its name in the search box:<br>
+        <b>1. Dictate Text</b> · Stop Listening: After Pause<br>
+        <b>2. Get Contents of URL</b> · paste your Siri link · Method: POST · Request Body: JSON · add a Text field: key <b>wait</b>, value <b>Dictated Text</b><br>
+        <b>3. Get Dictionary Value</b> · Value for key <b>said</b> in Contents of URL<br>
+        <b>4. Show Result</b> · Dictionary Value</div>
+        <button class="btn ghost" data-act="sirilink" style="margin-top:12px">${copied === 'link' ? '✓ Link copied' : 'Copy my Siri link'}</button>
+        <div class="small muted" style="margin-top:8px;line-height:1.5">It’s your sheet’s private link. Keep it to yourself.</div></details>
+      <div class="small muted" style="line-height:1.5">Siri hears with the same Apple engine as your keyboard. It needs internet when you speak; if it can’t reach your sheet, the shortcut says so and nothing is half-saved.</div>`}`;
     } else if (sec === 'buckets') {
       const src0 = settings.incomeSources[0];
       body = `${head('Buckets, income & budgets')}
@@ -3120,6 +3153,11 @@
   // 1.18: kept short, with a thank-you at the top. A phone that skipped 1.17 also gets 1.17's bucket question below it.
   // 1.19 first; what 1.18 brought shows too if you skipped it
   // 1.19.1 shows 1.19's lines again with its own, and thanks Aryan again
+  // 1.20 first; 1.19.1's and 1.19's lines still show if you skipped them
+  const WHATS_NEW_120 = [
+    ['◉', 'Say it to Siri, save it in Sterling', '“Hey Siri, Sterling, Swiggy 450.” It’s waiting for you, already sorted, next time you open Sterling. Set it up in Settings → Siri.'],
+    ['✈', 'Japan, Thailand, Dubai and 12 more', 'Sterling now knows the local rides, food and shops in 15 more countries, so your trip spending sorts itself.']
+  ];
   const WHATS_NEW_1191 = [
     ['»', 'Faster sorting', 'Gemini gets ready the moment you tap Speak, so your entries sort sooner.'],
     ['✓', 'Google’s new keys work', 'Got a Gemini key that starts with “AQ.”? Paste it right into Sterling.']
@@ -3142,7 +3180,7 @@
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
       ${settings.seen118 && settings.seen1191 ? '' : `<div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
-      <div class="list">${(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
+      <div class="list">${(settings.seen120 ? [] : WHATS_NEW_120).concat(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
       ${gemInSheet() ? `<div class="card" id="wnGem" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div>
         <div class="small muted" style="margin-top:4px;line-height:1.5">Your Gemini key lives in your Google Sheet. Move it to this phone and Gemini answers up to 3 seconds sooner. It takes a minute:</div>
         <div class="small" style="margin-top:8px;line-height:1.6">1. Open AI Studio and copy your key (or create a new one).<br>2. Paste it in Settings → Gemini.<br>No need to disconnect anything first.</div>
@@ -3167,17 +3205,18 @@
   // 1.19.1: the 1.19 script helps Siri. 1.19.2: the 1.20 one shows the laptop dashboard in your own money and time zone,
   // so it's only asked for where that differs from the rupees and India time a sheet starts with. Either way the app works the same.
   const notIndia = () => HOME() !== 'INR' || !!(settings.homeTz && !/^Asia\/(Kolkata|Calcutta)$/.test(settings.homeTz));
-  const scriptWant = () => notIndia() ? 120 : 119;
+  const scriptWant = () => 120; // 1.20: what Siri needs, wherever you live
+  const siriScriptOld = () => !!(settings.sheetUrl && (settings.scriptV || 0) < 120);
   const SCRIPT_SRC = new URL('google-sheet/Code.gs', location.href).href;
   const SCRIPT_PAGE = new URL('update/', location.href).href;
   const SCRIPT_HOW = `<button class="btn ghost" data-act="scripthelp" data-from="scan" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button>`;
   const scriptOld = () => !!(settings.sheetUrl && settings.scriptSeen && (settings.scriptV || 0) < scriptWant());
   // why you might update, in plain words (the 1.19 script is all about Siri; a pre-1.18 one also misses the Buckets tab)
   const dashGain = () => notIndia() && (settings.scriptV || 0) < 120;
-  const scriptGains = () => ((settings.scriptV || 0) < 119 ? 'It helps <b style="color:var(--text)">Siri</b> log things the way Sterling does: card bills, EMIs and cash, trips in the trip’s money, and today’s date where you are.' : '')
-    + (dashGain() ? ((settings.scriptV || 0) < 119 ? ' Your' : 'Your') + ' laptop dashboard will show amounts in <b style="color:var(--text)">' + esc(HOME()) + '</b> and use your own time zone, instead of rupees and India time.' : '')
+  const scriptGains = () => ((settings.scriptV || 0) < 120 ? 'It lets <b style="color:var(--text)">Siri</b> hand what you say to Sterling: tell Siri, then check and save it here.' : '')
+    + (dashGain() ? ' Your' + ' laptop dashboard will show amounts in <b style="color:var(--text)">' + esc(HOME()) + '</b> and use your own time zone, instead of rupees and India time.' : '')
     + ((settings.scriptV || 0) < 118 ? ' It also adds a <b style="color:var(--text)">Buckets tab</b> to your sheet' + (!gemKey() && settings.aiOn ? ', and helps Gemini with notes that list several things and with bills from abroad' : '') + '.' : '');
-  const SCRIPT_SKIP_TXT = () => dashGain() ? 'Don’t use Siri or the laptop dashboard? Skip it. Everything else works the same either way.' : 'Don’t use Siri with Sterling? Skip it. Everything else works the same either way.';
+  const SCRIPT_SKIP_TXT = () => dashGain() ? 'Don’t plan to use Siri or the laptop dashboard? Skip it. Everything else works the same either way.' : 'Don’t plan to use Siri with Sterling? Skip it. Everything else works the same either way.';
   const onIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const onAndroid = () => /Android/i.test(navigator.userAgent);
   let scriptText = null, scriptGet = null, scriptCopied = false, scriptFailed = false;
@@ -3226,7 +3265,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191) || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191 && settings.seen120) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -3321,7 +3360,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen119past = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen119past = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -3437,7 +3476,7 @@
     if (!Array.isArray(list)) return;
     const have = new Set((settings.trips || []).map(t => t.id)); if (settings.trip) have.add(settings.trip.id);
     const gone = new Set(settings.tripsGone || []);
-    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: t.pack === 'in' || t.pack === 'sg' ? t.pack : null, planned: !!t.planned }));
+    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned }));
     if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   }
   function adoptRemote(j) {
@@ -3474,6 +3513,7 @@
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
     if (v !== was || !settings.scriptSeen) { if (v >= 118 && v > was) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
     if (typeof j.ai === 'boolean' && settings.aiOn !== j.ai && !gemKey()) { settings.aiOn = j.ai; persist(); }
+    try { siriTake(j.waiting); } catch (_) {}
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
@@ -3549,6 +3589,7 @@
       if (layer && layer.kind === 'settings') { const f = document.activeElement; if (!f || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) openSettings(); }
       else if (layer && layer.kind === 'script') openScriptHelp();
       else if (!layer) render();
+      siriLand();
     }
   }
   async function testUrl(url) {
@@ -3749,6 +3790,96 @@
   }
   function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; }
 
+  /* ================= 1.20: notes from Siri ================= */
+  // "Hey Siri, Sterling" leaves what you said on your sheet, unsaved. A sync brings it here, where it opens on Speak,
+  // sorted like anything you say, for you to check and save. When it can't open there (you're already doing something,
+  // it arrived late, or anything goes wrong), Home shows it waiting instead. It's kept on this phone until you save or delete it.
+  const SIRI = 'xt_siriwait', SIRI_SEEN = 'xt_siriseen';
+  let siriCur = null, openedAt = Date.now(), touchedAt = 0;
+  const readList = k => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+  const siriNotes = () => readList(SIRI).filter(n => n && n.id && typeof n.text === 'string' && n.text.trim());
+  function siriKeep(list) { try { localStorage.setItem(SIRI, JSON.stringify(list.slice(-30))); return true; } catch (_) { return false; } }
+  // from a sync: keep the new ones here first, then let the sheet clear every note this phone now has
+  function siriTake(remote) {
+    if (!Array.isArray(remote) || !remote.length) return 0;
+    const have = siriNotes(), seen = new Set(readList(SIRI_SEEN).concat(have.map(n => n.id)));
+    const fresh = remote.filter(n => n && n.id && typeof n.text === 'string' && n.text.trim() && !seen.has(String(n.id)))
+      .map(n => ({ id: String(n.id).slice(0, 40), text: String(n.text).trim().slice(0, 500), at: Number(n.at) || Date.now() }));
+    if (fresh.length && !siriKeep(have.concat(fresh))) return 0; // couldn't keep them: the sheet holds on to them
+    const kept = new Set(siriNotes().map(n => n.id).concat(readList(SIRI_SEEN)));
+    try { localStorage.setItem(SIRI_SEEN, JSON.stringify(readList(SIRI_SEEN).concat(fresh.map(n => n.id)).slice(-200))); } catch (_) {}
+    const done = remote.map(n => String(n && n.id)).filter(id => kept.has(id));
+    if (done.length) post({ waitDone: done }).catch(() => {}); // if this fails, the next sync sees them again and skips them
+    return fresh.length;
+  }
+  function siriDone(id) { siriKeep(siriNotes().filter(n => n.id !== id)); }
+  const siriAgo = at => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m < 1 ? 'just now' : m < 60 ? plural(m, 'minute', 'minutes') + ' ago' : m < 1440 ? plural(Math.round(m / 60), 'hour', 'hours') + ' ago' : plural(Math.round(m / 1440), 'day', 'days') + ' ago'; };
+  const SIRI_DOT = '<span aria-hidden="true" style="width:34px;height:34px;border-radius:17px;flex-shrink:0;background:linear-gradient(135deg,#7B61FF,#E25FA8 55%,#FFB36B)"></span>';
+  // straight onto Speak only if you haven't started anything yet, and it came in within moments of opening
+  function siriCanJump() {
+    if (document.visibilityState !== 'visible' || !settings.setupDone || touchedAt > openedAt || Date.now() - openedAt > 20000) return false;
+    if (!layer) return true;
+    const say = $('#say');
+    return layer.kind === 'capture' && layer.mode === 'speak' && !layer.saved && !quickDraft && !quickMany && !(say && say.value.trim());
+  }
+  function siriLand() {
+    const list = siriNotes(); if (!list.length || (siriCur && layer && layer.kind === 'capture')) return;
+    if (siriCanJump() && openSiriNote(list[0].id, true)) return;
+    if (!layer) render(); // Home: "1 note from Siri is waiting"
+  }
+  // false if it couldn't open: you're back on Home, where it's still waiting
+  function openSiriNote(id, quiet) {
+    const n = siriNotes().find(x => x.id === id); if (!n) return false;
+    try { closeLayer(); openCapture(n.text, { mode: 'speak', siri: n.id }); return true; }
+    catch (e) { siriCur = null; try { closeLayer(); } catch (_) { layer = null; } render(); if (!quiet) toast('Couldn’t open that note. It’s still waiting on Home.'); return false; }
+  }
+  function siriCard() {
+    const list = siriNotes(); const i = list.findIndex(n => n.id === siriCur); if (i < 0) return '';
+    return `<div class="card row" id="siriCard" style="gap:12px;border-color:#2C3E52;background:#111A24;padding:12px 14px">${SIRI_DOT}
+      <div style="flex:1;min-width:0"><div style="font-weight:600;color:var(--bright)">From Siri${list.length > 1 ? ` · ${i + 1} of ${list.length}` : ''}</div>
+      <div class="small muted" style="line-height:1.45">Said ${siriAgo(list[i].at)}. Check it, then save.</div></div>
+      <div class="col" style="gap:2px;align-items:flex-end;flex-shrink:0">${list.length > 1 ? `<button class="link" data-act="sirinext" style="min-height:36px">Next ›</button>` : ''}
+        <button class="link small" data-act="siridel" style="min-height:32px;color:var(--muted);text-decoration:underline;text-underline-offset:2px">Delete</button></div></div>`;
+  }
+  function siriHomeCard() {
+    const list = siriNotes(); if (!list.length) return '';
+    return `<div class="card row" id="siriWaiting" style="gap:12px;border-color:#2C3E52;background:#111A24;padding:12px 12px 12px 14px">${SIRI_DOT}
+      <div style="flex:1;min-width:0"><div style="font-weight:600;color:var(--bright)">${list.length === 1 ? '1 note from Siri is waiting' : list.length + ' notes from Siri are waiting'}</div>
+      <div class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">“${esc(list[0].text)}”</div></div>
+      <button class="btn" data-act="sirichk" style="width:auto;flex-shrink:0;min-height:42px;padding:0 18px;font-size:14px">Check</button></div>`;
+  }
+  // what to paste into the Shortcuts app: it builds the shortcut from this
+  function siriPrompt(link) {
+    return `Make a shortcut called "Sterling" for logging what I spend with Siri. When I say "Hey Siri, Sterling", it listens to me, sends exactly what I said to my Sterling sheet, and then says "Sent to Sterling." It must not save anything itself, must not open any app, and must not read my words back to me.
+
+Use exactly these 4 actions, in this order:
+
+1. Dictate Text
+- Stop Listening: After Pause
+- Language: Default
+
+2. Get Contents of URL
+- URL: ${link}
+- Method: POST
+- Request Body: JSON
+- Add one Text field. Key: wait. Value: Dictated Text (from step 1).
+- No headers.
+
+3. Get Dictionary Value
+- Get: Value
+- Key: said
+- Dictionary: Contents of URL (from step 2)
+
+4. Show Result
+- Show: Dictionary Value (from step 3)
+
+Don't add any other actions, questions, fields or headers.`;
+  }
+  const shortLink = u => String(u || '').replace(/^https?:\/\//, '').replace(/^(script\.google\.com\/macros\/s\/.{6}).*(\/exec.*)$/, '$1…$2');
+  const markTouch = () => { touchedAt = Date.now(); };
+  document.addEventListener('pointerdown', markTouch, true);
+  document.addEventListener('keydown', markTouch, true);
+
   /* ================= events ================= */
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) {
@@ -3757,11 +3888,11 @@
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; persist(); closeLayer(); render(); break;
       case 'wnskip': { const c = $('#wnScript'); if (c) c.remove(); break; } // still offered in Settings → Backup, any time
-      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
+      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -3781,6 +3912,11 @@
       case 'limrm': setLimit(el.dataset.b, 0); break;
       case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
       case 'quicksave': quickSave(); break;
+      case 'sirichk': { const n = siriNotes()[0]; if (n) openSiriNote(n.id); break; }
+      case 'sirinext': { const l = siriNotes(); const i = l.findIndex(n => n.id === siriCur); const n = l[(i + 1) % l.length]; if (n) openSiriNote(n.id); break; }
+      case 'siridel': { if (siriCur) siriDone(siriCur); const n = siriNotes()[0]; if (!n || !openSiriNote(n.id)) { closeLayer(); if (n) render(); else openCapture(''); } toast('Siri note deleted'); break; }
+      case 'siricopy': try { await navigator.clipboard.writeText(siriPrompt(settings.sheetUrl)); ui.siriCopied = 'prompt'; openSettings('siri'); } catch (_) { toast('Couldn’t copy. Press and hold the text to copy it.'); } break;
+      case 'sirilink': try { await navigator.clipboard.writeText(settings.sheetUrl); ui.siriCopied = 'link'; openSettings('siri'); } catch (_) { toast('Couldn’t copy the link'); } break;
       case 'manyedit': editMany(Number(el.dataset.i)); break;
       case 'manyback': manyBack(); break;
       case 'manyoff': case 'manyput': { const d = quickMany && quickMany[Number(el.dataset.i)]; if (d) { d.off = el.dataset.act === 'manyoff'; renderQuick(quickDraft); } break; }
@@ -4049,7 +4185,7 @@
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'scripthelp': {
         const from = el.dataset.from || '';
-        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; if (!layer.plan) settings.seen117 = true; persist(); }
         if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
         closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
       }
@@ -4237,6 +4373,7 @@
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    openedAt = Date.now(); touchedAt = 0;
     checkTz(); refreshRate().then(offerRateFix); sync(false);
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
     const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings' || ['bucket', 'bdel', 'swx', 'trip', 'restore', 'setup', 'script', 'sheetguide'].includes(layer.kind) || (layer.kind === 'capture' && !!(quickDraft || quickMany || scanJobs.length || (($('#say') || {}).value || '').trim()))); // 1.19
@@ -4315,7 +4452,7 @@
   try { localStorage.removeItem('xt_miclog'); sessionStorage.removeItem('xt_resume'); } catch (_) {} // left over from the old built-in mic
   checkTz(); refreshRate().then(offerRateFix);
   // after the first sync, so a phone whose other phone already moved to Travel just sees what's new
-  Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(maybeWhatsNew, 400));
+  Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { maybeWhatsNew(); siriLand(); }, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
   if ('serviceWorker' in navigator) { let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || (layer && layer.kind === 'capture')) return; reloaded = true; location.reload(); }); }
