@@ -1,0 +1,124 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group 7: screens and touch (scroll position, double taps, messages, sheets), trips, first-run setup, speed.
+# Each check names the bug it covers (B0xx in the 1.22 sweep). Run: python -X utf8 tests/f122_g7.py
+# Set ONLY=B092,B058 to run just some sections.
+import subprocess, time, json, datetime, tempfile
+from playwright.sync_api import sync_playwright
+
+PORT = 10690
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else str(extra)[:900]))
+  if not ok: fails.append(name)
+ONLY = [x for x in os.environ.get('ONLY', '').split(',') if x]
+run = lambda k: not ONLY or k in ONLY
+
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = f'http://localhost:{PORT}/'
+SHEET = 'https://script.google.com/macros/s/AKfycbTESTSHEET1234567890/exec'
+NOW = time.time() * 1000
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+T = datetime.date.today(); M = T.strftime('%Y-%m'); DAY = T.day
+D = lambda k: (T - datetime.timedelta(days=k)).isoformat()   # k days ago
+PER_INR = {'INR': 1, 'JPY': 0.56, 'USD': 85.0, 'SGD': 63.0, 'EUR': 90.0, 'GBP': 105.0}
+RATES = {k: v for k, v in PER_INR.items() if k != 'INR'}
+
+def wait_for(pg, js, ms=6000):
+  t = time.time()
+  while time.time() - t < ms / 1000:
+    try:
+      if pg.evaluate(js): return True
+    except Exception: pass
+    pg.wait_for_timeout(100)
+  return False
+
+try:
+  with sync_playwright() as p:
+    b = p.chromium.launch(); errs = []
+    def phone(extra=None, ents=None, pull=None, sheet=True, tz='Asia/Kolkata', seed=True, w=390, h=844):
+      S = {'posts': [], 'pull': pull}
+      def router(r):
+        u = r.request.url
+        if u.startswith('https://script.google.com/'):
+          if r.request.method == 'GET':
+            if 'pull=1' in u:
+              body = {'ok': True, 'entries': [], 'buckets': None, 'ctx': None, 'ai': False, 'v': 120, 'waiting': []}
+              if S['pull']: body.update(S['pull'])
+              return r.fulfill(status=200, headers=H, body=json.dumps(body))
+            return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'app': 'sterling', 'v': 120}))
+          S['posts'].append(json.loads(r.request.post_data or '{}'))
+          return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'applied': 1, 'ctxSaved': True}))
+        return r.continue_() if u.startswith('http://localhost') else r.abort()
+      c = b.new_context(viewport={'width': w, 'height': h}, timezone_id=tz, accept_downloads=True, has_touch=True); c.route('**/*', router)
+      c.add_init_script('delete window.webkitSpeechRecognition')
+      pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
+      if not seed: return c, pg, S
+      nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+            'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'lastBackup': int(NOW), 'people': ['Rahul', 'Priya', 'Kabir']}
+      if sheet: ST['sheetUrl'] = SHEET
+      ST.update(extra or {})
+      pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ents or []])
+      pg.reload(); pg.wait_for_timeout(700)
+      return c, pg, S
+    setv = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_settings)')
+    entv = lambda pg: pg.evaluate('JSON.parse(JSON.stringify(__ledger.entries))')
+
+    # ---------- B092: Splitwise import doesn't add again a split or a settle-up already logged in Sterling ----------
+    if run('B092'):
+      CSV = f'''Date,Description,Category,Cost,Currency,Asha R.,Rahul M.,Priya K.
+{D(3)},Ramen Ichiran,Dining out,3600.00,JPY,2400.00,-1200.00,-1200.00
+{D(3)},Izakaya dinner,Dining out,9000.00,JPY,6000.00,-3000.00,-3000.00
+{D(2)},Hotel Shinjuku,Hotel,60000.00,JPY,-20000.00,40000.00,-20000.00
+{D(2)},Taxi to Shibuya,Taxi,4500.00,JPY,-1500.00,-1500.00,3000.00
+{D(1)},Rahul M. paid Asha R.,Payment,2000.00,JPY,-2000.00,2000.00,0.00
+
+{D(0)},Total balance, , ,JPY,-15100.00,36300.00,-21200.00
+'''
+      trip = {'id': 't_jp1', 'country': 'Japan', 'countryId': 'jp', 'currency': 'JPY', 'pack': 'jp', 'start': D(4), 'end': D(-2), 'who': 'friends', 'withFamily': False, 'group': ['Rahul', 'Priya'], 'place': 'Tokyo', 'name': 'Tokyo trip', 'sawAway': True}
+      def E(i, d, typ, amt, orig, b_, sub, title, **k):
+        x = {'id': i, 'date': d, 'type': typ, 'amount': amt, 'currency': 'JPY', 'origAmount': orig, 'rate': 0.56, 'trip': 't_jp1', 'bucket': b_, 'sub': sub, 'title': title, 'note': '', 'raw': '', 'createdAt': 1, 'person': None, 'group': None, 'splitTotal': None}
+        x.update(k); return x
+      ents = [E('r1', D(3), 'expense', 2016, 3600, 'travel', 'Food', 'Ramen'),
+              E('d1', D(3), 'expense', 1680, 3000, 'travel', 'Food', 'Dinner', group='g1', splitTotal=5040, splitN=3, splitOrig=9000),
+              E('d2', D(3), 'lent', 1680, 3000, 'loans', None, 'Split: Dinner', person='Rahul', group='g1'),
+              E('d3', D(3), 'lent', 1680, 3000, 'loans', None, 'Split: Dinner', person='Priya', group='g1'),
+              dict(E('s1', D(1), 'repaid_to_me', 1120, None, 'loans', None, 'Settled up · Tokyo trip', person='Rahul'), currency='INR', rate=None)]
+      c, pg, S = phone(ents=ents, tz='Asia/Tokyo', extra={'trip': trip, 'rates': RATES, 'ratesFor': 'INR', 'rateDate': T.isoformat()})
+      pg.click('#app [data-act=trip]'); pg.wait_for_timeout(300)
+      f = os.path.join(tempfile.mkdtemp(), 'tokyo.csv'); open(f, 'w', encoding='utf-8').write(CSV)
+      pg.click('#layer [data-act=swopen]'); pg.wait_for_timeout(200)
+      pg.set_input_files('#swFile', f); pg.wait_for_timeout(300)
+      pg.click('[data-act=swme][data-j="0"]'); pg.wait_for_timeout(200)
+      pg.click('[data-act=swcheck]'); pg.wait_for_timeout(300)
+      chk = pg.inner_text('#layer')
+      check('B092 the check screen offers the split dinner and the settle-up as already in Sterling', 'already in sterling' in chk.lower() and 'Izakaya dinner' in chk and 'Rahul M. paid Asha R.' in chk, chk)
+      check('B092 …and the "after importing" balances count the split once (you owe Rahul ₹9,968, Priya owes you ₹1,512)', '9,968' in chk and '1,512' in chk, chk)
+      pg.click('[data-act=swdo]'); pg.wait_for_timeout(400)
+      es = entv(pg); tripE = [e for e in es if e.get('trip') == 't_jp1']
+      spend = round(sum(e['amount'] for e in tripE if e['type'] == 'expense'), 2)
+      check('B092 trip spend after import is her real share (¥25,700 = ₹14,392)', abs(spend - 14392) < 2, spend)
+      dinners = [e for e in tripE if e['type'] == 'expense' and e['date'] == D(3) and ('inner' in e['title'] or 'zakaya' in e['title'])]
+      check('B092 the dinner she split in Sterling is not added a second time', len(dinners) == 1, [(e['title'], e['amount']) for e in dinners])
+      owe = {}
+      for e in es:
+        if e.get('trip') == 't_jp1' and e.get('person'):
+          s_ = {'lent': 1, 'repaid_by_me': 1, 'borrowed': -1, 'repaid_to_me': -1}[e['type']]
+          owe[e['person']] = round(owe.get(e['person'], 0) + s_ * e['amount'], 2)
+      check("B092 after import her net on the trip is Splitwise's total (you owe ₹8,456)", abs(sum(owe.values()) - (-15100 * 0.56)) < 2, owe)
+      reps = [e for e in es if e['type'] == 'repaid_to_me' and e.get('person') == 'Rahul']
+      check("B092 Rahul's one ¥2,000 payment is recorded once", len(reps) == 1, [(e['title'], e['amount']) for e in reps])
+      # the same file again: nothing new
+      pg.click('#layer [data-act=swopen]'); pg.set_input_files('#swFile', f); pg.wait_for_timeout(200); pg.click('[data-act=swme][data-j="0"]'); pg.click('[data-act=swcheck]'); pg.wait_for_timeout(250)
+      txt = pg.inner_text('#layer')
+      check('B092 importing the same file again adds nothing', 'Nothing new to import' in txt, txt[:500])
+      pg.click('[data-act=swclose]'); pg.wait_for_timeout(150)
+      c.close()
+
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('FAILED: ' + ', '.join(fails) if fails else 'all passed'); sys.exit(1 if fails else 0)

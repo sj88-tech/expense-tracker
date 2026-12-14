@@ -1562,13 +1562,24 @@
       if (!rate) { plan.missingRate = row.cur; }
       const kind = SW_KIND[String(row.cat).toLowerCase()] || (() => { const g = parseText(row.desc + ' 100', Object.assign({ today: new Date(), people: [], incomeSources: [], learn: {} }, parseCtx(), { onTrip: true })); return g.bucket === 'travel' && g.sub ? g.sub : 'Misc'; })();
       // already logged in Sterling? same day (±1), same amount (the bill or your share): link to it instead of adding again
-      let dupe = null;
+      let dupe = null, whole = false;
+      const lo = ymd(new Date(fromYmd(row.date).getTime() - DAY)), hi = ymd(new Date(fromYmd(row.date).getTime() + DAY));
+      const amtHome = v => round2(v / 100 * (rate || 1));
+      const free = e => e.date >= lo && e.date <= hi && !plan.dupes.some(x => x.e.id === e.id);
       if (!row.payment && rr.share > 0) {
-        const lo = ymd(new Date(fromYmd(row.date).getTime() - DAY)), hi = ymd(new Date(fromYmd(row.date).getTime() + DAY));
-        const amtHome = v => round2(v / 100 * (rate || 1));
-        dupe = entries.find(e => e.type === 'expense' && !e.group && e.date >= lo && e.date <= hi && (Math.abs(e.amount - amtHome(row.cost)) < 1 || Math.abs(e.amount - amtHome(rr.share)) < 1) && !plan.dupes.some(x => x.e.id === e.id));
+        dupe = entries.find(e => e.type === 'expense' && !e.group && free(e) && (Math.abs(e.amount - amtHome(row.cost)) < 1 || Math.abs(e.amount - amtHome(rr.share)) < 1));
       }
-      const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe };
+      // 1.22: a split she already made in Sterling ("dinner 9000 split 3 ways"), or a payment she already settled up: it's all there, loans too
+      if (!dupe && !row.payment) {
+        dupe = entries.find(e => e.type === 'expense' && e.group && free(e) && (e.currency === row.cur && typeof e.splitOrig === 'number' ? Math.abs(e.splitOrig - row.cost / 100) < 1 : Math.abs((e.splitTotal || 0) - amtHome(row.cost)) < 1));
+        whole = !!dupe;
+      }
+      if (row.payment && rr.loans.length) {
+        const [type, who, amt] = rr.loans[0];
+        dupe = entries.find(e => e.type === type && e.person && personKey(e.person) === personKey(who) && free(e) && Math.abs(e.amount - amtHome(amt)) < 1) || null;
+        whole = !!dupe;
+      }
+      const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe, whole };
       if (dupe) plan.dupes.push({ e: dupe, item });
       if (row.payment) plan.payments++; else if (rr.ok) plan.expenses++;
       plan.shareP += rr.share || 0;
@@ -1591,7 +1602,7 @@
     const fmt = (v, cur) => cur === HOME() ? money2(v / 100) : fmtCur(cur, v / 100);
     // balances after import, per person, for this trip
     const after = {}; for (const [k, b] of Object.entries(tripBalances(swx.trip))) after[k] = { name: b.name, net: P(b.net) };
-    for (const it of p.add) for (const [type, who, amt] of it.rr.loans) { const k = personKey(who); after[k] = after[k] || { name: who, net: 0 }; const inHome = P(amt / 100 * it.rate); after[k].net += type === 'lent' || type === 'repaid_by_me' ? inHome : -inHome; }
+    for (const it of p.add) if (!(it.whole && it.link)) for (const [type, who, amt] of it.rr.loans) { const k = personKey(who); after[k] = after[k] || { name: who, net: 0 }; const inHome = P(amt / 100 * it.rate); after[k].net += type === 'lent' || type === 'repaid_by_me' ? inHome : -inHome; }
     const bal = Object.values(after).filter(x => Math.abs(x.net) > 0);
     const byKind = {}; for (const it of p.add) if (!it.row.payment && it.rr.share > 0) byKind[it.kind] = (byKind[it.kind] || 0) + 1;
     const blocked = p.match === false || p.missingRate || (!p.add.length);
@@ -1619,6 +1630,10 @@
       const conv = v => round2(v / 100 * r); const orig = v => foreign ? v / 100 : null;
       const group = uid();
       let ex = null;
+      if (it.whole && it.link) { // 1.22: already split or settled in Sterling: mark it as imported, add nothing
+        const e = it.dupe; changed.push(JSON.parse(JSON.stringify(e)));
+        Object.assign(e, { trip: e.trip || swx.trip, raw: it.key }); enqueue({ op: 'upsert', id: e.id, entry: e }); continue;
+      }
       if (!row.payment && rr.share > 0) {
         if (it.dupe && it.link) {
           const e = it.dupe; changed.push(JSON.parse(JSON.stringify(e)));
