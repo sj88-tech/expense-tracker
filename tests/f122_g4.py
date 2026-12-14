@@ -1,0 +1,142 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group 4: bills, Budgets' pace, and dates and months (bill state, "Log it for me", logging, skipping,
+# Home's bills, the month changing while Sterling is open). Each check names the bug it covers (B0xx in the sweep).
+# The clock is fixed per phone (Asia/Kolkata), so the month-end cases run on any day.
+# Run: python -X utf8 tests/f122_g4.py   (or through runport.py / on_webkit.py). ONLY=B001,B002 runs just those.
+import subprocess, time, json, datetime
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra))
+  if not ok: fails.append(name)
+ONLY = [x for x in os.environ.get('ONLY', '').split(',') if x]
+def want(k): return not ONLY or k in ONLY
+
+PORT = 10390
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = f'http://localhost:{PORT}/'
+SHEET = 'https://script.google.com/macros/s/AKfycbTESTSHEET1234567890/exec'
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+def ist(y, m, d, hh=10, mm=0): return datetime.datetime(y, m, d, hh, mm, tzinfo=IST)
+def ms(dt): return int(dt.timestamp() * 1000)
+
+def ent(i, date, amt, b, title, typ='expense', **k):
+  x = {'id': 'e%s' % i, 'date': date, 'type': typ, 'amount': amt, 'currency': 'INR', 'bucket': b, 'sub': None, 'title': title, 'note': '', 'raw': '', 'createdAt': 1}; x.update(k); return x
+def bill(i, name, amt, b, day, start, **k):
+  x = {'id': i, 'name': name, 'amount': amt, 'type': 'expense', 'bucket': b, 'day': day, 'every': 1, 'start': start, 'auto': False, 'about': False, 'at': 1}; x.update(k); return x
+
+def wait_for(pg, js, ms_=6000):
+  t = time.time()
+  while time.time() - t < ms_ / 1000:
+    try:
+      if pg.evaluate(js): return True
+    except Exception: pass
+    pg.wait_for_timeout(100)
+  return False
+
+errs = []
+class Phone:
+  def __init__(self, browser, when, extra=None, ents=None, pull=None, sheet=True, siri=None, home=None):
+    self.S = {'posts': [], 'pull': pull, 'siri': list(siri or [])}
+    S = self.S
+    def router(r):
+      u = r.request.url
+      if u.startswith('https://script.google.com/'):
+        if r.request.method == 'GET':
+          if 'pull=1' in u:
+            body = {'ok': True, 'entries': [], 'buckets': None, 'ctx': None, 'ai': False, 'v': 120, 'waiting': S['siri']}
+            if S['pull']: body.update(S['pull'])
+            return r.fulfill(status=200, headers=H, body=json.dumps(body))
+          return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'app': 'sterling', 'v': 120}))
+        p = json.loads(r.request.post_data or '{}'); S['posts'].append(p)
+        if 'waitDone' in p: S['siri'] = [w for w in S['siri'] if w['id'] not in p['waitDone']]
+        return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'applied': 1, 'ctxSaved': True}))
+      if u.startswith('http://localhost'): return r.continue_()
+      return r.abort()
+    self.c = browser.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Asia/Kolkata', accept_downloads=True, has_touch=True)
+    self.c.route('**/*', router)
+    self.c.add_init_script('delete window.webkitSpeechRecognition')
+    self.c.add_init_script("""(()=>{let v='visible';Object.defineProperty(document,'visibilityState',{get:()=>v,configurable:true});Object.defineProperty(document,'hidden',{get:()=>v!=='visible',configurable:true});window.__vis=x=>{v=x;document.dispatchEvent(new Event('visibilitychange'))};})()""")
+    self.c.clock.set_fixed_time(when)
+    pg = self.pg = self.c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.goto(BASE); pg.wait_for_timeout(300)
+    nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+    now = ms(when)
+    ST = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+          'buckets': nb, 'trips': [], 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': now, 'lastSync': now, 'lastBackup': now, 'tzAsked': 'Asia/Kolkata'}
+    if sheet: ST['sheetUrl'] = SHEET
+    ST.update(extra or {})
+    pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ents or []])
+    pg.reload(); pg.wait_for_timeout(1300)
+  def setv(self): return self.pg.evaluate('JSON.parse(localStorage.xt_settings)')
+  def entv(self): return self.pg.evaluate('JSON.parse(localStorage.xt_entries)')
+  def tab(self, v): self.pg.click(f'nav.tabs [data-v={v}]'); self.pg.wait_for_timeout(300)
+  def stats(self, t):
+    self.tab('stats'); self.pg.click(f'[data-act=statstab][data-t={t}]'); self.pg.wait_for_timeout(300)
+  def away_and_back(self, when):
+    self.pg.evaluate("__vis('hidden')"); self.pg.clock.set_fixed_time(when); self.pg.wait_for_timeout(200)
+    self.pg.evaluate("__vis('visible')"); self.pg.wait_for_timeout(1300)
+  def text(self, sel='#app'): return self.pg.inner_text(sel) if self.pg.locator(sel).count() else ''
+  def closeL(self):
+    if self.pg.locator('#layer [data-act=close]').count(): self.pg.click('#layer [data-act=close]'); self.pg.wait_for_timeout(200)
+  def close(self): self.c.close()
+def tap(ph, sel, wait=400):
+  if ph.pg.locator(sel).count(): ph.pg.locator(sel).first.click(); ph.pg.wait_for_timeout(wait); return True
+  print('     (nothing to tap: %s)' % sel); return False
+def of(ph, bid): return sorted([(e['id'], e['date'], e['amount']) for e in ph.entv() if e.get('billId') == bid], key=lambda x: x[1])
+
+try:
+  with sync_playwright() as p:
+    bt = sys.argv[1] if len(sys.argv) > 1 else 'chromium'
+    b = getattr(p, bt).launch()
+
+    # B001: last month's bills don't vanish on the 1st
+    if want('B001'):
+      bills = [bill('brent', 'Rent', 18000, 'household', 28, '2026-10'),
+               bill('bnet', 'Broadband', 999, 'household', 31, '2026-10', auto=True),
+               bill('bsip', 'SIP', 5000, 'investments', 30, '2026-10', auto=True, type='investment')]
+      ents = [ent('r10', '2026-10-28', 18000, 'household', 'Rent', billId='brent'),
+              ent('n10', '2026-10-31', 999, 'household', 'Broadband', billId='bnet'),
+              ent('s10', '2026-10-30', 5000, 'investments', 'SIP', typ='investment', billId='bsip')]
+      ph = Phone(b, ist(2026, 11, 27, 21, 0), extra={'bills': bills}, ents=ents)
+      check('B001 27 Nov: nothing due yet', ph.pg.locator('#billsDue .item').count() == 0)
+      ph.away_and_back(ist(2026, 12, 1, 9, 0))
+      nov = sorted((e['title'], e['date']) for e in ph.entv() if e['date'].startswith('2026-11'))
+      check('B001 1 Dec: November\'s "Log it for me" bills are logged, dated their due days', nov == [('Broadband', '2026-11-30'), ('SIP', '2026-11-30')], nov)
+      ids = sorted(e['id'] for e in ph.entv() if e['date'].startswith('2026-11'))
+      check('B001 …with November\'s ids', ids == ['bill_bnet_2026-11', 'bill_bsip_2026-11'], ids)
+      home = ph.pg.locator('#billsDue').inner_text() if ph.pg.locator('#billsDue').count() else ''
+      check('B001 Home still shows November\'s rent as late', 'Rent' in home and 'Was due Sat, 28 Nov' in home, home)
+      check('B001 …with a skip button that names November', 'Skip November' in home, home)
+      ph.stats('bills')
+      t = ph.text()
+      check('B001 Stats → Bills lists November\'s rent as late', 'Was due Sat, 28 Nov' in t, t[:600])
+      ph.tab('home')
+      tap(ph, '#billsDue [data-act=billlog][data-id=brent]', 500)
+      check('B001 Log it makes November\'s rent, dated 28 Nov', of(ph, 'brent')[-1] == ('bill_brent_2026-11', '2026-11-28', 18000), of(ph, 'brent'))
+      check('B001 …and it leaves Home', ph.pg.locator('#billsDue [data-id=brent]').count() == 0)
+      ph.close()
+      # fresh launch on 1 Dec; then skip November's rent
+      ph = Phone(b, ist(2026, 12, 1, 9, 0), extra={'bills': bills}, ents=ents)
+      nov = sorted(e['title'] for e in ph.entv() if e['date'].startswith('2026-11'))
+      check('B001 fresh launch on 1 Dec logs November\'s auto bills too', nov == ['Broadband', 'SIP'], nov)
+      tap(ph, '#billsDue [data-act=billskip][data-id=brent]')
+      check('B001 Skip November skips November, not December', ph.setv().get('billSkips', {}).get('brent') == ['2026-11'], ph.setv().get('billSkips'))
+      check('B001 …the toast says November', 'Skipped Rent for November' in ph.text('#toast'), ph.text('#toast'))
+      ph.close()
+      # a bill added after last month's due day is not chased back; nor one that started this month
+      late = [bill('bgym', 'Gym', 2500, 'personal', 5, '2026-11', auto=True, at=ms(ist(2026, 11, 20))), bill('bnew', 'Maid', 4000, 'household', 3, '2026-12')]
+      ph = Phone(b, ist(2026, 12, 1, 9, 0), extra={'bills': late}, ents=[])
+      check('B001 a bill added after November\'s due day isn\'t logged for November', of(ph, 'bgym') == [], of(ph, 'bgym'))
+      check('B001 …and nothing is late on Home', ph.pg.locator('#billsDue .item').count() == 0)
+      ph.close()
+
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('FAILED: ' + ', '.join(fails) if fails else 'all passed'); sys.exit(1 if fails else 0)

@@ -786,11 +786,18 @@
     const t = todayYmd(); return due < t ? 'late' : due === t ? 'today' : 'soon';
   }
   const billOpen = st => st === 'soon' || st === 'today' || st === 'late';
-  const billsDueNow = () => billsAll().filter(b => { const s = billState(b); return s === 'today' || s === 'late'; });
+  // 1.22: last month's bill that fell due (after it was added) and was neither logged nor skipped is still waiting on the 1st
+  function billLateMonth(b) {
+    const p = shiftMonth(todayYmd().slice(0, 7), -1), due = billDue(b, p);
+    return due && !billEntry(b, p) && !billSkipped(b, p) && !(b.at && ymd(new Date(b.at)) > due) ? p : null;
+  }
+  const billMonth = b => billLateMonth(b) || todayYmd().slice(0, 7);
+  const billSkipLabel = m => m === todayYmd().slice(0, 7) ? '' : 'Skip ' + MONTHS[Number(m.slice(5)) - 1];
+  const billsDueNow = () => billsAll().filter(b => { if (billLateMonth(b)) return true; const s = billState(b); return s === 'today' || s === 'late'; });
   const billAmt = b => (b.about ? '~' : '') + money(b.amount);
   const billDay = ds => { const d = fromYmd(ds); return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }); };
   function billWhen(b) {
-    const m = todayYmd().slice(0, 7), s = billState(b, m), e = billEntry(b, m);
+    const m = billMonth(b), s = billState(b, m), e = billEntry(b, m);
     if (s === 'paid') return `Logged · ${esc(billDay(e.date))}`;
     if (s === 'skipped') return 'Skipped this month';
     if (s === 'today') return '<span style="color:var(--warn)">Due today</span>';
@@ -798,8 +805,8 @@
     const n = billNext(b); return n ? esc(billDay(n)) : '';
   }
   // logging it makes an ordinary entry (same id on both phones, so it's never there twice)
-  function logBill(b, quiet) {
-    const m = todayYmd().slice(0, 7), due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
+  function logBill(b, quiet, m) {
+    m = m || todayYmd().slice(0, 7); const due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
     const old = billEntry(b, m); if (old) return old;
     const e = { id: `bill_${b.id}_${m}`.slice(0, 60), date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
       trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
@@ -811,7 +818,10 @@
   // "Log it for me": on or after the day, once per month, only from the month the bill was added
   function autoBills() {
     const m = todayYmd().slice(0, 7), done = [];
-    for (const b of billsAll()) if (b.auto && billOpen(billState(b, m)) && billState(b, m) !== 'soon' && (!b.at || ymd(new Date(b.at)) <= billDue(b, m))) done.push(logBill(b, true) && b);
+    for (const b of billsAll()) if (b.auto) {
+      const p = billLateMonth(b); if (p) done.push(logBill(b, true, p) && b); // 1.22: last month's, if it was missed
+      if (billOpen(billState(b, m)) && billState(b, m) !== 'soon' && (!b.at || ymd(new Date(b.at)) <= billDue(b, m))) done.push(logBill(b, true) && b);
+    }
     if (done.length) { persist(); sync(false); toast(done.length === 1 ? `Logged ${done[0].name}, ${money(done[0].amount)}, for you` : `Logged ${done.length} bills for you`); }
     return done.length;
   }
@@ -937,23 +947,24 @@
 
   function billsHomeCard() {
     const due = billsDueNow(); if (!due.length) return '';
-    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
+    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket), bm = billMonth(b); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
       <div class="grow"><div class="t">${esc(b.name)} · <span class="num">${billAmt(b)}</span></div><div class="s">${billWhen(b)}${b.about ? ' · check the amount' : ''}</div>
-      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" style="min-height:36px;padding:0 12px;font-size:13px">Not this month</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
+      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}" data-m="${bm}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" data-m="${bm}" style="min-height:36px;padding:0 12px;font-size:13px">${billSkipLabel(bm) || 'Not this month'}</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
   }
   /* ---------- Stats → Bills ---------- */
   function billRow(b) {
-    const s = billState(b), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
+    const bm = billMonth(b), s = billState(b, bm), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
     return `<div class="item billrow" data-act="billopen" data-id="${esc(b.id)}" role="button" tabindex="0" style="cursor:pointer${due ? ';background:#1C1912' : ''}"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
       <div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(BILL_EVERY[b.every || 1])}${b.auto ? ' · logs itself' : ''}${b.type === 'investment' ? ' · not spending' : ''}</div></div>
-      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="billlog" data-id="${esc(b.id)}">Log it</button>` : ''}</div>`;
+      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="billlog" data-id="${esc(b.id)}" data-m="${bm}">Log it</button>` : ''}</div>`;
   }
   function viewBills() {
     const m = todayYmd().slice(0, 7), all = billsAll().slice();
     const seg = ui.billSeg === 'paid' ? 'paid' : 'up';
     const thisM = all.filter(b => billDue(b, m)).sort((a, b) => billDue(a, m).localeCompare(billDue(b, m)));
-    const up = thisM.filter(b => billOpen(billState(b, m))), paid = thisM.filter(b => !billOpen(billState(b, m)));
-    const later = all.filter(b => !billDue(b, m)).sort((a, b) => String(billNext(a)).localeCompare(String(billNext(b))));
+    const late = all.filter(b => billLateMonth(b)); // 1.22: last month's, still waiting
+    const up = late.concat(thisM.filter(b => !late.includes(b) && billOpen(billState(b, m)))), paid = thisM.filter(b => !late.includes(b) && !billOpen(billState(b, m)));
+    const later = all.filter(b => !billDue(b, m) && !late.includes(b)).sort((a, b) => String(billNext(a)).localeCompare(String(billNext(b))));
     const toPay = up.filter(b => b.type !== 'investment').reduce((s, b) => s + b.amount, 0);
     const list = seg === 'paid' ? paid : up;
     const spots = seg === 'up' ? spottedBills() : [];
@@ -971,7 +982,7 @@
   function openBill(id, seed) {
     const b = id ? billsAll().find(x => x.id === id) : null;
     billDraft = b ? Object.assign({}, b) : Object.assign({ id: '', name: '', amount: '', bucket: 'personal', sub: null, type: 'expense', day: Number(todayYmd().slice(8)), every: 1, auto: false, about: false }, seed || {});
-    const v = billDraft, s = b ? billState(b) : '';
+    const v = billDraft, bm = b ? billMonth(b) : '', s = b ? billState(b, bm) : '';
     const bks = BUCKETS.filter(x => x.id !== 'investments');
     const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
     showSheet(`<div class="grab"></div>
@@ -989,7 +1000,7 @@
       <div class="cap">On the day</div>
       <div class="list" role="radiogroup"><button class="radio ${!v.auto ? 'on' : ''}" role="radio" aria-checked="${!v.auto}" data-act="billmode" data-a="0"><span class="o"></span><span><span style="display:block;font-weight:600">Ask me to log it</span><span class="small muted" style="display:block;margin-top:2px">Recommended. Home shows “Log it?” on the day, so the amount is always right.</span></span></button>
         <button class="radio ${v.auto ? 'on' : ''}" role="radio" aria-checked="${!!v.auto}" data-act="billmode" data-a="1"><span class="o"></span><span><span style="display:block;font-weight:600">Log it for me</span><span class="small muted" style="display:block;margin-top:2px">For fixed amounts. Sterling adds it on the day and tells you.</span></span></button></div>
-      ${b && billOpen(s) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="billlog" data-id="${esc(b.id)}" style="min-height:46px;font-size:14px">Log it now</button><button class="btn ghost" data-act="billskip" data-id="${esc(b.id)}">Skip this month</button></div>` : ''}
+      ${b && billOpen(s) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="billlog" data-id="${esc(b.id)}" data-m="${bm}" style="min-height:46px;font-size:14px">Log it now</button><button class="btn ghost" data-act="billskip" data-id="${esc(b.id)}" data-m="${bm}">${billSkipLabel(bm) || 'Skip this month'}</button></div>` : ''}
       <button class="btn ${b && billOpen(s) ? 'ghost' : ''}" data-act="billsave">${b ? 'Save changes' : 'Add bill'}</button>
       ${b ? `<button class="btn ghost" data-act="billdel" data-id="${esc(b.id)}" style="color:var(--bad)">Delete this bill</button>` : ''}`);
   }
@@ -4540,13 +4551,13 @@ Don't add any other actions, questions, fields or headers.`;
       case 'billabout': { const on = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', String(on)); if (billDraft) billDraft.about = on; break; }
       case 'billsave': saveBillDraft(); break;
       case 'billlog': {
-        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break;
-        const had = billEntry(b, todayYmd().slice(0, 7)); const e = logBill(b); closePicker(); billDraft = null;
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const bm = /^\d{4}-\d{2}$/.test(el.dataset.m || '') ? el.dataset.m : billMonth(b);
+        const had = billEntry(b, bm); const e = logBill(b, false, bm); closePicker(); billDraft = null;
         if (!had) setUndo(() => removeEntry(e.id));
         render(); toast(`Logged ${b.name}, ${money(e.amount)}`, !had); break;
       }
       case 'billskip': {
-        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const m = todayYmd().slice(0, 7);
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const m = /^\d{4}-\d{2}$/.test(el.dataset.m || '') ? el.dataset.m : billMonth(b);
         const sk = settings.billSkips = Object.assign({}, settings.billSkips); sk[b.id] = [...new Set((sk[b.id] || []).concat([m]))].slice(-24);
         saveBills(billsAll()); closePicker(); render();
         setUndo(() => { settings.billSkips[b.id] = (settings.billSkips[b.id] || []).filter(x => x !== m); touchSetup(); });
