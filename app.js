@@ -4415,6 +4415,7 @@ Don't add any other actions, questions, fields or headers.`;
     if (touch && p && Date.now() - p.at < 500 && Math.abs(ev.clientX - p.x) < 40 && Math.abs(ev.clientY - p.y) < 40 && !t.closest('#pickerSheet')
       && ((p.sheet && !$('#pickerSheet')) || (p.layer && !layer && !t.closest('#layer')))) { ghostTap = null; ev.stopImmediatePropagation(); ev.preventDefault(); return; }
     ghostTap = touch ? { at: Date.now(), x: ev.clientX, y: ev.clientY, sheet: !!t.closest('#pickerSheet'), layer: !!t.closest('#layer') } : null;
+    const rec = ghostTap; if (rec) setTimeout(() => { rec.at = Date.now(); }, 0); // counted from when the tap's work is done (a slow save)
   }, true);
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) {
