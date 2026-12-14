@@ -37,18 +37,18 @@ const G = q => JSON.parse(doGet({ parameter: q || {} }));
 const P = b => JSON.parse(doPost({ postData: { contents: JSON.stringify(b) } }));
 
 // 1. the version
-ck('a plain GET says this is a 1.18 script (v 118)', G().v === 118 && G().app === 'sterling', G());
-ck('…and so does pull', G({ pull: '1' }).v === 118, G({ pull: '1' }));
+ck('a plain GET says this is a 1.19 script (v 119)', G().v === 119 && G().app === 'sterling', G());
+ck('…and so does pull', G({ pull: '1' }).v === 119, G({ pull: '1' }));
 
 // 2. only a sync saves your settings
 let r = P({ ops: [], ctx: { people: ['Rahul'], learn: { chaayos: { bucket: 'personal', sub: 'Food', at: 1 } }, setupAt: 5, buckets: [{ id: 'personal', label: 'Personal', subs: ['Food'], color: '#E8B4A0' }] } });
-const ctx0 = props.ctx, b0 = readBig(PropertiesService.getScriptProperties(), 'buckets');
+const ctx0 = readBig(PropertiesService.getScriptProperties(), 'ctx'), b0 = readBig(PropertiesService.getScriptProperties(), 'buckets');
 ck('a sync saves your settings and buckets', r.ok && /Rahul/.test(ctx0) && /E8B4A0/.test(b0), [r, ctx0]);
 r = P({ aiSomethingNew: 'coffee 200 and cab 300', ctx: { today: '2026-12-14', buckets: [{ id: 'personal', label: 'Personal', subs: [] }] } });
 ck('a request this script doesn\'t know is turned away ("unknown")', !r.ok && r.error === 'unknown', r);
-ck('…and your saved settings and buckets are untouched', props.ctx === ctx0 && readBig(PropertiesService.getScriptProperties(), 'buckets') === b0, props.ctx);
+ck('…and your saved settings and buckets are untouched', readBig(PropertiesService.getScriptProperties(), 'ctx') === ctx0 && readBig(PropertiesService.getScriptProperties(), 'buckets') === b0, ctx0);
 r = P({ ctx: { today: 'x' } });
-ck('settings sent without a sync (no ops) are turned away too', !r.ok && r.error === 'unknown' && props.ctx === ctx0, r);
+ck('settings sent without a sync (no ops) are turned away too', !r.ok && r.error === 'unknown' && readBig(PropertiesService.getScriptProperties(), 'ctx') === ctx0, r);
 
 // 3. the Buckets tab
 const view = rows => ({ Buckets: { rows, swatch: 1, widths: [150, 64, 260], note: 'From Sterling. Change your buckets in the app.' } });

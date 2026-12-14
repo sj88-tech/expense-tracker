@@ -197,10 +197,12 @@
       const k = personKey(e.person);
       const p = book[k] = book[k] || { name: e.person, owed: 0, owe: 0, openSince: null, items: [], last: e.date };
       p.name = e.person; p.last = e.date; p.items.push(e);
-      if (e.type === 'lent') { if (p.owed <= 0.5) p.openSince = e.date; p.owed += e.amount; }
-      if (e.type === 'repaid_to_me') { p.owed -= e.amount; if (p.owed <= 0.5) p.openSince = null; }
+      const before = p.owed - p.owe; // 1.19: "open since" follows the net, so loans both ways (Splitwise) date it right
+      if (e.type === 'lent') p.owed += e.amount;
+      if (e.type === 'repaid_to_me') p.owed -= e.amount;
       if (e.type === 'borrowed') p.owe += e.amount;
       if (e.type === 'repaid_by_me') p.owe -= e.amount;
+      const after = p.owed - p.owe; if (after <= 0.5) p.openSince = null; else if (before <= 0.5) p.openSince = e.date;
     }
     // net each person into one direction
     for (const k in book) {
@@ -529,7 +531,7 @@
       for (let i = 0; i < lead; i++) cells += '<div></div>';
       for (let d = 1; d <= dim; d++) {
         const ds = `${m}-${String(d).padStart(2, '0')}`; const v = daySpend[ds];
-        cells += `<button data-act="day" data-d="${ds}" class="${ds === t ? 'today' : ''} ${ds === ui.actDay ? 'sel' : ''} ${ds > t ? 'future' : ''}"><span class="d">${d}</span><span class="v num">${v ? kfmt(v) : '&nbsp;'}</span></button>`;
+        cells += `<button data-act="day" data-d="${ds}" class="${ds === t ? 'today' : ''} ${ds === ui.actDay ? 'sel' : ''} ${ds > t ? 'future' : ''}"><span class="d">${d}</span><span class="v num"${v < 0 ? ' style="color:var(--good)"' : ''}>${v ? (v < 0 ? '+' + kfmt(-v) : kfmt(v)) : '&nbsp;'}</span></button>`;
       }
       cal = `<div class="card" style="padding:12px"><div class="cal">${cells}</div></div>`;
     }
@@ -1019,11 +1021,11 @@
     const first = Math.max(iD, iDesc, iCat, iCost, iCur) + 1;
     const members = rows[0].slice(first).filter(Boolean);
     if (members.length < 2) return { error: 'The file needs at least two people in the group.' };
-    const out = []; let total = null; const bad = []; let quiet = 0;
+    const out = []; let total = null; const totals = {}; const bad = []; let quiet = 0;
     for (let r = 1; r < rows.length; r++) {
       const x = rows[r]; const desc = x[iDesc] || '';
       const nets = members.map((_, j) => P(swNum(x[first + j])));
-      if (/^total balance$/i.test(desc)) { total = nets; continue; }
+      if (/^total balance$/i.test(desc)) { total = nets; const c = String(x[iCur] || '').trim().toUpperCase(); totals[/^[A-Z]{3}$/.test(c) ? c : '?'] = nets; continue; } // 1.19: one total per money
       const date = swDate(x[iD]);
       if (!date) { if (desc || x[iCost]) bad.push(`Row ${r + 1}: no date`); continue; }
       const cost = P(swNum(x[iCost]));
@@ -1034,7 +1036,7 @@
       out.push({ r: r + 1, date, desc: desc.slice(0, 80) || 'Splitwise', cat: (iCat >= 0 ? x[iCat] : '') || '', cost, cur, nets, payment: /^payment$/i.test((iCat >= 0 ? x[iCat] : '') || '') });
     }
     if (quiet) bad.push(`${quiet} row${quiet === 1 ? '' : 's'} where nobody owed anybody`);
-    return { members, rows: out, total, bad };
+    return { members, rows: out, total, totals, bad };
   }
   // what one row means for you: your share, and who owes whom (largest-remainder split when several people paid)
   function swRow(row, me, names) {
@@ -1095,7 +1097,7 @@
       if (row.nets[me] === 0) continue; // not your expense
       const rr = swRow(row, me, names);
       plan.netP += row.nets[me];
-      if (!rr.ok) { plan.unclear.push(row); continue; }
+      if (!rr.ok) plan.unclear.push(row); // 1.19: its share is unclear, but who owes whom still comes in
       const rate = row.cur === HOME() ? 1 : rateFor(row.cur);
       if (!rate) { plan.missingRate = row.cur; }
       const kind = SW_KIND[String(row.cat).toLowerCase()] || (() => { const g = parseText(row.desc + ' 100', Object.assign({ today: new Date(), people: [], incomeSources: [], learn: {} }, parseCtx(), { onTrip: true })); return g.bucket === 'travel' && g.sub ? g.sub : 'Misc'; })();
@@ -1108,11 +1110,19 @@
       }
       const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe };
       if (dupe) plan.dupes.push({ e: dupe, item });
-      if (row.payment) plan.payments++; else plan.expenses++;
+      if (row.payment) plan.payments++; else if (rr.ok) plan.expenses++;
       plan.shareP += rr.share || 0;
       plan.add.push(item);
     }
-    plan.match = d.total ? (plan.netP + d.rows.filter(r => keys.has(swKey(r))).reduce((a, r) => a + r.nets[me], 0)) === d.total[me] : null;
+    // 1.19: balances are checked money by money; a group in two currencies isn't added up as one
+    const curs = [...new Set(d.rows.map(r => r.cur))], netBy = {};
+    for (const r of d.rows) if (r.nets[me]) netBy[r.cur] = (netBy[r.cur] || 0) + r.nets[me];
+    const tk = Object.keys(d.totals || {});
+    plan.multi = curs.length > 1;
+    plan.match = !d.total ? null
+      : tk.length && !tk.includes('?') ? curs.concat(tk).every(c => (netBy[c] || 0) === ((d.totals[c] || [])[me] || 0))
+      : curs.length <= 1 ? (netBy[curs[0]] || 0) === d.total[me] : null;
+    if (plan.multi) plan.shareP = plan.add.reduce((a, it) => a + (it.rr.share || 0) * (it.rate || 1), 0);
     plan.names = names;
     return plan;
   }
@@ -1127,8 +1137,8 @@
     const blocked = p.match === false || p.missingRate || (!p.add.length);
     return `<div class="card"><div class="small muted">From ${esc(d.members[swx.me])}'s side of the group</div>
         <div class="between" style="margin-top:8px"><span>${p.expenses} expense${p.expenses === 1 ? '' : 's'}${p.payments ? ` · ${p.payments} payment${p.payments === 1 ? '' : 's'}` : ''}</span><span class="small muted">${p.skip ? p.skip + ' already imported' : ''}</span></div>
-        <div class="between" style="margin-top:6px"><span>Your share, added to Travel</span><span class="num" style="color:var(--bright)">${fmt(p.shareP, d.rows[0] ? d.rows[0].cur : HOME())}</span></div></div>
-      ${d.total ? `<div class="card" style="border-color:${p.match ? '#24503A' : 'var(--bad)'}"><div class="between"><span>${p.match ? '✓ Matches Splitwise' : '✕ Doesn\'t match Splitwise'}</span><span class="num">${d.total[swx.me] >= 0 ? 'you get back ' : 'you owe '}${fmt(Math.abs(d.total[swx.me]), d.rows[0] ? d.rows[0].cur : HOME())}</span></div><div class="small muted" style="margin-top:6px;line-height:1.5">${p.match ? 'Sterling worked out the same overall balance for you as Splitwise did.' : 'Sterling\'s sums come out different from Splitwise\'s total, so nothing will be imported. Some rows may not have been read correctly.'}</div></div>`
+        <div class="between" style="margin-top:6px"><span>Your share, added to Travel</span><span class="num" style="color:var(--bright)">${fmt(p.shareP, p.multi ? HOME() : d.rows[0] ? d.rows[0].cur : HOME())}</span></div></div>
+      ${d.total && p.match !== null && (!p.multi || p.match === false) ? `<div class="card" style="border-color:${p.match ? '#24503A' : 'var(--bad)'}"><div class="between"><span>${p.match ? '✓ Matches Splitwise' : '✕ Doesn\'t match Splitwise'}</span><span class="num">${d.total[swx.me] >= 0 ? 'you get back ' : 'you owe '}${fmt(Math.abs(d.total[swx.me]), d.rows[0] ? d.rows[0].cur : HOME())}</span></div><div class="small muted" style="margin-top:6px;line-height:1.5">${p.match ? 'Sterling worked out the same overall balance for you as Splitwise did.' : 'Sterling\'s sums come out different from Splitwise\'s total, so nothing will be imported. Some rows may not have been read correctly.'}</div></div>`
         : `<div class="card small" style="color:var(--warn);line-height:1.5">This file has no “Total balance” row, so Sterling can't double-check it against Splitwise. Look over the numbers before importing.</div>`}
       ${p.missingRate ? `<div class="card small" style="color:var(--bad);line-height:1.5">Some amounts are in ${esc(p.missingRate)}. Add the ${esc(p.missingRate)} rate in Settings → Money & travel first.</div>` : ''}
       ${bal.length ? `<div class="cap">Settle up, after importing</div><div class="list">${bal.map(x => `<div class="field"><span>${x.net > 0 ? esc(x.name) + ' owes you' : 'You owe ' + esc(x.name)}</span><span class="num" style="color:${x.net > 0 ? 'var(--warn)' : 'var(--text)'}">${money2(Math.abs(x.net) / 100)}</span></div>`).join('')}</div>` : ''}
@@ -1644,7 +1654,7 @@
     if (list.length < 2) return [buildDraft(text)];
     parsedCat = null;
     // a total or a balance said with them starts out left out ("coffee 300 and cake 200, total 500"): Put back if it was spending
-    const ds = list.slice(0, 12).map(d => { d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, text); });
+    const ds = list.slice(0, 12).map(d => { d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; if (d.part && d.part.skip) d.off = true; return finishDraft(d, (d.part && d.part.text) || text); }); // 1.19: each entry's trip rule reads its own words
     // the same bucket and sub-bucket said together is one entry ("milk 60, bread 45, eggs 90"); "Make it 3 entries" brings the pieces back
     let g = X.groupMany ? X.groupMany(ds, text) : ds;
     const on = g.filter(d => !d.off); if (on.length === 1 && on[0].pieces && g.length > 1) g = on; // "..., total 195": the parts already add up to it
@@ -1869,6 +1879,7 @@
     try { j = await aiRequest({ ai: text, ctx: aiContext() }, 9000); } catch (_) { j = null; }
     if (me !== aiSeq) return;
     d.aiPending = false;
+    if (layer && layer.kind === 'review' && draft === d) return; // 1.19: you're editing it yourself: a late answer doesn't overwrite what you type
     if (j && j.ok && j.entry) {
       const e = j.entry, A = window.XT.AI;
       if (typeof e.amount === 'number' && e.amount > 0 && d.amount != null && Math.abs(e.amount - d.amount) > 0.005 && (!e.currency || e.currency === d.currency) && A.amountsOk && A.amountsOk(text, [e.amount], draftCtx())) d.ask = { amount: e.amount, title: String(e.title || '').trim().slice(0, 48) };
@@ -1891,14 +1902,19 @@
     if (!es.length || !X.AI.amountsOk(text, es.map(e => e.amount), draftCtx())) return; // an amount that isn't in your words: ignore Gemini
     const gd = es.map((e, i) => {
       const d = buildDraft(text); d.amount = e.amount; d.math = null; d.mathOf = null; d.warnAmount = false; d.pieces = null; d.ask = null;
+      // 1.19: the place and money come from the rules' entry with this amount ("Japan trip 200" is in Japan, the EMI isn't), not from the whole note
+      const twin = list.find(x => !x.ph && Math.abs((x.amount || 0) - e.amount) < 0.005);
+      if (twin) { for (const k of ['away', 'curAsk', 'currency', 'rate', 'where', 'tripTag', 'tripTouched']) d[k] = twin[k] && typeof twin[k] === 'object' ? Object.assign({}, twin[k]) : twin[k]; }
+      else { d.away = null; d.curAsk = null; if (!activeTrip()) { d.currency = HOME(); d.rate = 1; } }
       // each entry is sorted by its own words first ("Cab to office"), not by the whole note; Gemini's bucket then applies as usual
       const own = X.classifyExpense(String(e.title || '').toLowerCase()); if (own && own[0] && (d.type === 'expense' || d.type === 'refund')) { d.bucket = own[0]; d.sub = own[1] || null; }
       if (e.currency && /^[A-Z]{3}$/.test(e.currency) && e.currency !== d.currency) { d.currency = e.currency; d.rate = d.currency === HOME() ? 1 : rateFor(d.currency) || null; }
-      d.title = ''; d.titleEdited = false; aiMerge(d, e); d.ai = false; d.raw = text; d.part = { i, n: es.length, text: String(e.title || '') };
+      d.title = ''; d.titleEdited = false; aiMerge(d, e); d.ai = false; d.raw = text; d.part = { i, n: es.length, text: String(e.title || ''), fromAI: true };
+      d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; // 1.19: learn only from what you change, not from Gemini's title
       return d;
     });
     const theirs = X.groupMany(gd, text); theirs.forEach((d, i) => { if (d.pieces) d.mathOf = d.amount; d.part = Object.assign({}, d.part || {}, { i, n: theirs.length }); });
-    const mine = list.filter(d => !d.off);
+    const mine = list.filter(d => !d.off || !(d.part && d.part.skip)); // 1.19: a row you took out still counts here
     const key = ds => ds.map(d => d.currency + ':' + Math.round(d.amount * 100)).sort().join(',');
     if (key(mine) === key(theirs)) {
       const left = gd.slice();
@@ -1958,7 +1974,7 @@
     if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
     if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
     if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
-    if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.tripTouched && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
+    if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.tripTouched && !d.curAsk && !(d.where && d.where.pick) && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
       d.tripTag = a.tripRelated;
       if (!a.tripRelated && d.currency !== HOME()) { d.currency = HOME(); d.rate = 1; }
       if (a.tripRelated && d.currency === HOME()) { d.currency = activeTrip().currency; d.rate = rateFor(d.currency) || null; wantRate(d); }
@@ -2160,6 +2176,7 @@
   // Save all: check every row first (the first one that needs something opens), then save them together, one Undo
   function saveMany() {
     const list = (quickMany || []).filter(d => !d.off); if (!list.length) return;
+    if (scanJobs.some(j => j.state === 'wait' || j.state === 'read')) { snack('Wait for the photos to finish reading', 'warn'); return; } // 1.19: saving now would drop them
     const w = list.find(whereWait); if (w) { fieldError('#where' + (w.scanN || 0), 'Pick where this bill is from first'); return; }
     for (const d of list) {
       if (d.currency !== HOME() && !(d.rate > 0)) d.rate = rateFor(d.currency) || null;
@@ -2177,7 +2194,8 @@
     persist(); closeLayer(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
     openCapture('', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak' });
-    if (lead) { const ids = firsts.filter(e => e.type === 'expense' || e.type === 'refund').map(e => e.id); if (ids.length) afterAway(Object.assign({ date: firsts[0].date }, lead.away), ids, go); }
+    // 1.19: only the entries said abroad go into the trip ("phone EMI 1200, Japan trip 200": the EMI stays home)
+    if (lead) { const mine = list.map((d, i) => d.away && d.away.id === lead.away.id && firsts[i] && (firsts[i].type === 'expense' || firsts[i].type === 'refund') ? firsts[i] : null).filter(Boolean); if (mine.length) afterAway(Object.assign({ date: mine[0].date }, lead.away), mine.map(e => e.id), go); }
   }
   function quickSave() {
     if (quickMany) { saveMany(); return; }
@@ -2354,7 +2372,7 @@
       out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: foreign ? d.split.share : null, rate: foreign ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null, trip: e.trip || null });
     }
     // learn from corrections; each piece of a list learns only from its own words
-    const said = d.part && d.part.text ? d.part.text : d.raw; const pc = d.parsedCat || parsedCat;
+    const said = d.part && d.part.fromAI ? null : d.part && d.part.text ? d.part.text : d.raw; const pc = d.parsedCat || parsedCat; // 1.19: Gemini's words aren't yours to learn from
     if ((e.type === 'expense' || e.type === 'refund') && said && d.suggested && (d.suggested.bucket !== e.bucket || (d.suggested.sub || null) !== (e.sub || null))) {
       settings.corrections = (settings.corrections || []).filter(x => x.t !== said.slice(0, 80)).concat([{ t: said.slice(0, 80), b: e.bucket, s: e.sub || null }]).slice(-40);
     }
@@ -2510,6 +2528,7 @@
     const e = entries.find(x => x.id === id); if (!e) return;
     draft = { type: e.type, amount: e.currency && e.currency !== HOME() && e.origAmount ? e.origAmount : e.amount, currency: e.currency || HOME(), rate: e.rate || rateFor(e.currency) || null, date: e.date, bucket: e.bucket, sub: e.sub, person: e.person, title: e.title || e.note || cleanTitle(e.raw), note: e.title ? e.note : '', raw: '', titleEdited: true, split: null, tripTag: e.trip ? true : (activeTrip() ? false : undefined), tripId: e.trip || null };
     parsedCat = { bucket: e.bucket, sub: e.sub, type: e.type };
+    if (e.splitTotal && !e.splitN && e.currency && e.currency !== HOME() && e.rate > 0) draft.amount = round2(e.amount / e.rate); // 1.19: your share, as for home money (origAmount is the whole bill)
     if (e.splitN && e.group) {
       draft.amount = typeof e.splitOrig === 'number' ? e.splitOrig : (e.rate ? round2(e.splitTotal / e.rate) : e.splitTotal);
       const linked = entries.filter(x => x.group === e.group && x.id !== e.id);
@@ -2743,14 +2762,16 @@
     const old = bucketById(e.id);
     const labelChanged = old && old.label !== e.label;
     let touched = 0;
-    for (const s of e.subs) if (s.old && s.name && s.name !== s.old) {
-      for (const x of entries) if (x.bucket === e.id && x.sub === s.old) { x.sub = s.name; enqueue({ op: 'upsert', id: x.id, entry: x }); touched++; }
-      for (const k in learn) if (learn[k].bucket === e.id && learn[k].sub === s.old) learn[k].sub = s.name;
-    }
+    // 1.19: all renames at once, so a swap (Grocery <-> Shopping) or a chain (A -> B, B -> C) moves each entry once
+    const ren = {}; for (const s of e.subs) if (s.old && s.name && s.name !== s.old) ren[s.old] = s.name;
+    for (const x of entries) if (x.bucket === e.id && ren[x.sub] !== undefined) { x.sub = ren[x.sub]; enqueue({ op: 'upsert', id: x.id, entry: x }); touched++; }
+    for (const k in learn) if (learn[k].bucket === e.id && ren[learn[k].sub] !== undefined) learn[k].sub = ren[learn[k].sub];
     if (labelChanged) for (const x of entries) if (x.bucket === e.id) enqueue({ op: 'upsert', id: x.id, entry: x });
     // remember renames so the parser's built-in words (e.g. "coffee" -> Food) follow the new name
     const aliases = Object.assign({}, old && old.aliases);
-    for (const s of e.subs) if (s.old && s.name && s.name !== s.old) { aliases[s.old] = s.name; for (const k in aliases) if (aliases[k] === s.old) aliases[k] = s.name; }
+    for (const k in aliases) if (ren[aliases[k]] !== undefined) aliases[k] = ren[aliases[k]];
+    for (const o in ren) aliases[o] = ren[o];
+    for (const k of Object.keys(aliases)) if (aliases[k] === k || (e.subs.some(s => s.name === k) && !ren[k])) delete aliases[k]; // a name in use is itself, not an alias
     const subWords = {}; for (const s of e.subs) if (s.name && s.words) subWords[s.name] = s.words;
     const nb = { id: e.id, label: e.label, color: e.color, subs: names, aliases, words: e.words || '', subWords };
     if (e.icon && ICONS[e.icon]) nb.icon = e.icon; else if (old) delete old.icon;
@@ -2860,6 +2881,11 @@
     if (det.has('trip')) return 'Misc';
     return null;
   }
+  // 1.19: a Fam Travel sub-bucket moves to its Travel twin; one of your own ("Souvenirs") keeps its name and its entries
+  function ftSub(sub) {
+    const ft = bucketById('famtravel'); const a = ft && ft.aliases && ft.aliases[sub]; const s = a || sub;
+    return FT_SUB[s] || (s && (window.XT.TRAVEL_SUBS.includes(s) || (ft && ft.subs.includes(s))) ? s : 'Misc');
+  }
   function travelPlan() {
     if (bucketById('travel')) return null;
     const ft = bucketById('famtravel'); const per = bucketById('personal');
@@ -2868,7 +2894,7 @@
     const moves = []; // [entry id, new bucket, new sub, why]
     for (const e of entries) {
       if (e.type !== 'expense' && e.type !== 'refund') continue;
-      if (e.bucket === 'famtravel') moves.push([e.id, 'travel', FT_SUB[e.sub] || (window.XT.TRAVEL_SUBS.includes(e.sub) ? e.sub : 'Misc'), 'fam']);
+      if (e.bucket === 'famtravel') moves.push([e.id, 'travel', ftSub(e.sub), 'fam']);
       else if (e.bucket === 'personal' && e.trip && (e.sub == null || TRIP_SUB[e.sub])) moves.push([e.id, 'travel', e.sub == null ? 'Misc' : TRIP_SUB[e.sub], 'trip']);
       else if (e.bucket === 'personal' && e.sub === 'Travel') {
         const ts = travelSubFor([e.title, e.raw, e.note].join(' '));
@@ -2884,6 +2910,7 @@
     const ft = bucketById('famtravel');
     if (ft) {
       if (ft.words) tv.words = ft.words;
+      if (ft.subWords) { tv.subWords = Object.assign({}, tv.subWords); for (const k in ft.subWords) { const t = ftSub(k); tv.subWords[t] = [tv.subWords[t], ft.subWords[k]].filter(Boolean).join('|'); } }
       for (const x of ft.subs) if (!FT_SUB[x] && !tv.subs.includes(x)) tv.subs.splice(tv.subs.length - 1, 0, x);
       tv.color = ft.color || tv.color;
     }
@@ -2910,7 +2937,7 @@
     for (const k in settings.redirects) if (settings.redirects[k] === 'famtravel') settings.redirects[k] = 'travel';
     if (ft) settings.redirects.famtravel = 'travel';
     window.XT.setRedirects(settings.redirects);
-    const remap = (b, sub) => b === 'famtravel' ? ['travel', FT_SUB[sub] || 'Misc'] : b === 'personal' && sub === 'Travel' ? ['personal', 'Commute'] : [b, sub];
+    const remap = (b, sub) => b === 'famtravel' ? ['travel', ftSub(sub)] : b === 'personal' && sub === 'Travel' ? ['personal', 'Commute'] : [b, sub];
     for (const k in learn) { const [b, sub] = remap(learn[k].bucket, learn[k].sub); learn[k].bucket = b; learn[k].sub = sub; }
     settings.corrections = (settings.corrections || []).map(c => { const [b, sub] = remap(c.b, c.s); return Object.assign({}, c, { b, s: sub }); });
     try { localStorage.setItem('xt_undo117', JSON.stringify(snap)); } catch (_) {}
@@ -2920,13 +2947,30 @@
   function undoTravelPlan() {
     let snap = null; try { snap = JSON.parse(localStorage.getItem('xt_undo117')); } catch (_) {}
     if (!snap || !Array.isArray(snap.buckets)) return false;
-    window.XT.setBuckets(snap.buckets);
-    settings.budgets = snap.budgets || {}; settings.redirects = snap.redirects || {}; window.XT.setRedirects(settings.redirects);
-    learn = snap.learn || {}; settings.corrections = snap.corrections || [];
+    // 1.19: only Travel, Fam Travel and Personal go back to how they were; buckets, budgets and words you've added since stay
+    const MOVED = ['famtravel', 'travel', 'personal'], was = id => snap.buckets.find(x => x.id === id);
+    const out = [];
+    for (const sb of snap.buckets) { if (MOVED.includes(sb.id)) out.push(sb); else { const c = bucketById(sb.id); if (c) out.push(c); } }
+    for (const c of BUCKETS) if (!was(c.id) && c.id !== 'travel') out.push(c);
+    const hadFt = !!was('famtravel'), perTravel = !!(was('personal') && was('personal').subs.includes('Travel'));
+    const back = (b, sub) => b === 'travel' ? (hadFt ? ['famtravel', was('famtravel').subs.includes(sub) ? sub : 'Misc'] : ['personal', perTravel ? 'Travel' : null])
+      : b === 'personal' && sub === 'Commute' && perTravel && !was('personal').subs.includes('Commute') ? ['personal', 'Travel'] : [b, sub];
+    window.XT.setBuckets(out);
+    settings.budgets = Object.assign({}, settings.budgets); delete settings.budgets.travel;
+    for (const k of MOVED) { if (snap.budgets && snap.budgets[k] != null) settings.budgets[k] = snap.budgets[k]; }
+    settings.redirects = Object.assign({}, settings.redirects);
+    for (const k in settings.redirects) if (settings.redirects[k] === 'travel') { if (snap.redirects && snap.redirects[k]) settings.redirects[k] = snap.redirects[k]; else delete settings.redirects[k]; }
+    if (!(snap.redirects && snap.redirects.famtravel)) delete settings.redirects.famtravel;
+    window.XT.setRedirects(settings.redirects);
+    for (const k in learn) { const o = snap.learn && snap.learn[k]; if (learn[k].bucket === 'travel' || (learn[k].bucket === 'personal' && learn[k].sub === 'Commute')) { const [b2, s2] = o ? [o.bucket, o.sub] : back(learn[k].bucket, learn[k].sub); learn[k].bucket = b2; learn[k].sub = s2; } }
+    settings.corrections = (settings.corrections || []).map(c => { const [b2, s2] = back(c.b, c.s); return Object.assign({}, c, { b: b2, s: s2 }); });
     // put back what was moved, unless you've changed that entry since
     for (const m of snap.entries || []) { const e = entries.find(x => x.id === m.old.id); if (e && e.bucket === m.to[0] && (e.sub || null) === (m.to[1] || null)) { e.bucket = m.old.bucket; e.sub = m.old.sub; enqueue({ op: 'upsert', id: e.id, entry: e }); } }
-    // anything logged into Travel since goes to the nearest old bucket
-    for (const e of entries) if (e.bucket === 'travel') { const ft = bucketById('famtravel') && e.trip && (tripById(e.trip) || {}).who === 'family'; e.bucket = ft ? 'famtravel' : 'personal'; e.sub = ft ? 'Misc' : 'Travel'; enqueue({ op: 'upsert', id: e.id, entry: e }); }
+    // anything logged into Travel or Commute since goes to the nearest old bucket
+    for (const e of entries) {
+      if (e.bucket === 'travel') { const ft = hadFt && e.trip && (tripById(e.trip) || {}).who === 'family'; e.bucket = ft ? 'famtravel' : 'personal'; e.sub = ft ? (was('famtravel').subs.includes(e.sub) ? e.sub : 'Misc') : (perTravel ? 'Travel' : null); enqueue({ op: 'upsert', id: e.id, entry: e }); }
+      else if (e.bucket === 'personal' && e.sub === 'Commute' && perTravel && !was('personal').subs.includes('Commute')) { e.sub = 'Travel'; enqueue({ op: 'upsert', id: e.id, entry: e }); }
+    }
     try { localStorage.removeItem('xt_undo117'); } catch (_) {}
     settings.travel117 = 'kept';
     saveBuckets(); render(); sync(false);
@@ -3196,7 +3240,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null };
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz() };
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -3313,13 +3357,14 @@
       pulled = await pull(); // read first: take newer changes from your other phone before sending this phone's
       while (queue.length) {
         const batch = queue.slice(0, 150);
+        // 1.19: what was sent is fixed now: an entry changed in place while this is sending (Undo, a rename) is sent again, not dropped
+        const snap = new Map(batch.map(o => [o, JSON.stringify(o.entry || null)]));
         await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
-        const sent = new Set(batch.map(o => o.id + '|' + JSON.stringify(o.entry || null)));
-        // only drop ops that weren't replaced while we were sending
-        queue = queue.filter(o => !sent.has(o.id + '|' + JSON.stringify(o.entry || null)));
+        // only drop ops that weren't replaced or changed while we were sending
+        queue = queue.filter(o => !(snap.has(o) && snap.get(o) === JSON.stringify(o.entry || null)));
         persist();
       }
-      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); settings.ctxAt = Date.now(); }
+      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
       settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
       if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
@@ -3540,7 +3585,7 @@
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${plural(entries.length, 'entry', 'entries')} and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).concat([GK, GM, 'xt_seen', 'xt_scanned']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        try { Object.values(K).concat([GK, GM, 'xt_seen', 'xt_scanned', 'xt_undo117']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
@@ -3580,7 +3625,7 @@
       case 'gpmore': if (gp) { gp.more = true; gpRefresh(); } break;
       case 'tripstart': startTrip(); break;
       case 'tripend': endTrip(); break;
-      case 'tripsnooze': { const t = activeTrip(); if (t) { const d = new Date(); d.setDate(d.getDate() + 1); t.askAfter = ymd(d); t.sawAway = t.sawAway && tz() !== settings.homeTz; persist(); render(); } break; }
+      case 'tripsnooze': { const t = activeTrip(); if (t) { if (t.end && t.end < todayYmd()) t.end = todayYmd(); const d = new Date(); d.setDate(d.getDate() + 1); t.askAfter = ymd(d); t.sawAway = t.sawAway && tz() !== settings.homeTz; persist(); render(); } break; }
       case 'tripfam': { const t = activeTrip(); if (t) { t.withFamily = !t.withFamily; persist(); openTrip(); } break; }
       case 'kbfocus': { const b = $('#say'); if (b) { b.focus(); const n = b.value.length; b.setSelectionRange(n, n); } break; }
       case 'pickchoice': {
@@ -3964,7 +4009,7 @@
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     checkTz(); refreshRate().then(offerRateFix); sync(false);
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
-    const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings');
+    const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings' || ['bucket', 'bdel', 'swx', 'trip', 'restore', 'setup', 'script', 'sheetguide'].includes(layer.kind) || (layer.kind === 'capture' && !!(quickDraft || quickMany || scanJobs.length || (($('#say') || {}).value || '').trim()))); // 1.19
     if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture(''); }
     else if (!layer) render();
   });
