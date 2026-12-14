@@ -640,6 +640,11 @@
       const p = who && r[0] === 'family' && famPeople().find(x => x.name.toLowerCase() === who && !/allowance$/i.test(x.sub));
       if (p) r[1] = p.sub;
     }
+    // 1.22: a new-layout phone (Personal has Commute) with Travel unticked: a flight, stay, visa, train or trip offers "Add Travel" (meanwhile Commute, L359)
+    if (!r.missing && rawA[0] === 'personal' && rawA[1] === 'Travel' && !bucketById('travel') && !bucketById('famtravel')) {
+      const pb = bucketById('personal');
+      if (pb && pb.aliases && pb.aliases.Travel && (R.flight.test(t) || R.stay.test(t) || R.visa.test(t) || R.trip.test(t) || (R.train.test(t) && !/\blocal train|\bmetro\b|\bmrt\b/.test(t)))) r.missing = 'travel';
+    }
     // someone from your Family bucket (other than the built-in Mom/Dad rules)
     const fp = famPersonIn(t);
     if (fp && !BUILTIN_FAM[fp.name.toLowerCase()]) {
@@ -798,10 +803,14 @@
   }
   // cities whose names are also everyday words or people's names: only a place when said like one ("in Nice", "Milan trip")
   const PLACE_AMBIG = /^(nice|ella|milan|florence|medina|nara|kandy|galle|paro)$/;
+  // 1.22: a place right before one of these is a thing you buy ("brussels sprouts", "brazil nuts", "japan jersey", "canada goose jacket")
+  const PLACE_THING = /^(sprouts?|nuts?|jerseys?|kit|shirts?|tea|oil|rum|hats?|cotton|goose|cream|fog|libre|united)$/;
   function findPlace(tt) {
     if (!PLACES) return null;
     const t = ' ' + tt.replace(NOT_PLACE, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    const tripSaid = /\b(trip|travel|travelling|traveling|holiday|vacation|tour|flights?|hotel|hostel|airbnb|visa)\b/.test(t);
     for (const [w, id, label] of PLACES) if (t.includes(' ' + w + ' ')) {
+      if (!tripSaid && PLACE_THING.test((t.slice(t.indexOf(' ' + w + ' ') + w.length + 2).split(' ')[0]) || '') && !new RegExp('\\b(?:in|at|from|to|visit|visiting|around|near|reached|landed|left)\\s+(?:the\\s+)?' + w + '\\b').test(t)) continue;
       if (PLACE_AMBIG.test(w) && !new RegExp('\\b(?:in|at|from|to|visit|visiting|around|near|reached|landed|left)\\s+(?:the\\s+)?' + w + '\\b|\\b' + w + '\\s+(?:trip|airport|station|hotel|beach)\\b').test(t)) continue; // 1.19: "a nice lunch", "lunch with Ella"
       const info = COUNTRY_INFO[id]; if (!info) continue;
       return { id, country: info.name, cur: info.cur, place: label.toLowerCase() === info.name.toLowerCase() ? null : label };
@@ -816,8 +825,15 @@
   const CORE_PACKS = ['in', 'sg'], PACK_ORDER = ['in', 'sg', 'jp', 'th', 'my', 'id', 'vn', 'lk', 'np', 'mv', 'ae', 'gb', 'us', 'au', 'fr', 'it', 'ch'];
   const packRank = p => { const i = PACK_ORDER.indexOf(p); return i < 0 ? 99 : i; };
   function packIds() { const p = new Set(); for (const c in LEX) for (const k in LEX[c]) if (k !== 'g') p.add(k); return [...p]; }
+  // 1.22: a word that is also in one of your own (home) packs is yours, wherever else it's used (grab at a Malaysian home)
+  const OWN_WORDS = { k: null, set: null };
+  function ownWords() {
+    const k = REGIONS.join(','); if (OWN_WORDS.k === k) return OWN_WORDS.set;
+    const set = new Set(); for (const c in LEX) for (const r of REGIONS) for (const w of (LEX[c][r] || '').split('|')) set.add(norm(w.replace('*', '')).trim());
+    OWN_WORDS.k = k; OWN_WORDS.set = set; return set;
+  }
   function foreignPack(tt) {
-    const nt = norm(tt);
+    const nt = norm(tt); const own = ownWords();
     for (const p of packIds()) {
       if (REGIONS.includes(p)) continue;
       if (!PACK_ONLY[p]) {
@@ -826,7 +842,7 @@
         for (const c in LEX) { if (HOMEY.includes(c) || ['allowance', 'work', 'home', 'charity', 'mom', 'dad', 'bro', 'trip'].includes(c)) continue; for (const w of (LEX[c][p] || '').split('|')) { const n = norm(w.replace('*', '')).trim(); if (n.length > 2 && !mine.has(n) && !PACK_COMMON.has(n)) out.push(n); } }
         PACK_ONLY[p] = out;
       }
-      if (PACK_ONLY[p].some(w => nt.includes(' ' + w + ' '))) return p;
+      if (PACK_ONLY[p].some(w => !own.has(w) && nt.includes(' ' + w + ' '))) return p;
     }
     return null;
   }

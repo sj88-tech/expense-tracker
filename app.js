@@ -622,14 +622,26 @@
     const bRows = Object.entries(byB).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]), bTot = bRows.reduce((t, [, v]) => t + v, 0);
     const big = L.filter(e => effect(e).spend > 0).sort((x, y) => effect(y).spend - effect(x).spend).slice(0, 5);
     const W = 1190, H = 1684, M = 84, FONT = '-apple-system, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
-    const pages = []; let cv, g, y = 0;
-    const newPage = () => { cv = document.createElement('canvas'); cv.width = W; cv.height = H; g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; pages.push(cv); y = M; };
+    // 1.22: one page canvas, reused: each page is drawn, turned into a JPEG and cleared before the next, so a year doesn't hold every page at once.
+    // A first quick pass that draws nothing counts the pages for "Page i of n".
+    const jpgs = []; let cv = null, g, y = 0, dry = true, nPages = 0;
+    const NOOP = () => {}, STUB = { fillRect: NOOP, fillText: NOOP, beginPath: NOOP, arc: NOOP, fill: NOOP, rect: NOOP, roundRect: NOOP, measureText: () => ({ width: 0 }) };
+    const endPage = () => {
+      g.font = `400 18px ${FONT}`; g.fillStyle = '#9AA0A6'; g.textAlign = 'left'; g.fillText(`Made with Sterling on ${dShort(todayYmd())}`, M, H - 50); g.textAlign = 'right'; g.fillText(`Page ${jpgs.length + 1} of ${nPages}`, W - M, H - 50); g.textAlign = 'left';
+      const bin = atob(cv.toDataURL('image/jpeg', 0.86).split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); jpgs.push(u);
+    };
+    const newPage = () => {
+      if (dry) { g = STUB; nPages++; y = M; return; }
+      if (cv) endPage(); else { cv = document.createElement('canvas'); cv.width = W; cv.height = H; g = cv.getContext('2d'); }
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; y = M;
+    };
     const font = (px, w) => { g.font = `${w || 400} ${px}px ${FONT}`; };
     const fit = (t, max) => { t = String(t || ''); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
     const text = (t, x, yy, px, col, w, align, max) => { font(px, w); g.fillStyle = col || '#16181B'; g.textAlign = align || 'left'; g.fillText(max ? fit(t, max) : String(t), x, yy); g.textAlign = 'left'; };
     const room = h => { if (y + h > H - M - 30) { newPage(); return true; } return false; };
     const heading = t => { room(110); y += 36; text(t, M, y, 30, '#16181B', 700); y += 22; g.fillStyle = '#E3E5E8'; g.fillRect(M, y, W - 2 * M, 2); y += 30; };
     const sgn = e => (['income', 'refund', 'repaid_to_me', 'borrowed'].includes(e.type) ? '+' : '−') + money(e.amount).replace('−', '');
+    const draw = () => {
     newPage();
     text('STERLING · SUMMARY', M, y + 6, 20, '#80868E', 600); y += 64;
     text(a.label === 'search' ? 'Search results' : a.label, M, y, 52, '#16181B', 700); y += 46;
@@ -679,10 +691,9 @@
       text(sgn(e), W - M, y, 24, inn ? '#1E7A4C' : '#16181B', 500, 'right'); y += 46;
       g.fillStyle = '#F0F1F3'; g.fillRect(M, y - 30, W - 2 * M, 1);
     }
-    pages.forEach((c, i) => { const cg = c.getContext('2d'); cg.font = `400 18px ${FONT}`; cg.fillStyle = '#9AA0A6'; cg.textAlign = 'left'; cg.fillText(`Made with Sterling on ${dShort(todayYmd())}`, M, H - 50); cg.textAlign = 'right'; cg.fillText(`Page ${i + 1} of ${pages.length}`, W - M, H - 50); });
+    };
+    draw(); dry = false; draw(); endPage(); cv.width = cv.height = 0;
     // pages as JPEG pictures inside a plain PDF
-    const jpgs = [];
-    for (const c of pages) { const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86)); jpgs.push(new Uint8Array(await bl.arrayBuffer())); }
     const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
     const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n${body}\nendobj\n`); };
@@ -748,10 +759,15 @@
     }
 
     const chips = [['all', 'All'], ['spend', 'Spend'], ['income', 'Income'], ['loans', 'Loans'], ['invest', 'Invest']].map(([k, l]) => `<button class="${ui.actFilter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${l}</button>`).join('');
-    const body = Object.keys(groups).map(d => {
+    // 1.22: a big list (a search's first letter, a year) draws whole days up to about 200 rows; "Show more" draws the next ones
+    const limKey = [q, ui.actTrip, rg ? rg.from + rg.to : '', ui.actFilter, ui.actDay, m].join('|');
+    if (ui.actLimKey !== limKey) { ui.actLimKey = limKey; ui.actLimit = 200; }
+    let drawn = 0;
+    const days = Object.keys(groups).filter(d => { if (drawn >= ui.actLimit) return false; drawn += groups[d].length; return true; });
+    const body = days.map(d => {
       const sp = groups[d].reduce((s, e) => s + effect(e).spend, 0);
       return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${dayTot(sp)}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
-    }).join('');
+    }).join('') + (list.length > drawn ? `<button class="btn ghost" data-act="actmore" style="margin-top:4px">Show more · ${(list.length - drawn).toLocaleString('en-IN')} left</button>` : '');
 
     actList = { list, label: q ? 'search' : trip ? (trip.name || trip.country) : rg ? rg.label : monthLabel(m), month: !q && !trip && !rg && !ui.actDay ? m : null, from: !q && !trip ? (ui.actDay || (rg ? rg.from : m + '-01')) : null, to: !q && !trip ? (ui.actDay || (rg ? rg.to : (isCurrent ? todayYmd() : `${m}-${String(daysIn(m)).padStart(2, '0')}`))) : null, filter: ui.actFilter };
     return `<div class="col">
@@ -1169,6 +1185,7 @@
         <button class="btn" data-act="tripend">End trip</button>` : ''}
       ${t.planned && !activeTrip() && !active ? `<button class="btn" data-act="tripgo" data-id="${esc(id)}">Start travel mode now</button>` : ''}
       <div class="list">
+        <button class="item" data-act="tripsee" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">See its expenses</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="triprename" data-id="${esc(id)}" style="padding:14px 16px"><span class="grow">Rename</span><span class="muted">${ICON.chev}</span></button>
         <button class="item" data-act="tripdel" data-id="${esc(id)}" style="padding:14px 16px;color:var(--bad)"><span class="grow">Delete this trip…</span></button>
       </div>
@@ -1209,27 +1226,31 @@
   function openTripDelete(id) {
     const t = tripById(id); if (!t) return;
     const n = tripCount(id); const sp = tripSpend(id); const name = esc(t.name || t.country);
+    // 1.22: loans and repayments are counted apart from expenses ("3 expenses and 3 loans")
+    const lo = entries.filter(e => e.trip === id && LOAN_TYPES.includes(e.type)).length, ex = n - lo;
+    const what = lo ? [ex ? `${ex} expense${ex === 1 ? '' : 's'}` : '', `${lo} loan${lo === 1 ? '' : 's'}`].filter(Boolean).join(' and ') : `${n} expense${n === 1 ? '' : 's'}`;
     if (!n) return showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1><div class="small muted">It has no expenses.</div>
       <button class="btn danger" data-act="tripdokeep" data-id="${esc(id)}">Delete trip</button><button class="btn ghost" data-act="closepicker">Cancel</button>`);
     showSheet(`<div class="grab"></div><h1 style="font-size:18px">Delete ${name}?</h1>
-      <div class="small muted" style="margin-top:-4px;line-height:1.5">It has ${n} expense${n === 1 ? '' : 's'}, ${money(sp)} in total. Choose what happens to ${n === 1 ? 'it' : 'them'}.</div>
+      <div class="small muted" style="margin-top:-4px;line-height:1.5">It has ${what}, ${money(sp)} in total. Choose what happens to ${n === 1 ? 'it' : 'them'}.</div>
       <button class="choice rec" data-act="tripdokeep" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bright)">Delete the trip, keep its expenses</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">They stay in your buckets and totals, just not tagged to a trip. Recommended.</span></button>
-      <button class="choice red" data-act="tripdelall" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bad)">Delete the trip and its ${n} expense${n === 1 ? '' : 's'}</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">For a test trip. Removes ${money(sp)} from your totals, this phone${settings.sheetUrl ? ' and your sheet' : ''}.</span></button>
+      <button class="choice red" data-act="tripdelall" data-id="${esc(id)}"><span style="display:block;font-weight:600;color:var(--bad)">Delete the trip and its ${what}</span><span class="small muted" style="display:block;margin-top:4px;line-height:1.5">For a test trip. Removes ${money(sp)} from your totals, this phone${settings.sheetUrl ? ' and your sheet' : ''}.</span></button>
       <button class="btn ghost" data-act="closepicker">Cancel</button>`);
   }
   function openTripDeleteAll(id) {
     const t = tripById(id); if (!t) return;
-    const list = sortDesc(entries.filter(e => e.trip === id)); const n = list.length;
+    const all = sortDesc(entries.filter(e => e.trip === id)); const n = all.length;
+    const list = all.filter(e => !LOAN_TYPES.includes(e.type)).concat(all.filter(e => LOAN_TYPES.includes(e.type))), lo = n - list.filter(e => !LOAN_TYPES.includes(e.type)).length; // 1.22: expenses first
     showSheet(`<div class="grab"></div><div style="font-size:28px;text-align:center;color:var(--bad)">⚠</div>
-      <h1 style="font-size:18px;text-align:center">Delete ${n} expense${n === 1 ? '' : 's'} for good?</h1>
+      <h1 style="font-size:18px;text-align:center">Delete ${n} ${lo ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'expense' : 'expenses'} for good?</h1>
       <div class="small muted" style="text-align:center;line-height:1.5">${list.slice(0, 3).map(e => esc(e.title || bucketInfo(e.bucket).label) + ' · ' + money(effect(e).spend || e.amount)).join('<br>')}${n > 3 ? `<br>and ${n - 3} more` : ''}<br>You’ll have a few seconds to Undo.</div>
-      <button class="btn" data-act="tripdoall" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete trip and ${n === 1 ? 'expense' : 'expenses'}</button>
+      <button class="btn" data-act="tripdoall" data-id="${esc(id)}" style="background:var(--bad);border-color:var(--bad);color:#1A0B09">Delete trip and ${lo ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'expense' : 'expenses'}</button>
       <button class="btn ghost" data-act="tripdel" data-id="${esc(id)}">Go back</button>`);
   }
   function deleteTrip(id, withEntries) {
     const t = tripById(id); if (!t) return;
     const wasActive = activeTrip() && activeTrip().id === id;
-    const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null;
+    const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null; const prevTz = [settings.homeTz, settings.tzAsked];
     const tagged = entries.filter(e => e.trip === id).map(e => JSON.parse(JSON.stringify(e)));
     if (withEntries) for (const e of tagged) removeEntry(e.id);
     else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
@@ -1241,7 +1262,7 @@
     const back = layer && layer.kind === 'tripview' ? layer.from : null;
     if (layer && layer.kind === 'settings') openSettings('money'); else if (back) { layer = back; refreshLayer(); } else if (layer) closeLayer();
     render(); sync(false);
-    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
+    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; if (wasActive) [settings.homeTz, settings.tzAsked] = prevTz; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
     undoSpot = { near: '.list:has(> [data-act=tripopen])' };
     toast(withEntries ? `Deleted the trip and ${tagged.length} expense${tagged.length === 1 ? '' : 's'}` : 'Trip deleted · expenses kept', true);
   }
@@ -1426,6 +1447,7 @@
     const t = settings.trips[i]; settings.trips.splice(i, 1);
     if (!settings.homeTz) settings.homeTz = tz();
     settings.trip = Object.assign({}, t, { planned: false, askAfter: null, sawAway: tz() !== settings.homeTz });
+    if (settings.trip.start > todayYmd()) settings.trip.start = todayYmd(); // 1.22: leaving early starts the trip today (its last day stays)
     settings.ctxAt = 0; persist(); render(); sync(false);
     if (!rateFor(t.currency)) fetchRates().then(render);
   }
@@ -1452,7 +1474,7 @@
 
   // notice when the phone's time zone changes (you landed somewhere) and when it comes back
   // back from a trip: this is home time, unless the phone is clearly still abroad
-  function homeTzHere() { const now = tz(); if (!now) return; const id = TZ_COUNTRY[now]; if (!id || id === (settings.homeCountry || 'in')) settings.homeTz = now; settings.tzAsked = now; }
+  function homeTzHere() { const now = tz(); if (!now) return; const id = TZ_COUNTRY[now]; if (!settings.homeTz || (id && id === (settings.homeCountry || 'in'))) settings.homeTz = now; settings.tzAsked = now; } // 1.22: a zone Sterling doesn't know never replaces the home time
   function checkTz() {
     const t = activeTrip(); const now = tz();
     if (!t) { if (now && !settings.homeTz) { settings.homeTz = now; persist(); } return; }
@@ -1648,13 +1670,24 @@
       if (!rate) { plan.missingRate = row.cur; }
       const kind = SW_KIND[String(row.cat).toLowerCase()] || (() => { const g = parseText(row.desc + ' 100', Object.assign({ today: new Date(), people: [], incomeSources: [], learn: {} }, parseCtx(), { onTrip: true })); return g.bucket === 'travel' && g.sub ? g.sub : 'Misc'; })();
       // already logged in Sterling? same day (±1), same amount (the bill or your share): link to it instead of adding again
-      let dupe = null;
+      let dupe = null, whole = false;
+      const lo = ymd(new Date(fromYmd(row.date).getTime() - DAY)), hi = ymd(new Date(fromYmd(row.date).getTime() + DAY));
+      const amtHome = v => round2(v / 100 * (rate || 1));
+      const free = e => e.date >= lo && e.date <= hi && !plan.dupes.some(x => x.e.id === e.id);
       if (!row.payment && rr.share > 0) {
-        const lo = ymd(new Date(fromYmd(row.date).getTime() - DAY)), hi = ymd(new Date(fromYmd(row.date).getTime() + DAY));
-        const amtHome = v => round2(v / 100 * (rate || 1));
-        dupe = entries.find(e => e.type === 'expense' && !e.group && e.date >= lo && e.date <= hi && (Math.abs(e.amount - amtHome(row.cost)) < 1 || Math.abs(e.amount - amtHome(rr.share)) < 1) && !plan.dupes.some(x => x.e.id === e.id));
+        dupe = entries.find(e => e.type === 'expense' && !e.group && free(e) && (Math.abs(e.amount - amtHome(row.cost)) < 1 || Math.abs(e.amount - amtHome(rr.share)) < 1));
       }
-      const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe };
+      // 1.22: a split she already made in Sterling ("dinner 9000 split 3 ways"), or a payment she already settled up: it's all there, loans too
+      if (!dupe && !row.payment) {
+        dupe = entries.find(e => e.type === 'expense' && e.group && free(e) && (e.currency === row.cur && typeof e.splitOrig === 'number' ? Math.abs(e.splitOrig - row.cost / 100) < 1 : Math.abs((e.splitTotal || 0) - amtHome(row.cost)) < 1));
+        whole = !!dupe;
+      }
+      if (row.payment && rr.loans.length) {
+        const [type, who, amt] = rr.loans[0];
+        dupe = entries.find(e => e.type === type && e.person && personKey(e.person) === personKey(who) && free(e) && Math.abs(e.amount - amtHome(amt)) < 1) || null;
+        whole = !!dupe;
+      }
+      const item = { row, rr, kind, key: k, rate: rate || 1, dupe, link: !!dupe, whole };
       if (dupe) plan.dupes.push({ e: dupe, item });
       if (row.payment) plan.payments++; else if (rr.ok) plan.expenses++;
       plan.shareP += rr.share || 0;
@@ -1677,7 +1710,7 @@
     const fmt = (v, cur) => cur === HOME() ? money2(v / 100) : fmtCur(cur, v / 100);
     // balances after import, per person, for this trip
     const after = {}; for (const [k, b] of Object.entries(tripBalances(swx.trip))) after[k] = { name: b.name, net: P(b.net) };
-    for (const it of p.add) for (const [type, who, amt] of it.rr.loans) { const k = personKey(who); after[k] = after[k] || { name: who, net: 0 }; const inHome = P(amt / 100 * it.rate); after[k].net += type === 'lent' || type === 'repaid_by_me' ? inHome : -inHome; }
+    for (const it of p.add) if (!(it.whole && it.link)) for (const [type, who, amt] of it.rr.loans) { const k = personKey(who); after[k] = after[k] || { name: who, net: 0 }; const inHome = P(amt / 100 * it.rate); after[k].net += type === 'lent' || type === 'repaid_by_me' ? inHome : -inHome; }
     const bal = Object.values(after).filter(x => Math.abs(x.net) > 0);
     const byKind = {}; for (const it of p.add) if (!it.row.payment && it.rr.share > 0) byKind[it.kind] = (byKind[it.kind] || 0) + 1;
     const blocked = p.match === false || p.missingRate || (!p.add.length);
@@ -1705,6 +1738,10 @@
       const conv = v => round2(v / 100 * r); const orig = v => foreign ? v / 100 : null;
       const group = uid();
       let ex = null;
+      if (it.whole && it.link) { // 1.22: already split or settled in Sterling: mark it as imported, add nothing
+        const e = it.dupe; changed.push(JSON.parse(JSON.stringify(e)));
+        Object.assign(e, { trip: e.trip || swx.trip, raw: it.key }); enqueue({ op: 'upsert', id: e.id, entry: e }); continue;
+      }
       if (!row.payment && rr.share > 0) {
         if (it.dupe && it.link) {
           const e = it.dupe; changed.push(JSON.parse(JSON.stringify(e)));
@@ -2758,7 +2795,7 @@
       ${d.pieces ? `<button class="mone" data-act="groupsplit" style="justify-content:center;width:100%;margin-top:6px">Make it ${d.pieces.length} entries</button>` : ''}
       ${d.splitN && !(splitState(d) || {}).ok ? splitEditor(d) : ''}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
-      ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
+      ${d.missing ? (() => { const lbl = (d.missing === 'travel' ? window.XT.TRAVEL_BUCKET : window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing)).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
       ${d.offerMed && d.bucket === 'family' && !d.missing ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Want <b style="color:var(--text)">${esc(d.offerMed)}’s</b> medical costs in their own bucket?</div><button class="btn ghost" data-act="addmed" data-n="${esc(d.offerMed)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerMed)}’s Medical</button>` : ''}
       ${d.offerPerson && d.bucket !== 'family' && !d.missing && !d.choices && d.type === 'expense' ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Is <b style="color:var(--text)">${esc(d.offerPerson)}</b> someone you send money to?</div><button class="btn ghost" data-act="addperson" data-n="${esc(d.offerPerson)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerPerson)} to Family</button>` : ''}
       <div class="row" style="margin-top:14px;gap:8px">
@@ -3143,16 +3180,25 @@
   function showStrip(msg) {
     strip = { msg, date: undoSpot.date, near: undoSpot.near || null, until: Date.now() + STRIP_MS }; undoSpot = null;
     clearTimeout(stripTimer); stripTimer = setTimeout(() => { strip = null; document.querySelectorAll('.undoC').forEach(x => x.remove()); }, STRIP_MS);
-    const ok = placeStrip(); if (!ok) strip = null; return ok;
+    let ok = placeStrip();
+    if (ok) { // 1.22: a spot scrolled out of sight doesn't count; the message goes to the bottom strip instead (L216)
+      const r = $('.undoC') && $('.undoC').getBoundingClientRect();
+      if (!r || r.bottom <= 0 || r.top >= innerHeight - (layer ? 16 : 84)) { document.querySelectorAll('.undoC').forEach(x => x.remove()); ok = false; }
+    }
+    if (!ok) strip = null; return ok;
   }
   // screens that list entries and should redraw after a change
+  // 1.22: each screen remembers how far down it was, so a redraw (or coming back from an entry) keeps your place
+  document.addEventListener('scroll', ev => { const t = ev.target; if (layer && t && t.classList && t.classList.contains('overlay') && t.parentElement && t.parentElement.id === 'layer') layer.scroll = t.scrollTop; }, true);
   function refreshLayer() {
     if (!layer) return;
+    const top = layer.scroll || 0;
     if (layer.kind === 'tripview') openTripView(layer.id);
     else if (layer.kind === 'bview') openBucketView(layer.id);
     else if (layer.kind === 'person') openPerson(layer.k);
     else if (layer.kind === 'settings') openSettings(layer.sec);
     else if (layer.kind === 'script') openScriptHelp();
+    const ov = top && layer && $('#layer .overlay'); if (ov) { ov.scrollTop = top; layer.scroll = ov.scrollTop; }
     if (strip) placeStrip();
   }
   let reviewFrom = null, savedTimer = null;
@@ -3338,7 +3384,7 @@
       body = `${head('Siri')}
       <div class="card row" style="gap:12px;align-items:flex-start">${SIRI_DOT}<div class="small" style="line-height:1.55;flex:1">Say <b style="color:var(--bright)">“Hey Siri, Sterling”</b> and what you spent, even with your phone locked. Siri hands your words to Sterling, and next time you open it they’re on Speak, sorted, ready to check and save. <span class="muted">Nothing is saved until you tap Save. Free.</span></div></div>
       ${waiting ? `<button class="btn ghost" data-act="sirichk">Check ${plural(waiting, 'note', 'notes')} from Siri</button>` : ''}
-      ${!settings.sheetUrl ? `<div class="card" id="siriNeed"><div style="font-weight:600;color:var(--bright)">Siri needs your Google Sheet copy</div><div class="small muted" style="margin-top:4px;line-height:1.5">Siri leaves your words on your own Google Sheet, and Sterling picks them up from there.</div><button class="btn ghost" data-act="setsec" data-s="sheet" style="margin-top:12px">Set up the Google Sheet copy</button></div>`
+      ${!settings.sheetUrl ? `<div class="card" id="siriNeed"><div style="font-weight:600;color:var(--bright)">Siri needs your Google Sheet copy</div><div class="small muted" style="margin-top:4px;line-height:1.5">Siri leaves your words on your own Google Sheet, and Sterling picks them up from there.</div><button class="btn ghost" data-act="setsec" data-s="sheet" data-open="sheet" style="margin-top:12px">Set up the Google Sheet copy</button></div>`
       : siriScriptOld() ? `<div class="card" id="siriNeed" style="border-color:#2C3E52;background:#111A24"><div style="font-weight:600;color:#CFE3F7">First, update your sheet script</div><div class="small muted" style="margin-top:4px;line-height:1.5">So your sheet can hold what you tell Siri until Sterling picks it up. About 3 minutes, on a laptop. Then come back here.</div><button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:12px">Show me how</button></div>`
       : `<div class="cap">Set it up once · about 3 minutes</div>
       <div class="card col" id="siriSteps" style="gap:16px">
@@ -3930,7 +3976,10 @@
     if (map[z]) return map[z];
     if (/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix)/.test(z)) return 'us';
     if (/^America\/(Toronto|Vancouver)/.test(z)) return 'ca';
-    if (/^Europe\//.test(z)) return 'eu';
+    if (/^Europe\//.test(z)) { // 1.22: the country for the city when Sterling knows it, else a euro country (there's no 'Europe' entry any more)
+      const eu = { Paris: 'fr', Berlin: 'de', Busingen: 'de', Rome: 'it', Madrid: 'es', Amsterdam: 'nl', Brussels: 'be', Vienna: 'at', Dublin: 'ie', Lisbon: 'pt', Athens: 'gr', Helsinki: 'fi', Luxembourg: 'lu', Bratislava: 'sk', Ljubljana: 'si', Tallinn: 'ee', Riga: 'lv', Vilnius: 'lt', Malta: 'mt', Monaco: 'mc', Zagreb: 'hr', Podgorica: 'me', Andorra: 'ad', San_Marino: 'sm', Vatican: 'va', Warsaw: 'pl', Prague: 'cz', Budapest: 'hu', Stockholm: 'se', Oslo: 'no', Copenhagen: 'dk', Bucharest: 'ro', Sofia: 'bg', Belgrade: 'rs', Kyiv: 'ua', Kiev: 'ua', Istanbul: 'tr', Moscow: 'ru', Minsk: 'by', Chisinau: 'md', Tirane: 'al', Sarajevo: 'ba', Skopje: 'mk', Vaduz: 'li' };
+      const id = eu[z.slice(7)]; return id && countryById(id) ? id : 'de';
+    }
     return 'in';
   }
   function readSetup() {
@@ -4450,7 +4499,7 @@
     if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
     return out;
   }
-  function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; }
+  function closeLayer() { stopListening(); closePicker(); $('#layer').innerHTML = ''; layer = null; const t = $('#toast'); if (t) t.classList.remove('over'); } // 1.22: a message still up moves back above the tab bar
 
   /* ================= 1.20: notes from Siri ================= */
   // "Hey Siri, Sterling" leaves what you said on your sheet, unsaved. A sync brings it here, where it opens on Speak,
@@ -4543,6 +4592,18 @@ Don't add any other actions, questions, fields or headers.`;
   document.addEventListener('keydown', markTouch, true);
 
   /* ================= events ================= */
+  // 1.22: the second tap of a quick double tap on a sheet's or screen's button does nothing once that sheet or screen has closed
+  // (same spot, within half a second), so it can't open Speak, switch tab or open Settings from what was underneath
+  let ghostTap = null, ptrType = '';
+  document.addEventListener('pointerdown', ev => { ptrType = ev.pointerType || ''; }, true);
+  document.addEventListener('toggle', ev => { if (ev.target && ev.target.id === 'sheetBox') ui.sheetOpen = ev.target.open; }, true); // 1.22: the sheet box stays as she left it when Backup redraws
+  document.addEventListener('click', ev => {
+    const t = ev.target, p = ghostTap, touch = ptrType === 'touch' && ev.detail !== 0 && !!t.closest;
+    if (touch && p && Date.now() - p.at < 500 && Math.abs(ev.clientX - p.x) < 40 && Math.abs(ev.clientY - p.y) < 40 && !t.closest('#pickerSheet')
+      && ((p.sheet && !$('#pickerSheet')) || (p.layer && !layer && !t.closest('#layer')))) { ghostTap = null; ev.stopImmediatePropagation(); ev.preventDefault(); return; }
+    ghostTap = touch ? { at: Date.now(), x: ev.clientX, y: ev.clientY, sheet: !!t.closest('#pickerSheet'), layer: !!t.closest('#layer') } : null;
+    const rec = ghostTap; if (rec) setTimeout(() => { rec.at = Date.now(); }, 0); // counted from when the tap's work is done (a slow save)
+  }, true);
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) {
       if (ev.target.id === 'pickerSheet') closePicker();
@@ -4574,7 +4635,8 @@ Don't add any other actions, questions, fields or headers.`;
       case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]); break; }
       case 'limsave': { const n = numIn((($('#lim_amt') || {}).value)); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
-      case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
+      case 'setsec': { closePicker(); if (el.dataset.open === 'sheet') ui.sheetOpen = true; openSettings(el.dataset.s || ''); window.scrollTo(0, 0);
+        const box = el.dataset.open === 'sheet' && $('#sheetBox'); if (box) try { box.scrollIntoView({ block: 'start' }); } catch (_) {} break; } // 1.22: Siri's button lands on the sheet steps
       case 'quicksave': quickSave(); break;
       case 'sirichk': { const n = siriNotes()[0]; if (n) openSiriNote(n.id); break; }
       case 'sirinext': { const l = siriNotes(); const i = l.findIndex(n => n.id === siriCur); const n = l[(i + 1) % l.length]; if (n) openSiriNote(n.id); break; }
@@ -4685,9 +4747,9 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'addmissing': {
         const d = quickDraft || draft; if (!d || !d.missing) break;
-        const def = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing);
+        const def = d.missing === 'travel' ? window.XT.TRAVEL_BUCKET : window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing); // 1.22: Travel can be offered too (B111)
         if (def && settings.redirects) { delete settings.redirects[def.id]; window.XT.setRedirects(settings.redirects); }
-        if (def && !bucketById(def.id)) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(def))); saveBuckets(); }
+        if (def && !bucketById(def.id)) { const pi = BUCKETS.findIndex(b => b.id === 'personal'), mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(def.id === 'travel' && pi >= 0 ? pi + 1 : mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(def))); saveBuckets(); }
         if (quickDraft === d) showQuickPreview(); else { const re = buildDraft(d.raw || ''); d.bucket = re.bucket; d.sub = re.sub; d.missing = null; openReview(); }
         toast('Added ' + (def ? def.label : 'bucket'));
         break;
@@ -4754,6 +4816,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'sbucket': ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); break;
       case 'bopen': ui.statsPeriod = 'month'; ui.month = todayYmd().slice(0, 7); ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); window.scrollTo(0, 0); break;
       case 'selon': startSelect(null); break;
+      case 'actmore': ui.actLimit = (ui.actLimit || 200) + 400; render(); break;
       case 'selx': endSelect(); break;
       case 'selall': { const all = selVisible(); const every = all.length && all.every(id => selIds && selIds.has(id)); selIds = new Set(every ? [] : all); selRefresh(); break; }
       case 'seldel': if (selIds && selIds.size) deleteMany([...selIds]); break;
@@ -4962,7 +5025,9 @@ Don't add any other actions, questions, fields or headers.`;
         window.XT.DEFAULT_BUCKETS.map(d => d.id === 'famtravel' && !oldSet ? window.XT.TRAVEL_BUCKET : d).forEach((d, i) => {
           const have = bucketById(d.id);
           if (!have) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(d))); if (settings.redirects) delete settings.redirects[d.id]; added++; return; }
-          for (const s of d.subs) if (!have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
+          // 1.22: a Family bucket with one sub per person (the starter set) doesn't get the old 'Mom/Dad/Brother Allowance' subs too
+          const perPerson = d.id === 'family' && !have.subs.some(s => / Allowance$/.test(s)) && have.subs.some(s => !['Health Insurance', 'Others'].includes(s));
+          for (const s of d.subs) if (!(perPerson && / Allowance$/.test(s)) && !have.subs.includes(s) && !(have.aliases && Object.keys(have.aliases).includes(s))) { have.subs.push(s); added++; }
         });
         saveBuckets(); openSettings(); render();
         toast(added ? `Added back ${added} bucket${added === 1 ? '' : 's'} / sub-bucket${added === 1 ? '' : 's'}` : 'You already have all the defaults');
@@ -5220,7 +5285,7 @@ Don't add any other actions, questions, fields or headers.`;
   checkTz(); refreshRate().then(offerRateFix);
   // after the first sync, so a phone whose other phone already moved to Travel just sees what's new
   // 1.21: What's new waits at most 1.5 s for a slow sheet; if something is open then, it shows when you're next on Home
-  let wnTried = false; const tryWN = () => { if (wnTried) return; wnTried = true; wnArmed = true; maybeWhatsNew(); };
+  let wnTried = false; const tryWN = () => { if (wnTried) return; wnTried = true; wnArmed = true; if (ui.view === 'home' && !$('#pickerSheet') && !selIds) maybeWhatsNew(); }; // 1.22: same checks as the wait for Home (L335)
   setTimeout(tryWN, 1900);
   Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { try { autoBills(); } catch (_) {} tryWN(); siriLand(); }, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
