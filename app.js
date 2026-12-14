@@ -858,11 +858,12 @@
 
   // the same amount at about the same time of the month, three months running: worth offering as a bill
   function spottedBills() {
-    const m = todayYmd().slice(0, 7), since = shiftMonth(m, -3), have = new Set(billsAll().map(b => b.name.toLowerCase())), no = new Set(settings.billNo || []);
+    const spotKey = t => String(t || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const m = todayYmd().slice(0, 7), since = shiftMonth(m, -3), have = new Set(billsAll().map(b => spotKey(b.name))), no = new Set(settings.billNo || []); // 1.22: the same key as the titles ("Cult.fit" = "cult fit")
     const by = {};
     for (const e of entries) {
       if (e.type !== 'expense' || e.billId || e.date.slice(0, 7) < since || e.date.slice(0, 7) > m) continue;
-      const k = String(e.title || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); if (!k || k.length < 3) continue;
+      const k = spotKey(e.title); if (!k || k.length < 3) continue;
       (by[k] = by[k] || []).push(e);
     }
     const out = [];

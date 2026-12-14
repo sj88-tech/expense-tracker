@@ -343,6 +343,33 @@ try:
       check('B004 a note said now is still dated today', [e['date'] for e in ph.entv()] == ['2026-12-01'], ph.entv())
       ph.close()
 
+    # B084: a spotted bill goes away once a bill with that name exists, even with a digit or a dot in it
+    if want('B084'):
+      ents = [ent(f'{k}{mo}', f'2026-{mo:02d}-0{d}', amt, 'personal', t) for mo in (9, 10, 11) for k, t, amt, d in (('c', 'Cult.fit', 1499, 3), ('j', 'Jio 5G', 299, 8), ('s', 'Spotify', 119, 5))]
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), ents=ents, extra={'bills': [bill('b1', 'Cult.fit', 1499, 'personal', 3, '2026-12'), bill('b2', 'Jio 5G', 299, 'personal', 8, '2026-12')]})
+      ph.stats('bills')
+      sp = ph.text('#billSpots')
+      check('B084 Cult.fit and Jio 5G aren\'t offered again once they\'re bills', 'Cult' not in sp and 'Jio' not in sp and 'Spotify' in sp, sp)
+      ph.close()
+
+    # B085: Stats → Bills' Log it on an "amount changes" bill opens the sheet to check the amount, as Home does
+    if want('B085'):
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': [bill('bele', 'Electricity', 1800, 'household', 10, '2026-12', about=True)]})
+      ph.stats('bills')
+      tap(ph, '#billList .duebtn', 400)
+      check('B085 it opens the bill\'s sheet and logs nothing yet', ph.pg.locator('#pickerSheet #bl_amt').count() == 1 and of(ph, 'bele') == [], of(ph, 'bele'))
+      ph.close()
+
+    # B086: a month skipped by mistake can still be logged from the bill's sheet
+    if want('B086'):
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': [bill('bnet', 'Netflix', 649, 'personal', 5, '2026-12')], 'billSkips': {'bnet': ['2026-12']}})
+      ph.stats('bills'); tap(ph, '[data-act=billseg][data-s=paid]', 300)
+      tap(ph, '#billList [data-act=billopen][data-id=bnet]', 300)
+      check('B086 the sheet of a skipped bill offers Log it now', ph.pg.locator('#pickerSheet [data-act=billlog]').count() == 1, ph.text('#pickerSheet'))
+      tap(ph, '#pickerSheet [data-act=billlog]', 400)
+      check('B086 …which logs it and clears the skip', [x[0] for x in of(ph, 'bnet')] == ['bill_bnet_2026-12'] and not (ph.setv().get('billSkips') or {}).get('bnet'), (of(ph, 'bnet'), ph.setv().get('billSkips')))
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
