@@ -2820,8 +2820,8 @@
       fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
     }
     fields += `<div class="field"><label for="f_date">Date</label><span class="datewrap"><span id="f_dateLbl">${esc(niceDay(d.date))}</span><span class="muted">${ICON.cal}</span><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}" aria-label="Date"></span></div>`;
-    fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
-    fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
+    fields += `<div class="field"><label>Title</label><input id="f_title" maxlength="80" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
+    fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" maxlength="400" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
     if (d.billAsk && !editingId && (d.type === 'expense' || d.type === 'investment')) fields += `<div class="field"><label>Add to my bills<span class="small muted" style="display:block;margin-top:2px">${d.billAsk.every === 1 ? 'Every month' : d.billAsk.every === 3 ? 'Every 3 months' : 'Every year'}</span></label><button class="switch" id="f_billask" role="switch" aria-checked="${!!d.billAsk.on}" data-act="billask" data-i="-2" data-v="${d.billAsk.on ? '0' : '1'}"><span></span></button></div>`;
     let split = '';
     if (d.type === 'expense' && (!editingId || d.splitN)) {
@@ -2864,8 +2864,8 @@
     const r = v('f_rate'); if (r !== null) { const n = parseFloat(r); if (isFinite(n) && n > 0) draft.rate = n; }
     const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
     const dt = v('f_date'); if (dt) draft.date = dt;
-    const n = v('f_note'); if (n !== null) draft.note = n.trim();
-    const ti = v('f_title'); if (ti !== null && ti.trim() !== (draft.title || '')) { draft.title = ti.trim(); draft.titleEdited = true; }
+    const n = v('f_note'); if (n !== null) draft.note = n.trim().slice(0, 400); // 1.22: the lengths the sheet keeps (cleanEntry)
+    const ti = v('f_title'); if (ti !== null && ti.trim().slice(0, 80) !== (draft.title || '')) { draft.title = ti.trim().slice(0, 80); draft.titleEdited = true; }
     const s = v('f_sub'); if (s !== null) draft.sub = s;
     if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
   }

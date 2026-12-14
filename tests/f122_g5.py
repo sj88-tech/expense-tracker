@@ -410,6 +410,21 @@ try:
       check('B117 …the text is kept (with a \' in front) and amounts stay numbers', any(r[10] == "'@SUM(1)" for r in rows) and all(r[6].replace('.', '').isdigit() for r in rows[1:]) and 'Café' in txt, [r[6] for r in rows[1:]])
       c.close()
 
+    # ---------- B075: the editor keeps the note and title to the lengths the sheet keeps (note 400, title 80) ----------
+    if want('B075'):
+      sh = Sheet(); base = [ent('e1', 1, 4500, 'personal', 'Lunch')]; sh.rows['e1'] = dict(base[0])
+      c, pg = phone(sh, entries=base, extra_ls={'xt_seen': ['e1']}); wait_for(pg, qempty)
+      close_all(pg); tab(pg, 'activity'); pg.click('#app >> text=Lunch'); pg.wait_for_timeout(400)
+      check('B075 the note box stops at 400 and the title at 80', pg.get_attribute('#f_note', 'maxlength') == '400' and pg.get_attribute('#f_title', 'maxlength') == '80', (pg.get_attribute('#f_note', 'maxlength'), pg.get_attribute('#f_title', 'maxlength')))
+      long_note = ('Paid for the team lunch at Brightleaf, Rahul and Priya to settle later. ' * 11)[:759]
+      pg.fill('#f_note', long_note); pg.fill('#f_title', 'Team lunch at Brightleaf with Rahul, Priya and Kabir after the Northwind review meeting')
+      pg.click('#layer [data-act=save]'); pg.wait_for_timeout(500); wait_for(pg, qempty)
+      e = [x for x in E(pg) if x['id'] == 'e1'][0]
+      check('B075 …a pasted 759-character note is kept to 400 on the phone', len(e['note']) == 400 and e['note'] == long_note.strip()[:400], len(e['note']))
+      check('B075 …the title to 80', 70 < len(e['title']) <= 80 and e['title'].startswith('Team lunch at Brightleaf'), e['title'])
+      check('B075 …and the sheet has exactly what the phone has', sh.rows['e1'].get('note') == e['note'] and sh.rows['e1'].get('title') == e['title'], (len(sh.rows['e1'].get('note') or ''), len(e['note'])))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
