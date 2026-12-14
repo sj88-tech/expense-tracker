@@ -159,5 +159,15 @@ for (const [t, type] of [['gave maid bonus 2000', 'expense'], ['diwali bonus to 
   ck(`B041 unchanged: "${t}" = ${type}`, d.type === type, brief(d));
 }
 
+/* ---------- B040: unit prices, "each for me and X", "twice … each" and "but got N discount" are worked out ---------- */
+for (const [t, want, math] of [['petrol 5 litres at 105', 525, '5 × 105'], ['2 dozen eggs 84 per dozen', 168, '2 × 84'], ['tickets 250 each for me and asha', 500, '2 × 250'], ['shoes for 2000 but got 500 discount', 1500, '2000 − 500'], ['coffee twice 150 each', 300, '2 × 150'], ['tickets 250 each for me, asha and rahul', 750, '3 × 250'], ['eggs 84 per dozen 2 dozen', 168, '2 × 84']]) {
+  const d = P(t);
+  ck(`B040 "${t}" = ${want} (${math})`, d.amount === want && d.math === math && !d.person, [d.amount, d.math, d.person, d.title]);
+}
+for (const [t, want] of [['petrol 5 litres 525', 525], ['2 pizzas at 600', 600], ['3 kg apples at 180 per kg', 540], ['shoes 2000 minus 200 discount', 1800], ['dinner 2000 but 200 tip', 2000], ['lunch 200 each for me', 200], ['300 twice', 600]]) {
+  const d = P(t);
+  ck(`B040 unchanged: "${t}" = ${want}`, d.amount === want, [d.amount, d.math]);
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

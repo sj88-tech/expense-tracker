@@ -834,6 +834,7 @@
   const M_FEE2 = /^(service|delivery|convenience|platform|packing|handling|booking)$/; // needs "fee"/"charge" after it
   const M_DISC = /^(off|discount|disc|cashback|coupon|voucher|promo|rebate|waiver|saving|savings)$/;
   const M_PER = /^(person|head|pax|piece|pc|item|ticket|plate|unit|night|day|kg|one|month|week|hour|hr|class|session|ride|seat|room|guest|adult|kid|child|bottle|box|pack|cup|glass|portion|serving|game|entry|pass|lesson|visit)$/;
+  const M_PERQ = /^(dozen|litre|liter|ltr|kilo|gram|gm)$/; // 1.22: measures a price can be "per" (not in M_PER: "2 dozen eggs" stays a count)
   const M_JUSTUNIT = /^(people|persons?|pax|heads?|nights?|days?|units?|pcs|pieces?|kgs?|hours?|hrs?|months?|weeks?|years?|guests?|adults?|kids?|children|members?|times)$/;
   const M_STOP = /^(and|aur|also|then|phir|or|at|for|on|in|to|from|via|by|with|each|per|plus|minus|less|into|times|x|split|between|among|the|a|an|is|was|i|we|me|my|our|paid|spent|got|after|incl|including|included|off|ka|ki|ke|ko|se|mein|pe|par)$/;
   const M_SPLITTY = /\b(split|ways|each of us|we each|everyone|everybody|all of us|my share|our share|each paid|each person paid|per head share)\b/;
@@ -1044,11 +1045,12 @@
       if (add({ s: seq[j].s, e: seq[j1].e, j0: j, j1, v, math: mStr(c.x.t === 'par' ? c.x.x : c.x), cur: cur || null, edits: [[seq[j].s, seq[j1].e, txt + glue]] })) take(j, j1);
     }
     const splitty = M_SPLITTY.test(raw.toLowerCase());
-    const qtyAt = j => { const t = seq[j]; if (!t || t.used) return null; if (t.k === 'A' && t.int && !t.cur && !t.scale && !t.pct && t.v >= 1 && t.v <= 99 && t.nm !== 'date' && t.nm !== 'id') return t.v; if (isW(t, /./) && M_NUMW[t.v]) return M_NUMW[t.v]; return null; };
+    const qtyAt = j => { const t = seq[j]; if (!t || t.used) return null; if (t.k === 'A' && t.int && !t.cur && !t.scale && !t.pct && t.v >= 1 && t.v <= 99 && t.nm !== 'date' && t.nm !== 'id') return t.v; if (isW(t, /./) && M_NUMW[t.v]) return M_NUMW[t.v]; if (isW(t, /^(twice|thrice)$/) && perAt(j + 2)) return t.v === 'twice' ? 2 : 3; return null; }; // 1.22: "coffee twice 150 each"
     const perAt = j => {
       const t = seq[j], n = seq[j + 1];
       if (isW(t, /^(each|apiece|ea|pp)$/)) return 1;
       if (isW(t, 'per') && isW(n, M_PER)) return 2;
+      if (isW(t, /^(per|a|an)$/) && isW(n, M_PERQ)) return 2; // 1.22: "84 per dozen", "105 a litre"
       if (isW(t, /^(a|an)$/) && isW(n, M_PER) && n.v !== 'one') return 2;
       if (isS(t, '/') && isW(n, M_PER) && n.s === t.e) return 2;
       return 0;
@@ -1065,7 +1067,7 @@
         const pr = seq[k];
         if (mMoney(pr)) {
           const pl = perAt(k + 1);
-          if (pl || sep === '@' || sep === 'x' || sep === '×' || sep === '*') {
+          if (pl || sep === '@' || sep === 'x' || sep === '×' || sep === '*' || (sep === 'at' && i1 === j + 2 && isW(seq[j + 1], /^(litres?|liters?|ltrs?|l|kgs?|kilos?|dozen)$/))) { // 1.22: "5 litres at 105" is 105 a litre
             const end = k + pl; const v = q * pr.v;
             const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(j + 1, i1);
             if (add({ s: seq[j].s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(q) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[seq[j].s, seq[end].e, txt + (kept ? ' ' + kept : '')]] })) take(j, end);
@@ -1080,6 +1082,11 @@
         let k = j + 1 + pl;
         if (isS(seq[k], ',')) k++;
         if (isW(seq[k], /^(for|x|into|times)$/) || isS(seq[k], ['×', '*'])) k++;
+        if (isW(seq[k - 1], 'for') && pl === 1) { // 1.22: "tickets 250 each for me and asha": one each for every one named, you included
+          let n = 0, me = false, i = k;
+          for (;;) { const w = seq[i]; if (!isW(w, /./) || (M_STOP.test(w.v) && !/^(me|i)$/.test(w.v)) || M_FEE.test(w.v) || M_DISC.test(w.v)) break; n++; if (/^(me|i|myself)$/.test(w.v)) me = true; i++; if (isS(seq[i], ',') || isW(seq[i], 'and')) { i++; continue; } break; }
+          if (me && n >= 2 && n <= 12) { const end = i - 1, v = n * pr.v; if (add({ s: pr.s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(n) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[pr.s, seq[k - 1].e, mTok(v, pr.mk ? pr : null) + ' for']] })) take(j, k - 1); continue; }
+        }
         const q2 = qtyAt(k); if (q2 == null) continue;
         const i1 = items(k + 1, 3);
         const v = q2 * pr.v; const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(k + 1, i1);
@@ -1129,6 +1136,7 @@
     for (let j = 0; j < seq.length; j++) {
       const pr = seq[j]; if (!mMoney(pr)) continue;
       let k = j + 1; if (isS(seq[k], ',')) k++;
+      const but = isW(seq[k], 'but') && isW(seq[k + 1], /^(got|getting|with)$/); if (but) k++; // 1.22: "shoes for 2000 but got 500 discount"
       const conn = isW(seq[k], /^(with|after|got|getting|plus|and|aur)$/) ? seq[k].v : null; if (conn) k++; // "and 50 tip": an add-on, not another entry
       if (conn === 'after' && isW(seq[j - 1], /^(was|is|to|came|final|total|bill|became|paid|charged|cost|costs)$/)) continue; // "came to 2,340 after the 200 discount": already taken off
       while (isW(seq[k], /^(a|an|the)$/)) k++;
@@ -1147,7 +1155,7 @@
           else if (f0 && conn !== 'after' && conn !== 'got' && !incl(kk + 1) && !incl(j + 1)) { fee = a2; end = kk; }
         }
       }
-      const x = off || fee; if (!x) continue;
+      const x = off || fee; if (!x || (but && !off)) continue;
       const part = x.pct ? pr.v * x.v / 100 : x.v;
       if (off && !(part < pr.v)) continue;
       if (mCur([pr, x]) === false) continue;
