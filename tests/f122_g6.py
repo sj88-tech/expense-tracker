@@ -167,6 +167,19 @@ try:
     check('B053 "Swiggy 450 + Zomato 320": the saved note still lists the pieces', len(new) == 1 and new[0]['amount'] == 770 and 'Swiggy 450' in new[0]['note'] and 'Zomato 320' in new[0]['note'], (t, new))
     close_all(pg)
 
+    # B057: saved before Gemini was asked: the saved note is not sent to Gemini afterwards
+    def quick_said(pg, text, many=False):
+      if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(300)
+      F.seen.clear(); pg.fill('#say', text); pg.wait_for_timeout(250); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(2000)
+      return [x['said'] for x in F.seen]
+    A['coffee 140'] = gem_ok(entry('Coffee', 140))
+    n0 = len(ents(pg)); sent = quick_said(pg, 'coffee 140')
+    check('B057 "coffee 140" saved within 250 ms: saved, and no Gemini call afterwards', len(ents(pg)) == n0 + 1 and not sent, sent)
+    close_all(pg)
+    n0 = len(ents(pg)); sent = quick_said(pg, 'cab 300 and lunch 450')
+    check('B057 a list saved before Gemini is asked: both saved, no Gemini call afterwards', len(ents(pg)) == n0 + 2 and not sent, (sent, ents(pg)[n0:]))
+    close_all(pg)
+
     print('page errors:', errs)
     check('no page errors', not errs, errs)
     c.close()

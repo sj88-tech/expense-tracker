@@ -2776,6 +2776,7 @@
       const bad = draftProblem(d);
       if (bad) { editMany(quickMany.indexOf(d)); fieldError(bad[0], bad[1]); return; }
     }
+    clearTimeout(aiTimer); aiSeq++; // 1.22: saved: a Gemini check still waiting to go isn't sent (it's her paid key)
     const made = []; const firsts = []; madeBills = [];
     for (const d of list) { const r = draftEntries(d, null); made.push(...r.out); firsts.push(r.e); }
     const newBills = madeBills.slice();
@@ -2998,6 +2999,7 @@
     const d = draft; const isNew = !editingId;
     if (d.inMany) { manyBack(); return; } // a row of a list is saved with the list
     const bad = draftProblem(d); if (bad) { fieldError(bad[0], bad[1]); return; }
+    clearTimeout(aiTimer); aiSeq++; // 1.22: saved: a Gemini check still waiting to go isn't sent
     madeBills = [];
     const { out, e, oldLinked } = draftEntries(d, editingId); const newBills = madeBills.slice();
     if (isNew && d.scanHash) rememberScan(d.scanHash, e.id);
