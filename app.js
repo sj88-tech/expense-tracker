@@ -411,10 +411,12 @@
     toast(n > 0 ? `Monthly budget: ${money(n)}` : 'Monthly budget removed', true);
   }
   // the bar under "Spent this month": only your monthly budget, never the bucket budgets added up
+  // 1.22: on the last day it says "Last day", not "0 days left"
+  const daysLeftTxt = n => n > 0 ? `${n} day${n === 1 ? '' : 's'} left` : 'Last day';
   function monthBudgetBar(m, daysLeft) {
-    const o = MB(); const days = `<span>${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span>`;
+    const o = MB(); const days = `<span>${daysLeftTxt(daysLeft)}</span>`;
     if (!(o.amount > 0)) return `<div class="ghostbar" style="margin-top:12px" aria-hidden="true"></div>
-      <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>`;
+      <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeftTxt(daysLeft)}</span></div>`;
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
     const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
     const left = o.amount - p.counted;
@@ -424,7 +426,7 @@
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
       <div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
-      <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeft} day${daysLeft === 1 ? '' : 's'} left${ICON.chev}</span></div></button>`;
+      <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeftTxt(daysLeft)}${ICON.chev}</span></div></button>`;
   }
 
   /* ---------- bucket budgets: set from Home or Settings in one small sheet ---------- */
@@ -970,7 +972,7 @@
     const monthCard = p ? `<div class="card" id="budMonth" style="padding:16px">
         <div class="between"><span style="font-weight:600;font-size:14px">${esc(MONTHS[Number(m.slice(5)) - 1])} budget</span><button class="slink" data-act="monthbud" style="min-height:30px">Change</button></div>
         ${gaugeHtml(p)}<div style="margin-top:12px">${paceBox(p)}</div></div>
-      <div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:14px">Where ${esc(MONTHS[Number(m.slice(5)) - 1])} is heading</span><span class="small muted">${p.left} day${p.left === 1 ? '' : 's'} left</span></div>${paceChart(p)}</div>`
+      <div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:14px">Where ${esc(MONTHS[Number(m.slice(5)) - 1])} is heading</span><span class="small muted">${daysLeftTxt(p.left)}</span></div>${paceChart(p)}</div>`
       : `<div class="card" id="budMonth" style="padding:16px"><div style="font-weight:600;color:var(--bright)">Set a monthly budget</div><div class="small muted" style="margin-top:4px;line-height:1.5">Sterling then shows what’s left, and whether you’ll make it to the end of the month at the rate you’re going.</div><button class="btn" data-act="monthbud" style="margin-top:12px;min-height:46px;font-size:14px">Set a monthly budget</button></div>`;
     const cards = withB.map(b => {
       const lim = Number(bud[b.id]), q = paceFor(b.id, lim), spent = byB[b.id] ? byB[b.id].total : 0, pct = Math.min(100, Math.max(0, spent) / lim * 100);

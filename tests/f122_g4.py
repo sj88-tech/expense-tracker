@@ -441,6 +441,31 @@ try:
       check('B005 1 Jan: Stats\' year is 2027', '2027' in ph.text()[:400], ph.text()[:300])
       ph.close()
 
+    # B007: on the last day of the month it says "Last day", not "0 days left"
+    if want('B007'):
+      for when in (ist(2026, 12, 31, 10, 0), ist(2027, 2, 28, 10, 0)):
+        ph = Phone(b, when, extra={'monthBudget': {'amount': 60000, 'family': False, 'invest': False}}, ents=[ent('a', when.strftime('%Y-%m-02'), 23000, 'household', 'Rent')])
+        h = ph.text()
+        check(f'B007 {when:%d %b}: Home says Last day, not 0 days left', '0 days left' not in h and 'Last day' in h, h[:400])
+        ph.stats('budget'); t = ph.text()
+        check(f'B007 {when:%d %b}: Budgets says Last day too', '0 days left' not in t and 'Last day' in t, t[:600])
+        ph.close()
+      ph = Phone(b, ist(2026, 12, 30, 10, 0), extra={'monthBudget': {'amount': 60000, 'family': False, 'invest': False}})
+      check('B007 30 Dec still says 1 day left', '1 day left' in ph.text(), ph.text()[:400])
+      ph.close()
+
+    # B091: last day: "under" counts the bills due today that aren't logged yet
+    if want('B091'):
+      bills = [bill('bmaid', 'Maid', 4000, 'household', 31, '2027-01'), bill('bsoc', 'Society', 6000, 'household', 28, '2027-01')]
+      ph = Phone(b, ist(2027, 2, 28, 10, 0), extra={'bills': bills, 'monthBudget': {'amount': 40000, 'family': False, 'invest': False}})
+      ph.stats('budget'); t = ph.text('.paceline')
+      check('B091 the Made it line counts the ₹10,000 of bills due today', '₹30,000 under' in t and '₹10,000 of bills due today' in t, t)
+      ph.close()
+      ph = Phone(b, ist(2027, 2, 28, 10, 0), extra={'monthBudget': {'amount': 40000, 'family': False, 'invest': False}})
+      ph.stats('budget'); t = ph.text('.paceline')
+      check('B091 with no bills due it reads as before', 'Last day of the month and you’re ₹40,000 under. Nice.' in t, t)
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
