@@ -90,5 +90,16 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   }
 }
 
+/* ---------- T01: a date said first, or without "on", leaves no month word in the title (L042) ---------- */
+{
+  const ctx = { today: new Date(2026, 11, 12) };
+  for (const t of ['on 5 March lunch 400', 'lunch 400 5 March', 'lunch 400 March 5', 'lunch 400 March 5th', 'on March 5 lunch 400', '5 March lunch 400', 'lunch 400 on 5 March', 'lunch 400 on the 5th of march']) {
+    const d = P(t, ctx), m = XT.parseMany(t, ctx);
+    check('T01 "' + t + '": 2026-03-05 "Lunch"', d.date === '2026-03-05' && d.title === 'Lunch' && m.length === 1 && m[0].title === 'Lunch', pick(d));
+  }
+  // a month without a day, or with a number too big to be a day, stays in the title
+  for (const [t, ti] of [['march rent 25000', 'March rent'], ['lunch march 50', 'Lunch march']]) { const d = P(t, ctx); check('T01 "' + t + '" keeps "' + ti + '"', d.title === ti, pick(d)); }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

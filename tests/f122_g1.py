@@ -129,6 +129,15 @@ try:
       check(f'B032 "{t}" is saved as {cur} {a}', e.get('currency') == cur and e.get('origAmount') == a, (e, card[:120]))
     c.close()
 
+    # T01: a date said first, or without "on", leaves no month word in the title (L042)
+    c, pg = phone()
+    import datetime
+    td = datetime.date.today(); d5 = datetime.date(td.year if datetime.date(td.year, 3, 5) <= td else td.year - 1, 3, 5).isoformat()
+    for t in ['on 5 March lunch 400', 'lunch 400 March 5']:
+      card = say(pg, t); e = last(pg)
+      check(f'T01 "{t}" is saved as "Lunch" on {d5}', e.get('title') == 'Lunch' and e.get('date') == d5 and 'March lunch' not in card and 'Lunch March' not in card, (e, card[:120]))
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

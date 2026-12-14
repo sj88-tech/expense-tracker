@@ -1887,8 +1887,11 @@
   const T_NAMES = '(?:singapore|sing|us|american|australian|aussie|canadian|hong kong|new zealand|kiwi) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|francs?|won(?!\\s*\\d|\\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\\b)';
   const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
+  // 1.22: "5 March", "March 5th", "on the 5th of March" anywhere in the note, taken out before the amounts so the month word doesn't stay behind
+  const T_MONW = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
+  const T_DAYMON = new RegExp('\\b(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ' + T_MONW + '(?![a-z])|\\b(?:on )?' + T_MONW + ' (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b(?![.,]?\\d)', 'gi');
   function strip(raw) {
-    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(T_DAYMON, (m, a, b) => +(a || b) >= 1 && +(a || b) <= 31 ? ' ' : m).replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {
