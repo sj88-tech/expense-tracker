@@ -291,7 +291,7 @@
     const m = todayYmd().slice(0, 7);
     const t = totals(e => e.date.slice(0, 7) === m);
     const book = loanBook();
-    const owedToMe = Object.values(book).reduce((s, p) => s + Math.max(0, p.net), 0);
+    const owedToMe = Object.values(book).reduce((s, p) => s + (p.net > 0.5 ? p.net : 0), 0); // 1.22: like People, anyone within 0.5 is settled
     const budgets = settings.budgets || {};
     const now = new Date(); const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const daysLeft = daysInMonth - now.getDate();

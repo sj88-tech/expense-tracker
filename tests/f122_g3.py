@@ -121,6 +121,13 @@ try:
       check(f'B012/B087 spent {spent} of {lim}: "{over} over your" in red', f'{over} over your' in line and 'left of' not in line and col == pg.evaluate("(()=>{const d=document.createElement('i');d.style.background='var(--bad)';document.body.appendChild(d);const c=getComputedStyle(d).backgroundColor;d.remove();return c})()"), [line, col])
       c.close()
 
+    # B013: everyone paid back within 0.5: no "Owed to you" tile on Home, the same as People
+    sp = [ent('s1', 2, 333.34, 'personal', 'Dinner', splitN=3, splitTotal=1000, group='g1'), ent('s2', 2, 333.33, 'loans', 'Split: Dinner', typ='lent', person='Rahul', group='g1'), ent('s3', 2, 333.33, 'loans', 'Split: Dinner', typ='lent', person='Priya', group='g1'),
+          ent('s4', 5, 333, 'loans', 'Rahul paid back', typ='repaid_to_me', person='Rahul'), ent('s5', 5, 333, 'loans', 'Priya paid back', typ='repaid_to_me', person='Priya'), ent('s6', 1, 50000, 'income', 'Salary', typ='income')]
+    c, pg = phone(ents=sp)
+    check('B013 settled within 0.5: no Owed to you tile on Home', pg.locator('.owedpill').count() == 0, pg.inner_text('#topCard') if pg.locator('#topCard').count() else '')
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
