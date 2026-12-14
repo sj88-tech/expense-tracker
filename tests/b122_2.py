@@ -256,14 +256,14 @@ try:
     pg.click('#app [data-act=capture][data-m=type]'); pg.wait_for_timeout(300)
     pg.fill('#f_amt', '300 and 200'); pg.fill('#f_title', 'Snacks'); pg.click('[data-act=save]'); pg.wait_for_timeout(400)
     e = entv(pg)
-    # (the amount itself is not checked here: 1.21 saves it as 300200, see the report)
-    check('L039 the amount "300 and 200" in the form never makes two entries', len(e) == 2 and len([x for x in e if x['title'] == 'Snacks']) == 1, (errline(pg), e))
+    # 1.22 (T08): two numbers in the amount box are no amount, so nothing is saved and the box asks for one
+    check('L039 the amount "300 and 200" in the form never makes two entries (1.22: it asks "Add an amount")', len(e) == 1 and 'Add an amount' in errline(pg), (errline(pg), e))
     closeL(pg)
     # the same words in Speak do make two
     speak(pg, 'coffee 300 and cab 200')
     pg.click('[data-act=quicksave]'); pg.wait_for_timeout(400)
     e = entv(pg)
-    check('L039 …while Speak saves "coffee 300 and cab 200" as two entries', len(e) == 4 and sorted(x['amount'] for x in e)[:2] == [200, 300], e)
+    check('L039 …while Speak saves "coffee 300 and cab 200" as two entries', len(e) == 3 and sorted(x['amount'] for x in e)[:2] == [200, 300], e)
     c.close()
 
     check('no page errors', not errs, errs)

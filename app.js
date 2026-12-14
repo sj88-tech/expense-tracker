@@ -48,7 +48,19 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const round2 = n => Math.round(n * 100) / 100;
+  // 1.22: one reader for typed amounts. A comma keypad's "4,50" is 4.5; "1,234.50", "1,23,456" and "1.234,50" keep their grouping;
+  // two numbers ("300 and 200", "300 200") are no amount at all (NaN), so the box asks instead of joining them up
+  const numIn = s => {
+    let t = String(s == null ? '' : s).trim().replace(/^[^\d]*?(?=[.,]?\d)/, '').replace(/[^\d]+$/, '').replace(/['’  ]/g, '');
+    if (!/\d/.test(t) || /[^\d.,]/.test(t)) return NaN;
+    const dots = (t.match(/\./g) || []).length, commas = (t.match(/,/g) || []).length;
+    if (dots && commas) { const dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ','; t = t.split(dec === '.' ? ',' : '.').join('').replace(',', '.'); }
+    else if (commas) t = commas === 1 && /,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
+    else if (dots > 1 || (/^\d{1,3}\.\d{3}$/.test(t) && (1.5).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]).charAt(1) === ',')) t = t.replace(/\./g, '');
+    return /^\d*\.?\d*$/.test(t) ? parseFloat(t) : NaN;
+  };
   /* ---------- currencies ---------- */
+  // a money missing here is grouped in thousands (en-US), never in lakh (1.22)
   const CUR = {
     INR: ['₹', 'en-IN', 'Indian rupee'], SGD: ['S$', 'en-SG', 'Singapore dollar'], USD: ['$', 'en-US', 'US dollar'], EUR: ['€', 'en-IE', 'Euro'],
     GBP: ['£', 'en-GB', 'British pound'], AED: ['AED ', 'en-AE', 'UAE dirham'], THB: ['฿', 'th-TH', 'Thai baht'], MYR: ['RM', 'en-MY', 'Malaysian ringgit'],
@@ -71,12 +83,15 @@
     try { const p = new Intl.NumberFormat('en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find(x => x.type === 'currency'); if (p && p.value) return p.value.length > 1 && /[A-Z]{2}/.test(p.value) ? p.value + ' ' : p.value; } catch (_) {}
     return c + ' ';
   };
-  const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
-  // with paise when there are any (splits: ₹333.33)
-  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-US'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
+  // with paise when there are any (splits: ₹333.33); 1.22: never for a money without cents (no ¥3,333.33)
+  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005 || !curDec(HOME())) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-US'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const dayTot = n => n > 0.004 ? '−' + money(n) : n < -0.004 ? '+' + money(-n) : ''; // 1.17.5: a day of refunds is money back
-  const money = n => { const v = Math.round(Math.abs(n)); return (n < 0 ? '−' : '') + curSym(HOME()) + v.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); };
+  // 1.22: a home money with cents shows them when there are any (S$4.50, $3.20); rupees stay whole, and yen, won, dong and rupiah have none
+  const NODEC = new Set(['JPY', 'KRW', 'VND', 'IDR']), decOf = {};
+  const curDec = c => c in decOf ? decOf[c] : (decOf[c] = NODEC.has(c) ? 0 : (() => { try { return Math.min(2, new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits); } catch (_) { return 2; } })());
+  const money = n => { const a = Math.abs(n), c = HOME(), dec = c !== 'INR' && curDec(c) && Math.abs(a - Math.round(a)) >= 0.005 ? curDec(c) : 0; return (n < 0 ? '−' : '') + curSym(c) + (dec ? a : Math.round(a)).toLocaleString((CUR[c] || [0, 'en-US'])[1], { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
   // how much of your home currency one unit of `c` is worth
   function rateFor(c) {
     if (!c || c === HOME()) return 1;
@@ -95,7 +110,9 @@
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (tripPack(t)) out.push(tripPack(t)); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
   function tripFor(date) { const t = activeTrip(); return t && date >= t.start && (!t.end || date <= t.end || date <= todayYmd()) ? t.id : null; }
-  const kfmt = n => { const a = Math.abs(n); const s = a >= 1e5 ? (a / 1e5).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + 'L' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
+  // short numbers: lakh (L) only for rupee homes that count in lakh; everyone else gets k, M and B (1.22)
+  const kfmt = n => { const a = Math.abs(n), sh = (d, u) => (a / d).toFixed(a >= d * 10 ? 0 : 1).replace(/\.0$/, '') + u; const lakh = ['INR', 'NPR', 'PKR', 'BDT'].includes(HOME());
+    const s = lakh && a >= 1e5 ? sh(1e5, 'L') : !lakh && a >= 1e9 ? sh(1e9, 'B') : !lakh && a >= 1e6 ? sh(1e6, 'M') : a >= 1e3 ? sh(1e3, 'k') : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
   const todayYmd = () => ymd(new Date());
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const monthLabel = m => { const [y, mo] = m.split('-').map(Number); return MONTHS[mo - 1] + ' ' + y; };
@@ -207,10 +224,23 @@
       const p = book[k] = book[k] || { name: e.person, owed: 0, owe: 0, openSince: null, items: [], last: e.date };
       p.name = e.person; p.last = e.date; p.items.push(e);
       const before = p.owed - p.owe; // 1.19: "open since" follows the net, so loans both ways (Splitwise) date it right
-      if (e.type === 'lent') p.owed += e.amount;
-      if (e.type === 'repaid_to_me') p.owed -= e.amount;
-      if (e.type === 'borrowed') p.owe += e.amount;
-      if (e.type === 'repaid_by_me') p.owe -= e.amount;
+      // 1.22: money in another currency that pays back an open loan in that same currency is worth what the loan was worth,
+      // so $100 lent at 84 and $100 paid back at 85.5 is settled; only a part beyond the open loan counts at its own rate
+      const dir = e.type === 'lent' || e.type === 'repaid_by_me' ? 1 : -1; let amt = e.amount;
+      if (e.currency && e.currency !== HOME() && e.origAmount > 0 && e.amount > 0) {
+        const fx = p.fx = p.fx || {}, o = fx[e.currency] = fx[e.currency] || { f: 0, h: 0 };
+        if (o.f * dir < 0) {
+          const part = Math.min(Math.abs(o.f), e.origAmount), worth = Math.abs(o.h / o.f) * part;
+          amt = worth + (e.origAmount - part) * (e.amount / e.origAmount);
+          o.f += dir * part; o.h += dir * worth;
+          if (e.origAmount > part) { o.f += dir * (e.origAmount - part); o.h += dir * (amt - worth); }
+        } else { o.f += dir * e.origAmount; o.h += dir * e.amount; }
+        o.f = round2(o.f); if (!o.f) o.h = 0;
+      }
+      if (e.type === 'lent') p.owed += amt;
+      if (e.type === 'repaid_to_me') p.owed -= amt;
+      if (e.type === 'borrowed') p.owe += amt;
+      if (e.type === 'repaid_by_me') p.owe -= amt;
       const after = p.owed - p.owe; if (after <= 0.5) p.openSince = null; else if (before <= 0.5) p.openSince = e.date;
     }
     // net each person into one direction
@@ -281,7 +311,7 @@
     const m = todayYmd().slice(0, 7);
     const t = totals(e => e.date.slice(0, 7) === m);
     const book = loanBook();
-    const owedToMe = Object.values(book).reduce((s, p) => s + Math.max(0, p.net), 0);
+    const owedToMe = Object.values(book).reduce((s, p) => s + (p.net > 0.5 ? p.net : 0), 0); // 1.22: like People, anyone within 0.5 is settled
     const budgets = settings.budgets || {};
     const now = new Date(); const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const daysLeft = daysInMonth - now.getDate();
@@ -377,7 +407,7 @@
     const amt = o.amount || 0;
     const sugg = [...new Set([last.counted > 0 ? roundUp(last.counted) : 0, roundUp(Math.max(cur.counted, last.counted) * 1.1)].filter(v => v > 0 && v !== amt))].slice(0, 3);
     const sw = (k, name, hint) => `<div class="item" style="padding:12px 14px"><span class="grow"><span style="display:block;font-size:15px">${name}</span><span class="small muted">${hint}</span></span><button class="switch" role="switch" aria-checked="${!!o[k]}" aria-label="Count ${name}" data-act="mbtog" data-k="${k}"><span></span></button></div>`;
-    const typed = $('#mb_amt') ? $('#mb_amt').value : (amt ? Math.round(amt).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]) : '');
+    const typed = $('#mb_amt') ? $('#mb_amt').value : (amt ? Math.round(amt).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]) : '');
     showSheet(`<div class="grab"></div>
       <div class="between"><h1 style="font-size:17px">Monthly budget</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
       <div class="small muted" style="margin-top:-4px">One number for your whole month. Bucket budgets work on their own, inside it.</div>
@@ -409,10 +439,10 @@
     if (!(o.amount > 0)) return `<div class="ghostbar" style="margin-top:12px" aria-hidden="true"></div>
       <div class="between small" style="margin-top:6px"><button class="minilink" data-act="monthbud">Set a monthly budget${ICON.chev}</button><span class="muted">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span></div>`;
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
-    const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
-    const left = o.amount - p.counted;
+    const left = o.amount - p.counted, over = left < 0; // 1.22: over is decided on the money, not the rounded percent (₹40 over ₹10,000 is over)
+    const col = over ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
     const part = p.counted !== totals(e => e.date.slice(0, 7) === m).spend ? `${money(p.counted)} counted · ` : '';
-    const line = pct > 100 ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
+    const line = over ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
       : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} monthly budget</span>`;
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
@@ -434,7 +464,7 @@
       <div class="between"><div class="row" style="gap:8px"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><h1 style="font-size:17px">${esc(b.label)}</h1></div><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
       <div class="small muted" style="margin-top:-4px">Spent ${money(spent)} this month · ${last ? money(last) + ' last month' : 'nothing last month'}</div>
       <div class="cap" style="margin-top:4px">Monthly budget for ${esc(b.label)}</div>
-      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No budget" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" aria-label="Monthly budget for ${esc(b.label)}"></div>
+      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No budget" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1])) : ''}" aria-label="Monthly budget for ${esc(b.label)}"></div>
       <div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="limfill" data-v="${v}">${v === Math.round(last) ? 'Same as last month · ' : ''}${money(v)}</button>`).join('')}</div>
       <div class="small muted">Sterling warns you at 90% and when you go over. Budgets start fresh on the 1st.</div>
       <button class="btn" data-act="limsave" data-b="${esc(id)}">${lim ? 'Update budget' : 'Set budget'}</button>
@@ -835,7 +865,7 @@
       if (amts.some(a => Math.abs(a - mid) > mid * 0.1) || list.length > months.length + 1) continue;
       const days = list.map(e => Number(e.date.slice(8))); if (Math.max(...days) - Math.min(...days) > 5) continue;
       const last = list.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
-      out.push({ key: k, name: last.title, amount: Math.round(mid), bucket: last.bucket, sub: last.sub, day: Math.round(days.reduce((s, x) => s + x, 0) / days.length), months: months.length });
+      out.push({ key: k, name: last.title, amount: round2(mid), bucket: last.bucket, sub: last.sub, day: Math.round(days.reduce((s, x) => s + x, 0) / days.length), months: months.length });
     }
     return out.sort((a, b) => b.amount - a.amount).slice(0, 3);
   }
@@ -848,7 +878,7 @@
     for (const e of entries) {
       if (e.date.slice(0, 7) !== m) continue;
       let v = scope ? (e.bucket === scope ? effect(e).spend : 0) : (e.bucket === 'family' && !o.family ? 0 : effect(e).spend) + (o.invest ? effect(e).invest : 0);
-      if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || v >= limit * 0.2 });
+      if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || Math.abs(v) >= limit * 0.2 }); // 1.22: a big refund is a one-off too, so it does not lower the daily pace
     }
     const S = items.reduce((s, x) => s + x.v, 0), fixed = items.filter(x => x.fixed).reduce((s, x) => s + x.v, 0);
     const ups = billsAll().filter(b => {
@@ -980,7 +1010,7 @@
       <div class="small muted" style="margin-top:-4px">${b ? billWhen(b) : 'Something you pay again and again, like rent, a subscription, an EMI or an SIP.'}</div>
       <div class="list" id="billForm">
         <div class="field"><label for="bl_name">Name</label><input id="bl_name" value="${esc(v.name)}" placeholder="Netflix" autocapitalize="words" maxlength="60"></div>
-        <div class="field"><label for="bl_amt">Amount</label><input id="bl_amt" inputmode="decimal" value="${v.amount ? esc(Math.round(v.amount).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" placeholder="${esc(curSym(HOME()).trim())}649"></div>
+        <div class="field"><label for="bl_amt">Amount</label><input id="bl_amt" inputmode="decimal" value="${v.amount ? esc(plainAmt(v.amount)) : ''}" placeholder="${esc(curSym(HOME()).trim())}649"></div>
         <div class="field"><label for="bl_type">Counts as</label><select id="bl_type"><option value="expense" ${v.type !== 'investment' ? 'selected' : ''}>Spending</option><option value="investment" ${v.type === 'investment' ? 'selected' : ''}>Investment (SIP, RD)</option></select></div>
         <div class="field" id="bl_bucketRow" style="${v.type === 'investment' ? 'display:none' : ''}"><label for="bl_bucket">Bucket</label><select id="bl_bucket">${bks.map(x => `<option value="${esc(x.id)}" ${x.id === v.bucket ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="bl_every">Repeats</label><select id="bl_every">${Object.entries(BILL_EVERY).map(([k, l]) => `<option value="${k}" ${Number(k) === (v.every || 1) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -996,7 +1026,7 @@
   }
   function saveBillDraft() {
     const v = billDraft; if (!v) return;
-    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = parseFloat(($('#bl_amt').value || '').replace(/[^\d.]/g, ''));
+    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = numIn($('#bl_amt').value);
     if (!name) { fieldError('#bl_name', 'Give it a name'); return; }
     if (!(amt > 0)) { fieldError('#bl_amt', 'Add the amount'); return; }
     const type = $('#bl_type').value === 'investment' ? 'investment' : 'expense';
@@ -1035,6 +1065,9 @@
   function tripBalances(id) {
     const m = {};
     for (const e of entries) if (e.trip === id && LOAN_TYPES.includes(e.type) && e.person) { const k = personKey(e.person); const p = m[k] = m[k] || { name: e.person, net: 0, paid: [] }; p.net = round2(p.net + effect(e).owed); if (e.type === 'repaid_to_me' || e.type === 'repaid_by_me') p.paid.push(e); }
+    // 1.22: a repayment said away from the trip (it isn't trip-tagged) still settles it: a trip never shows more than the person owes overall
+    const book = loanBook();
+    for (const k in m) { const all = book[k] ? book[k].net : 0, p = m[k]; if (p.net > 0) p.net = Math.min(p.net, Math.max(0, all)); else if (p.net < 0) p.net = Math.max(p.net, Math.min(0, all)); if (Math.abs(all) <= 0.5 && Math.abs(p.net) <= 0.5) p.net = 0; }
     return m;
   }
   // what the trip's money went on: Travel's sub-buckets, or the bucket for anything else
@@ -1720,6 +1753,8 @@
     const settled = book.filter(p => Math.abs(p.net) <= 0.5);
     const owed = open.reduce((s, p) => s + Math.max(0, p.net), 0);
     const owe = open.reduce((s, p) => s + Math.max(0, -p.net), 0);
+    // 1.22: a lakh or crore amount steps down from 26px so it stays inside its half-width card
+    const bigFit = t => Math.max(13, Math.min(26, Math.floor(((innerWidth - 46) / 2 - 34) / (t.length * 0.62))));
     const row = p => {
       const theyOwe = p.net > 0;
       const age = theyOwe && p.openSince ? daysBetween(p.openSince, t) : 0;
@@ -1732,8 +1767,8 @@
     return `<div class="col" style="gap:14px">
       <div class="between"><h1>People</h1>${gearBtn()}</div>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
-        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
+        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:${bigFit(money(owed))}px;color:var(--warn);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
+        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:${bigFit(money(owe))}px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
       </div>
       <div class="cap">Open</div>
       ${open.length ? `<div class="list">${open.map(row).join('')}</div>` : '<div class="card empty">No open loans. Say “Lent Rahul 2,000” to add one.</div>'}
@@ -1785,7 +1820,7 @@
     const owes = p.net > 0; const max = Math.abs(p.net);
     let amt = max;
     if (part) {
-      const v = parseFloat(String((($('#settleAmt') || {}).value) || '').replace(/[^\d.]/g, ''));
+      const v = numIn((($('#settleAmt') || {}).value));
       if (!(v > 0)) { fieldError('#settleAmt', 'Type how much was paid'); return; }
       if (round2(v) > round2(max) + 0.004) { fieldError('#settleAmt', `That's more than ${owes ? p.name + ' owes you' : 'you owe ' + p.name} on this trip (${money2(max)})`); return; }
       amt = round2(v);
@@ -2021,7 +2056,7 @@
     if (d.amount > 0) d.where = { trip: t.currency, place: t.place || t.country || '', pick: null };
   }
   function whereWait(d) { return !!(d && d.where && !d.where.pick); }
-  const plainAmt = v => Number(v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { maximumFractionDigits: 2 });
+  const plainAmt = v => Number(v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1], { maximumFractionDigits: 2 });
   function setWhere(d, pick) {
     if (!d || !d.where || (pick !== 'trip' && pick !== 'home')) return;
     const c = pick === 'trip' ? d.where.trip : HOME();
@@ -2559,7 +2594,7 @@
     const sp = d.splitN; if (!sp) return null;
     if (!sp.n || sp.n < 2) return { ok: false, need: 'How many people, you included?' };
     if (!(d.amount > 0)) return { ok: false, need: 'Add the total first' };
-    const { base, payerPart } = window.XT.splitShares(d.amount, sp.n);
+    const { base, payerPart } = window.XT.splitShares(d.amount, sp.n, d.currency);
     const cur = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v);
     if (sp.payer !== 'me') {
       if (!sp.payer) return { ok: false, need: 'Who paid?' };
@@ -2617,7 +2652,8 @@
     if (LOAN_TYPES.includes(d.type)) what = `${TYPES[d.type].label} · ${d.person ? esc(d.person) : '<span style="color:var(--warn)">who?</span>'}`;
     else if (d.type === 'income') what = `Income · ${esc(d.sub || 'Other')}`;
     else what = `${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
-    const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${money(d.split.share || 0)} · you pay ${money((d.amount || 0) - (d.split.share || 0))}</div>` : '';
+    const spAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v); // 1.22: in the money said, with paise
+    const splitLine = d.split ? `<div class="small" style="color:var(--warn);margin-top:6px">${esc(d.split.person)} owes you ${spAmt(d.split.share || 0)} · you pay ${spAmt(round2((d.amount || 0) - (d.split.share || 0)))}</div>` : '';
     const needsEdit = d.amount == null || (LOAN_TYPES.includes(d.type) && !d.person) || (d.splitN && !(splitState(d) || {}).ok) || (!wait && d.currency !== HOME() && !(d.rate > 0) && d.rateLook !== 'busy');
     const askAmt = v => d.currency !== HOME() ? fmtCur(d.currency, v) : money2(v), myTitle = String(d.title || '').split(' · ')[0];
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
@@ -2861,14 +2897,14 @@
   }
   function readFields() {
     const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
-    const amt = v('f_amt'); if (amt !== null) { const n = parseFloat(String(amt).replace(/[^\d.]/g, '')); draft.amount = isFinite(n) ? n : null; }
-    const r = v('f_rate'); if (r !== null) { const n = parseFloat(r); if (isFinite(n) && n > 0) draft.rate = n; }
+    const amt = v('f_amt'); if (amt !== null) { const n = numIn(amt); draft.amount = isFinite(n) ? n : null; }
+    const r = v('f_rate'); if (r !== null) { const n = numIn(r); if (isFinite(n) && n > 0) draft.rate = n; }
     const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
     const dt = v('f_date'); if (dt) draft.date = dt;
     const n = v('f_note'); if (n !== null) draft.note = n.trim();
     const ti = v('f_title'); if (ti !== null && ti.trim() !== (draft.title || '')) { draft.title = ti.trim(); draft.titleEdited = true; }
     const s = v('f_sub'); if (s !== null) draft.sub = s;
-    if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = parseFloat(String(sa).replace(/[^\d.]/g, '')); draft.split.share = isFinite(k) ? k : null; } }
+    if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = numIn(sa); draft.split.share = isFinite(k) ? k : null; } }
   }
   // 1.17.5: size the big amount to its real text width (digits are wider than "ch" on iPhone), with room for the cursor
   function fitAmt(ai) {
@@ -2955,6 +2991,7 @@
       const shareInr = round2(d.split.share * rate);
       const group = uid();
       e.amount = round2(inr - shareInr); e.splitTotal = inr; e.group = group;
+      if (foreign) { e.origAmount = round2(d.amount - d.split.share); e.splitOrig = d.amount; } // 1.22: what you paid is your share, as for group splits (the bill stays in splitOrig)
       out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: foreign ? d.split.share : null, rate: foreign ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null, trip: e.trip || null });
     }
     // learn from corrections; each piece of a list learns only from its own words
@@ -4379,12 +4416,12 @@ Don't add any other actions, questions, fields or headers.`;
       case 'limits': openAllLimits(); break;
       case 'monthbud': openMonthBudget(); break;
       case 'mbtog': if (mbDraft) { mbDraft[el.dataset.k] = !mbDraft[el.dataset.k]; openMonthBudget(true); } break;
-      case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'mbsave': { const n = parseFloat((($('#mb_amt') || {}).value || '').replace(/[^\d.]/g, '')); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]); break; }
+      case 'mbsave': { const n = numIn((($('#mb_amt') || {}).value)); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'mbrm': setMonthBudget(0); break;
       case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
-      case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]); break; }
+      case 'limsave': { const n = numIn((($('#lim_amt') || {}).value)); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
       case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
       case 'quicksave': quickSave(); break;
@@ -4822,7 +4859,7 @@ Don't add any other actions, questions, fields or headers.`;
     if (t.id === 'gpName' && gp) { gp.typed = t.value; return; }
     if (t.id === 'tripPlace' && tripForm) { tripForm.place = t.value; return; }
     if (t.id === 'tripSearch' && tripForm) { tripForm.q = t.value; const l = $('#tripList'); if (l) l.innerHTML = tripListHtml(tripForm); return; }
-    if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
+    if (t.dataset && t.dataset.rate) { const n = numIn(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'bl_type') { const r = $('#bl_bucketRow'); if (r) r.style.display = ev.target.value === 'investment' ? 'none' : ''; }

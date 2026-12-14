@@ -1927,7 +1927,7 @@
         if (owesAmt && !owesHalf) share = Number(owesAmt[2].replace(/,/g, ''));
         const { amount: total } = parseAmount(tt.replace(owesAmt && !owesHalf ? owesAmt[0] : '§', ''));
         if (total) d.amount = total;
-        if (!share && d.amount) share = Math.round(d.amount / 2);
+        if (!share && d.amount) share = splitShares(d.amount, 2, d.currency).base; // 1.22: half to the paisa (85.60 → 42.80), you cover an odd one
         // 1.22: "rahul owes me 500" with no bill said: money lent to Rahul, not a split of nothing
         if (owesAmt && !owesHalf && !splitWith && !total && !/\bsplit\b/.test(tt)) { type = 'lent'; d.type = 'lent'; d.amount = share; }
         else d.split = { person: name, share };
@@ -2195,15 +2195,18 @@
   }
   // A parsed draft -> one or two finished entries (two when a split creates a loan)
   // n equal shares, exact to the paisa: whoever paid covers the leftover paisa
-  function splitShares(total, n) {
-    const p = Math.round(total * 100); const base = Math.floor(p / n);
-    return { base: base / 100, payerPart: (p - base * (n - 1)) / 100 };
+  // 1.22: yen, won, dong and rupiah have no cents, so their shares are whole (the payer covers the leftover)
+  const NO_CENTS = new Set(['JPY', 'KRW', 'VND', 'IDR']);
+  function splitShares(total, n, cur) {
+    const u = cur && NO_CENTS.has(cur) ? 1 : 100;
+    const p = Math.round(total * u); const base = Math.floor(p / n);
+    return { base: base / u, payerPart: (p - base * (n - 1)) / u };
   }
   // a group split -> your expense (your share only) plus who owes whom, all tagged to the same group id
   function splitEntries(d, e, r, home, idFn, now) {
     const sp = d.splitN; if (!sp || !sp.n || sp.n < 2 || !(d.amount > 0)) return null;
     const conv = v => Math.round(v * r * 100) / 100;
-    const { base, payerPart } = splitShares(d.amount, sp.n);
+    const { base, payerPart } = splitShares(d.amount, sp.n, d.currency);
     const group = idFn(); const foreign = d.currency !== home;
     const loan = (type, person, amt, orig, i) => ({ id: idFn(), date: e.date, type, amount: amt, currency: d.currency, origAmount: foreign ? orig : null, rate: e.rate, bucket: 'loans', sub: null, person, title: 'Split: ' + (e.title || ''), note: '', createdAt: now + 1 + i, group, splitTotal: null, trip: e.trip || null });
     e.group = group; e.splitTotal = conv(d.amount); e.splitN = sp.n;
@@ -2232,6 +2235,7 @@
     if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
       const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
       e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
+      if (d.currency !== home) { e.origAmount = Math.round((d.amount - d.split.share) * 100) / 100; e.splitOrig = d.amount; } // 1.22: your share, as for group splits
       out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency !== home ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, title: 'Split: ' + (d.title || ''), note: '', createdAt: now + 1, group: group, splitTotal: null });
     }
     return out;
