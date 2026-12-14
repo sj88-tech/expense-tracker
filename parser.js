@@ -238,8 +238,18 @@
     if (/\bmoney came back\b|\bcame back to (?:my |the )?(?:wallet|card|account)\b/.test(t0)) return 'refund';
     const srcRe = incomeSources.length ? new RegExp('\\b(' + incomeSources.map(s => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b') : null;
     if (/\b(refund(ed)?|cashback|cash back)\b/.test(t)) return 'refund';
+    // 1.22: "zomato gave 100 back": a shop or an app giving money back is a refund, not a person
+    const SHOPS = /^(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|uber|ola|rapido|airline|indigo|irctc|makemytrip|goibibo|hotel|store|shop|mall|seller|merchant|paytm|phonepe|gpay|bank)$/;
+    const subj = (/^(?:the\s+)?([a-z]+)\s+(?:gave|paid|sent|returned|refunded|credited|transferred)\b.*\bback\b/.exec(t) || [])[1];
+    if (subj && (SHOPS.test(subj) || isBrand(subj))) return 'refund';
+    // 1.22: "gave Priya 1000 back", "gave priya back 1000", "finally gave rahul his 500 back": paying someone back; "gave me 500 back" is money back to you
+    const LEAD = '^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\\s+)*';
+    const BAMT = '(?:(?:rs\\.?|₹|inr|s?\\$)\\s*)?\\d[\\d,.]*\\s*(?:k\\b)?\\s*(?:(?:rs|rupees|bucks|dollars|inr)\\b)?\\s*';
+    const NOTWHO = '(?!(?:the|a|an|it|that|this|money|cash|amount|loan|some|back|to)\\b)';
+    if (new RegExp('^(?:[a-z]+\\s+)?(?:paid|gave|sent|returned|transferred)\\s+(?:me|us)\\s+(?:(?:my|our|the)\\s+)?' + BAMT + 'back\\b').test(t)) return 'repaid_to_me';
+    if (new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+(?:(?:his|her|their|the)\\s+)?' + BAMT + 'back\\b').test(t) || new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+back\\s+' + BAMT.replace(/\\s\*$/, '') + '(?!\\S)').test(t)) return 'repaid_by_me';
     // repayments
-    const tMe = t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
+    const tMe =t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
     if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(tMe) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\b(?:paid|gave|sent|returned) back\s+(?!me\b|us\b)[a-z]+/.test(t) && /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\s+)*(?:i\b|we\b|paid back|gave back|sent back|returned back)/.test(t) || /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|so|then|kal|aaj)\s+)*(?:paid|gave|sent|returned) back\b.*\bto\s+(?!me\b|us\b)[a-z]+/.test(t) || /\b(returned|repaid)\b.*\bto\b(?!\s+(?:me|us)\b)/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t) || /^repaid\b/.test(t))
       return 'repaid_by_me';
     if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b(?!\s+(?:me|us)\b))/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t)) return 'repaid_to_me';
