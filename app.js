@@ -2309,8 +2309,7 @@
     try {
       const key = gemKey();
       if (key) {
-        let m = ''; try { m = localStorage.getItem(GM) || ''; } catch (_) {}
-        if (!window.XT.AI.MODELS.includes(m)) m = window.XT.AI.MODELS[0];
+        const m = gemPref() || window.XT.AI.MODELS[0];
         fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m, { headers: { 'x-goog-api-key': key }, referrerPolicy: 'strict-origin', credentials: 'omit', cache: 'no-store' }).catch(() => {});
       } else if (settings.sheetUrl) fetch(settings.sheetUrl, { cache: 'no-store' }).catch(() => {});
     } catch (_) {}
@@ -2319,9 +2318,12 @@
   /* ---------- Gemini on the phone (1.15): your key is kept only on this phone and talks to Google directly ---------- */
   const GK = 'xt_gemkey', GM = 'xt_gemmodel';
   const gemKey = () => { try { return localStorage.getItem(GK) || ''; } catch (_) { return ''; } };
+  // 1.22: only a fast Flash-Lite model is remembered; the slow last one (30–40 s) answers a hiccup once and isn't kept first
+  const gemFast = m => window.XT.AI.MODELS.slice(0, -1).includes(m);
+  const gemPref = () => { let m = ''; try { m = localStorage.getItem(GM) || ''; } catch (_) {} return gemFast(m) ? m : ''; };
   async function geminiFetch(key, system, user, schema, ms) {
-    const A = window.XT.AI; let pref = ''; try { pref = localStorage.getItem(GM) || ''; } catch (_) {}
-    const models = pref && A.MODELS.includes(pref) ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
+    const A = window.XT.AI, pref = gemPref();
+    const models = pref ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
     let last = 'failed';
     for (const m of models) {
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2338,7 +2340,7 @@
       if (to) clearTimeout(to);
       if (res.status === 200) {
         let part = null; try { const j = await res.json(); part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0]; } catch (_) {}
-        try { localStorage.setItem(GM, m); } catch (_) {}
+        if (gemFast(m)) try { localStorage.setItem(GM, m); } catch (_) {}
         try { return { ok: true, model: m, data: part ? JSON.parse(part.text) : null }; } catch (_) { return { ok: false, error: 'failed' }; }
       }
       const txt = await res.text().catch(() => '');

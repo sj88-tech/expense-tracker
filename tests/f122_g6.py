@@ -132,6 +132,29 @@ try:
 
     print('page errors:', errs)
     check('no page errors', not errs, errs)
+    c.close()
+
+    # B048: after one Flash-Lite hiccup the slow Flash model isn't remembered for good
+    F2 = Fake(); M = {'mode': 'hiccup'}
+    def models_fn(m, said, body):
+      if M['mode'] == 'hiccup': return {'status': 503, 'body': '{"error":{"message":"The model is overloaded."}}'} if 'lite' in m else gem_ok(entry('Lunch', 300))
+      if 'lite' in m: return gem_ok(entry(said.strip().capitalize().split(' ')[0], int(said.split(' ')[-1])))
+      return 'hold' # Flash takes 30–40 s
+    F2.fn = models_fn
+    c, pg, errs = phone(F2)
+    t = speak(pg, 'lunch 300', 2500)
+    check('B048 the hiccup: Flash answers this once', 'Sorted by Gemini' in t, t)
+    check('B048 …but Flash is not remembered', pg.evaluate("localStorage.getItem('xt_gemmodel')") != 'gemini-3.6-flash', pg.evaluate("localStorage.getItem('xt_gemmodel')"))
+    close_all(pg); M['mode'] = 'fine'; F2.seen.clear()
+    t = speak(pg, 'cab 250', 2500)
+    check('B048 Flash-Lite is fine again: the next note is sorted by Gemini, asked of Flash-Lite first', 'Sorted by Gemini' in t and F2.seen and 'lite' in F2.seen[0]['model'], (t, F2.seen))
+    close_all(pg)
+    # a phone already stuck on Flash before 1.22
+    pg.evaluate("localStorage.setItem('xt_gemmodel','gemini-3.6-flash')"); F2.seen.clear()
+    t = speak(pg, 'tea 30', 2500)
+    check('B048 a phone already stuck on Flash asks Flash-Lite first and gets sorted', 'Sorted by Gemini' in t and F2.seen and 'lite' in F2.seen[0]['model'], (t, F2.seen))
+    close_all(pg); F2.release()
+    check('no page errors', not errs, errs)
     b.close()
 finally:
   srv.terminate()

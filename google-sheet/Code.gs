@@ -2504,6 +2504,9 @@ function aiKey() { return PropertiesService.getScriptProperties().getProperty('G
 function aiCall(key, system, user, schema) {
   var props = PropertiesService.getScriptProperties();
   var preferred = props.getProperty('GEMINI_MODEL_V2');
+  // 1.22: only a fast Flash-Lite model is remembered; the slow last one answers a hiccup once and isn't kept first
+  var fast = AI_MODELS.slice(0, -1);
+  if (fast.indexOf(preferred) < 0) preferred = null;
   var models = preferred ? [preferred].concat(AI_MODELS.filter(function (m) { return m !== preferred; })) : AI_MODELS;
   var lastErr = '';
   for (var i = 0; i < models.length; i++) {
@@ -2513,7 +2516,7 @@ function aiCall(key, system, user, schema) {
       method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
     var code = res.getResponseCode(); var txt = res.getContentText();
     if (code === 200) {
-      if (preferred !== models[i]) props.setProperty('GEMINI_MODEL_V2', models[i]);
+      if (preferred !== models[i] && fast.indexOf(models[i]) >= 0) props.setProperty('GEMINI_MODEL_V2', models[i]);
       var j = JSON.parse(txt);
       var part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0];
       return { ok: true, model: models[i], data: part ? JSON.parse(part.text) : null };
