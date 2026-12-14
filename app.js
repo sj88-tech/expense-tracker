@@ -2520,7 +2520,8 @@
       d.bucket = 'loans'; d.sub = null; if (a.person) { d.person = String(a.person).trim().replace(/^./, c => c.toUpperCase()); d.warnPerson = false; } d.choices = null; d.missing = null;
     }
     if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
-    if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
+    // 1.22: a joined entry's note lists its pieces ("Swiggy 450, Zomato 320"); Gemini's "no detail" doesn't wipe it
+    if (a.note !== undefined && !d.pieces) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
     // 1.22: only a split you said ("split", "half", "owes", "each"…); Gemini can't add one to "dinner with Rahul 1200"
     const splitSaid = !!(d.split || d.splitN) || /\b(split\w*|half|halves|share[ds]?|sharing|owes?|owed|each|dutch|divided?|50[- ]?50|fifty[- ]fifty|aadha|baant\w*)\b/i.test(String(d.raw || ''));
     if (d.type === 'expense' && splitSaid && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };

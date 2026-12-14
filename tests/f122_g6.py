@@ -159,6 +159,14 @@ try:
     check('B052 a day last year that you said: the card shows the year (%s)' % LY[:4], LY[:4] in t, t)
     close_all(pg)
 
+    # B053: a joined entry keeps its breakdown note when Gemini answers note null
+    A['swiggy 450 + zomato 320'] = gem_ok(entry('Swiggy and Zomato', 770, sub='Food'))
+    t = speak(pg, 'Swiggy 450 + Zomato 320')
+    n0 = len(ents(pg)); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+    new = sorted(ents(pg), key=lambda x: x['createdAt'])[n0:]
+    check('B053 "Swiggy 450 + Zomato 320": the saved note still lists the pieces', len(new) == 1 and new[0]['amount'] == 770 and 'Swiggy 450' in new[0]['note'] and 'Zomato 320' in new[0]['note'], (t, new))
+    close_all(pg)
+
     print('page errors:', errs)
     check('no page errors', not errs, errs)
     c.close()
