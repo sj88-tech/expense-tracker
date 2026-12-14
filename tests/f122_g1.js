@@ -63,5 +63,18 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   for (const [t, ctx, a] of cases) { const d = P(t, ctx); check('B103 "' + t + '" (' + (ctx.currency || 'INR') + ' home): ' + a, d.amount === a, pick(d)); }
 }
 
+/* ---------- B003: words that only start like a month ("novels", "decaf", "Marriott") are not dates ---------- */
+{
+  const today = new Date(2026, 5, 14), T = { today };
+  for (const t of ['bought 2 novels 700', '3 decaf lattes 450', '1 junk food 120', '2 margherita pizzas 900', '2 mayo sandwiches 300', 'Decathlon 25 dollars',
+    'Marriott 20 dollars', '4 apricots 200', 'novel 25', 'octopus 20', 'junction 12 parking 100', '2 augmented reality tickets 900']) {
+    const d = P(t, T); check('B003 "' + t + '" is dated today', d.date === '2026-06-14', pick(d));
+  }
+  for (const [t, dt] of [['lunch 400 on 5 March', '2026-03-05'], ['lunch 400 on 5th of March', '2026-03-05'], ['lunch 400 on March 5th', '2026-03-05'], ['dinner 900 on 3 dec', '2025-12-03'],
+    ['dinner 900 on 3 dec.', '2025-12-03'], ['cab 300 on 2 sept', '2025-09-02'], ['cab 300 on 2nd september', '2025-09-02'], ['cab 300 on 31 feb', '2026-06-14']]) {
+    const d = P(t, T); check('B003 real month names still date (L042): "' + t + '" → ' + dt, d.date === dt, pick(d));
+  }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

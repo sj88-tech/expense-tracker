@@ -113,6 +113,14 @@ try:
     check('B103 euro home: "groceries 1.234,56" is saved as 1,234.56', e.get('amount') == 1234.56, e)
     c.close()
 
+    # B003: words that only start like a month name don't move the entry to another day
+    c, pg = phone()
+    today = pg.evaluate("(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()")
+    for t in ['bought 2 novels 700', 'Marriott 20 dollars', '3 decaf lattes 450']:
+      say(pg, t); e = last(pg)
+      check(f'B003 "{t}" is saved today', e.get('date') == today, (today, e))
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
