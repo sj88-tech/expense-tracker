@@ -1,0 +1,114 @@
+import os, sys
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.stdout.reconfigure(encoding='utf-8')
+# 1.22 fixes, group g6: Gemini and scanning. Gemini is faked here (the phone key talks to a pretend Google); nothing real is
+# contacted. Run through runport.py with a port from 10500..10599, or straight: python -X utf8 tests/f122_g6.py
+import subprocess, time, json, datetime, zlib, struct
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(name, ok, extra=''):
+  print(('ok  ' if ok else 'FAIL'), name, ('' if ok else extra))
+  if not ok: fails.append(name)
+
+PORT = 10590
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', APP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+BASE = 'http://localhost:%d/' % PORT
+KEY = 'AIzaTESTfake-key-000000000000000000000'
+NOW = time.time() * 1000
+T = datetime.date.today()
+H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+
+def gem_ok(obj): return {'status': 200, 'body': json.dumps({'candidates': [{'content': {'parts': [{'text': json.dumps(obj)}]}}]})}
+def entry(title='Coffee', amount=200, **k):
+  d = {'type': 'expense', 'amount': amount, 'currency': 'INR', 'date': None, 'bucket': 'personal', 'sub': None, 'person': None, 'title': title, 'note': None,
+       'splitPerson': None, 'splitShare': None, 'tripRelated': None, 'country': None, 'confident': True}
+  d.update(k); return d
+
+class Fake:
+  # fn(model, said, body) -> {'status', 'body'} or 'hold'
+  def __init__(self): self.fn = None; self.seen = []; self.warm = []; self.held = []
+  def router(self, r):
+    u = r.request.url
+    if u.startswith('https://generativelanguage.googleapis.com/'):
+      if r.request.method == 'OPTIONS': return r.fulfill(status=204, headers=H, body='')
+      if r.request.method == 'GET': self.warm.append(u); return r.fulfill(status=200, headers=H, body='{}')
+      body = json.loads(r.request.post_data or '{}'); model = u.split('/models/')[1].split(':')[0]
+      said = ''
+      for p in body['contents'][0]['parts']:
+        if 'text' in p: said = p['text']
+      self.seen.append({'model': model, 'said': said, 't': time.time()})
+      ans = self.fn(model, said, body) if self.fn else {'status': 500, 'body': '{}'}
+      if ans == 'hold': self.held.append(r); return
+      return r.fulfill(status=ans.get('status', 200), headers=H, body=ans.get('body', '{}'))
+    if 'open.er-api.com' in u:
+      return r.fulfill(status=200, headers=H, body=json.dumps({'result': 'success', 'rates': {'INR': 1, 'USD': 0.012, 'JPY': 1.79, 'EUR': 0.011}}))
+    return r.continue_() if u.startswith('http://localhost') else r.abort()
+  def release(self):
+    for r in self.held:
+      try: r.abort()
+      except Exception: pass
+    self.held = []
+
+def wait_for(pg, js, ms=6000):
+  t = time.time()
+  while time.time() - t < ms / 1000:
+    try:
+      if pg.evaluate(js): return True
+    except Exception: pass
+    pg.wait_for_timeout(100)
+  return False
+
+def png_file(path, seed=0):
+  def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+  raw = b'\x00' + bytes([seed % 256, (seed * 7) % 256, (seed * 13) % 256])
+  open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+  return path
+
+try:
+  with sync_playwright() as p:
+    b = p.chromium.launch()
+    def phone(fake, key=True, extra=None, ls=None):
+      c = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Asia/Kolkata', has_touch=True); c.route('**/*', fake.router)
+      c.add_init_script('delete window.webkitSpeechRecognition')
+      pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
+      nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+      S = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
+           'buckets': nb, 'trips': [], 'lastBackup': int(NOW), 'usdRate': 85, 'rates': {'USD': 85, 'JPY': 0.56, 'EUR': 90}, 'ratesAt': int(NOW), 'gemLocked': True}
+      S.update(extra or {})
+      st = {'xt_settings': json.dumps(S), 'xt_entries': '[]'}
+      if key: st['xt_gemkey'] = KEY
+      st.update(ls or {})
+      pg.evaluate("(o)=>{localStorage.clear();for(const k in o)localStorage.setItem(k,o[k])}", st); pg.reload(); pg.wait_for_timeout(700)
+      return c, pg, errs
+    def speak(pg, text, wait=2200):
+      if not pg.is_visible('#say'): pg.click('#app [data-act=capture][data-m=speak]'); pg.wait_for_timeout(300)
+      pg.fill('#say', ''); pg.fill('#say', text); pg.wait_for_timeout(wait)
+      return pg.inner_text('#quickPreview')
+    ents = lambda pg: pg.evaluate('JSON.parse(localStorage.xt_entries||"[]")')
+    def last(pg):
+      e = ents(pg); return sorted(e, key=lambda x: x['createdAt'])[-1] if e else None
+    def close_all(pg):
+      for _ in range(3):
+        if pg.locator('#layer [data-act=close]').count():
+          try: pg.click('#layer [data-act=close]', timeout=1000)
+          except Exception: pass
+          pg.wait_for_timeout(200)
+
+    F = Fake(); A = {}
+    F.fn = lambda m, said, body: A.get(said.strip().lower(), {'status': 500, 'body': '{}'})
+    c, pg, errs = phone(F)
+
+    # B050: an amount said in words that the rules dropped: the card asks "What did you mean?"
+    A['dosa forty rupees and coffee thirty rupees'] = gem_ok(entry('Dosa and coffee', 70))
+    t = speak(pg, 'dosa forty rupees and coffee thirty rupees')
+    check('B050 "dosa forty rupees and coffee thirty rupees": the card asks (₹40 or ₹70)', 'What did you mean?' in t and '₹70' in t, t)
+    close_all(pg)
+
+    print('page errors:', errs)
+    check('no page errors', not errs, errs)
+    b.close()
+finally:
+  srv.terminate()
+print('\n' + ('%d FAILED' % len(fails) if fails else 'all passed'))
+sys.exit(1 if fails else 0)
