@@ -12,9 +12,9 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
 /* ---------- B009: a decimal amount in "X owes me 12.35" is not cut in two ---------- */
 {
   let d = P('Priya owes me 12.35 for the cab');
-  check('B009 "Priya owes me 12.35 for the cab": Priya owes 12.35, no 35 bill', d.split && d.split.person === 'Priya' && d.split.share === 12.35 && d.amount === 12.35, pick(d));
+  check('B009 "Priya owes me 12.35 for the cab": Priya owes 12.35, no 35 bill (a loan to her since B037)', d.type === 'lent' && d.person === 'Priya' && d.amount === 12.35 && !d.split, pick(d));
   d = P('Priya owes me 7.50');
-  check('B009 "Priya owes me 7.50": share 7.5', d.split && d.split.share === 7.5 && d.amount === 7.5, pick(d));
+  check('B009 "Priya owes me 7.50": she owes 7.5 (a loan to her since B037)', d.type === 'lent' && d.amount === 7.5 && !d.split, pick(d));
   d = P('dinner 3000 Rahul owes me 250.50 for the tickets');
   check('B009 "dinner 3000 Rahul owes me 250.50": bill 3000, Rahul owes 250.50', d.amount === 3000 && d.split && d.split.share === 250.5, pick(d));
   d = P('dinner 3000 Priya owes me 1200');

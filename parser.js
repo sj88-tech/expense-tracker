@@ -84,11 +84,11 @@
     if (/\bday before yesterday\b/.test(t)) return shift(2);
     if (/\byesterday\b/.test(t)) return shift(1);
     if (/\blast (?:night|evening)\b/.test(t)) return shift(1);
-    const ago = t.match(/\b(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?)\s+(days?|weeks?)\s+(?:ago|back|before)\b/);
+    const ago = t.match(/\b(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?)\s+(days?|weeks?)\s+(?:ago|back|before)\b/) || t.match(/\b(\d{1,2}|ek|do|teen|char|paanch)\s+(din|hafte|hafta)\s+(?:pehle|pahle|pehele)\b/); // 1.22: "3 din pehle"
     if (ago) {
-      const AGO_N = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, 'couple of': 2 };
+      const AGO_N = { ek: 1, do: 2, teen: 3, char: 4, paanch: 5, a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, 'couple of': 2 };
       const n = /^\d+$/.test(ago[1]) ? Number(ago[1]) : AGO_N[ago[1]];
-      const days = /^week/.test(ago[2]) ? n * 7 : n;
+      const days = /^(?:week|haft)/.test(ago[2]) ? n * 7 : n;
       if (days > 0 && days <= 62) return shift(days);
     }
     // Hindi: "kal 500 diye" is yesterday and "parso" the day before; "kal dunga", "kal karwana hai" is still to come.
@@ -204,6 +204,14 @@
   // your income sources ("Salary", a client's name) are never read as a person (set for each note from your own settings)
   let SRC_WORDS = new Set();
   const notPerson = w => STOP.has(w) || SRC_WORDS.has(w);
+  // 1.22: Devanagari letters to plain Latin, only to match a name with your people ("राहुल" → "rahul", "प्रिया" → "priya")
+  const DV_C = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'f', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h' };
+  const DV_V = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n' };
+  function devLatin(w) {
+    const cs = [...String(w).replace(/\u093C/g, '')]; let out = '';
+    cs.forEach((c, i) => { if (DV_C[c]) { out += DV_C[c]; if (cs[i + 1] && DV_C[cs[i + 1]]) out += 'a'; } else if (DV_V[c]) out += DV_V[c]; });
+    return out;
+  }
   function findPerson(t, raw, people) {
     // known people first (longest name first)
     const known = [...people].sort((a, b) => b.length - a.length);
@@ -211,9 +219,17 @@
       const re = new RegExp('\\b' + p.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
       if (re.test(t)) return p;
     }
+    // 1.22: a name in Devanagari ("राहुल को 500 उधार दिए"): one of your people when it sounds the same, else the name as said
+    const dv = /([\u0900-\u097F]+)\s+(?:ko|ne|se)\b/.exec(t);
+    if (dv) { const sq = x => String(x).toLowerCase().replace(/w/g, 'v').replace(/(.)\1+/g, '$1'); const lat = sq(devLatin(dv[1])); return known.find(p => sq(p) === lat) || dv[1]; }
+    // 1.22: "lent 500 to my friend Meera": the name after friend/colleague/cousin
+    const fm = /\bmy\s+(?:friend|colleague|cousin|buddy|roommate|flatmate|neighbou?r)\s+([a-z]+)/.exec(t);
+    if (fm && !notPerson(fm[1]) && !PERSON.bro.test(fm[1]) && fm[1].length > 1) { const o = raw.match(new RegExp('\\b' + fm[1] + '\\b', 'i')); const s = o ? o[0] : fm[1]; return s.charAt(0).toUpperCase() + s.slice(1); }
+    // 1.22: "lent 1000 to my brother", "lent bro 1000": your brother from Family (L071), never a person called "Bro"
+    if (/\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?(?:my\s+)?(?:bro|brother|bhai|bhaiya)\b/.test(t) || /^(?:my\s+)?(?:bro|brother|bhai|bhaiya)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne|borrowed)\b/.test(t) || /\b(?:bhai|bhaiya)\s+(?:ko|se|ne)\b/.test(t)) { const bp = broPerson(); return bp ? bp.name.charAt(0).toUpperCase() + bp.name.slice(1) : null; }
     const pats = [
       /\b(?:lent|loaned|loan to|gave|give|paid|pay|returned|repaid|owe|borrowed from|took from|back from|back to|from|to|with)\s+(?:back\s+)?(?:to\s+)?([a-z]+)/g,
-      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne)\b/g
+      /^([a-z]+)\s+(?:paid|returned|gave|lent|owes|sent|repaid|ne|borrowed)\b/g
     ];
     for (const re of pats) {
       let m;
@@ -233,7 +249,7 @@
   // "the cab back", "auto back home", "on the way back": a trip back, not money coming back
   const TRIP_BACK = /\b(?:cab|cabs|taxi|taxis|auto|autos|rickshaw|uber|ola|rapido|grab|gojek|lyft|ride|rides|bus|train|metro|flight|flights|drive|walk|way|came|come|coming|went|go|going|trip|journey|ferry|boat|tuk ?tuk|ticket|tickets|fare)\s+(?:(?:rs\.?|₹|s\$|\$)?\s*\d[\d,.]*\s*(?:rs|rupees|bucks|dollars)?\s+)?back\b|\bback\s+(?:home|to (?:the )?(?:office|work|home|hotel|room|flat|apartment|airport|station|city|town|hostel|pg))\b/gi;
   const noTripBack = t => String(t || '').replace(TRIP_BACK, ' ');
-  function detectType(t, incomeSources) {
+  function detectType(t, incomeSources, people) {
     const t0 = String(t || '').replace(/\s+/g, ' ');
     t = noTripBack(t).replace(/\s+/g, ' ').trim();
     // money back from a shop or a cancelled order: "the money came back to the wallet", "returned the kurta, 1,499 back to my card"
@@ -241,14 +257,39 @@
     if (/\bmoney came back\b|\bcame back to (?:my |the )?(?:wallet|card|account)\b/.test(t0)) return 'refund';
     const srcRe = incomeSources.length ? new RegExp('\\b(' + incomeSources.map(s => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b') : null;
     if (/\b(refund(ed)?|cashback|cash back)\b/.test(t)) return 'refund';
+    // 1.22: "zomato gave 100 back": a shop or an app giving money back is a refund, not a person
+    const SHOPS = /^(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|uber|ola|rapido|airline|indigo|irctc|makemytrip|goibibo|hotel|store|shop|mall|seller|merchant|paytm|phonepe|gpay|bank)$/;
+    const subj = (/^(?:the\s+)?([a-z]+)\s+(?:gave|paid|sent|returned|refunded|credited|transferred)\b.*\bback\b/.exec(t) || [])[1];
+    if (subj && (SHOPS.test(subj) || isBrand(subj))) return 'refund';
+    // 1.22: "gave Priya 1000 back", "gave priya back 1000", "finally gave rahul his 500 back": paying someone back; "gave me 500 back" is money back to you
+    const LEAD = '^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\\s+)*';
+    const BAMT = '(?:(?:rs\\.?|₹|inr|s?\\$)\\s*)?\\d[\\d,.]*\\s*(?:k\\b)?\\s*(?:(?:rs|rupees|bucks|dollars|inr)\\b)?\\s*';
+    const NOTWHO = '(?!(?:the|a|an|it|that|this|money|cash|amount|loan|some|back|to)\\b)';
+    if (new RegExp('^(?:[a-z]+\\s+)?(?:paid|gave|sent|returned|transferred)\\s+(?:me|us)\\s+(?:(?:my|our|the)\\s+)?' + BAMT + 'back\\b').test(t)) return 'repaid_to_me';
+    if (new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+(?:(?:his|her|their|the)\\s+)?' + BAMT + 'back\\b').test(t) || new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+back\\s+' + BAMT.replace(/\\s\*$/, '') + '(?!\\S)').test(t)) return 'repaid_by_me';
+    // 1.22: with someone you know: "returned priya 1000", "received 500 from rahul", "2000 back from asha", "rahul sent me 500",
+    // "rahul paid 300 of the 500 he owes me" are loans paid back; "rahul se 500 liye" is borrowing (as "took 500 from rahul")
+    const kp = (people || []).map(p => String(p || '').toLowerCase().trim()).filter(p => p.length > 1 && !/^(?:mummy|mumma|mommy|mom|mum|mother|maa|papa|dad|daddy|father|bhai|bhaiya|brother|sister|didi)$/.test(p) && !(incomeSources || []).some(s => String(s).toLowerCase() === p));
+    if (kp.length) {
+      const KP = '(?:' + kp.sort((a, b) => b.length - a.length).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b';
+      if (new RegExp(LEAD + '(?:returned|repaid)\\s+' + KP + '(?!.*\\bto\\s+(?:me|us)\\b)').test(t)) return 'repaid_by_me';
+      if (new RegExp('^(?:(?:today|yesterday|kal|aaj|just|also|finally|so|ok|okay|and|then)\\s+)*' + KP + '\\s+(?:(?:just|also|finally|has|have|had|already)\\s+)*(?:gave|sent|transferred|paid|returned)\\s+(?:me|us)\\b').test(t) || new RegExp('\\b(?:got|get|received|recieved|receive)\\b.*\\bfrom\\s+' + KP).test(t) || new RegExp('\\bback\\s+from\\s+' + KP).test(t) || new RegExp('^' + KP + '\\s+(?:paid|gave|sent|returned|transferred)\\b.*\\b(?:he|she|they)\\s+(?:still\\s+)?owes?\\s+(?:me|us)\\b').test(t)) return 'repaid_to_me';
+      if (new RegExp('^' + KP + '\\s+se\\b.*\\b(?:liye|liya|le liye|le liya|lie)\\b').test(t) && !/\b(?:udhaar|wapas|vapas)\b/.test(t)) return 'borrowed';
+    }
+    // "rahul ko 500 lautaye", "rahul ke 500 wapas kar diye": you paid back
+    if (/\b(?:ko|ke)\b.*\b(?:lautaye|lautaya|lautayi|lauta diye|lauta diya|lauta di)\b/.test(t) && !/\bne\b/.test(t)) return 'repaid_by_me';
+    if (/\bke\b.*\b(?:wapas|vapas)\b.*\b(?:kiye|kiya|diye|diya|de diye|kar diye|kar diya)\b/.test(t) && !/\bne\b/.test(t)) return 'repaid_by_me';
+    // "transferred 1000 back to priya" (not back to your own account)
+    if (/\b(?:transferred|transfered)\b.*\bback to\b(?!\s+(?:me|us|my|the|our|savings|account|wallet|card|bank)\b)/.test(t)) return 'repaid_by_me';
     // repayments
-    const tMe = t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
+    const tMe =t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
     if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(tMe) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\b(?:paid|gave|sent|returned) back\s+(?!me\b|us\b)[a-z]+/.test(t) && /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\s+)*(?:i\b|we\b|paid back|gave back|sent back|returned back)/.test(t) || /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|so|then|kal|aaj)\s+)*(?:paid|gave|sent|returned) back\b.*\bto\s+(?!me\b|us\b)[a-z]+/.test(t) || /\b(returned|repaid)\b.*\bto\b(?!\s+(?:me|us)\b)/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t) || /^repaid\b/.test(t))
       return 'repaid_by_me';
     if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b(?!\s+(?:me|us)\b))/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t)) return 'repaid_to_me';
     if (/\b[a-z]+ ne\b.*\b(wapas|vapas|vaapas|lautaye|lauta|return)\b/.test(t)) return 'repaid_to_me';
     if (/\b(wapas|vapas)\b.*\b(kiye|kiya|diye|diya|de diye)\b/.test(t) && /\bko\b/.test(t)) return 'repaid_by_me';
     if (/\budhaar\b/.test(t) && /\bliye|liya\b/.test(t)) return 'borrowed';
+    if (/\budhaar\b/.test(t) && /\bne\b/.test(t) && /\b(?:mujhe|mujhko|hume|humein|hamein|humko)\b/.test(t)) return 'borrowed'; // 1.22: "rahul ne mujhe 500 udhaar diye": he lent to you
     if (/\budhaar\b/.test(t)) return 'lent';
     // "got 500 back from amazon for the returned shoes": money back from a shop or an order is a refund
     if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) && /\b(returned|return|returning|order|ordered|cancel(?:l)?ed|cancel(?:l)?ation|amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|uber|ola|rapido|airline|indigo|irctc|makemytrip|goibibo|hotel|store|shop|mall|merchant|seller)\b/.test(t)) return 'refund';
@@ -256,13 +297,21 @@
       return 'repaid_to_me';
     if (/\b(?:i|we) (?:still )?owe\b/.test(t)) return 'borrowed';
     if (/\bborrowed\b.*\bfrom (?:me|us)\b/.test(t)) return 'lent'; // 1.19: someone borrowed from you
+    // 1.22: "rahul borrowed 500": someone else is the one who borrowed (not "I borrowed", not "borrowed from Priya")
+    const bw = /^(?:(?:today|yesterday|kal|aaj|just|also|finally|so|ok|okay|and|then)\s+)*([a-z]+)\s+(?:(?:has|had|just|also|again)\s+)*borrowed\b(.*)$/.exec(t);
+    if (bw && !/^(i|we|me|us|you|money|cash|amount|loan|have|has|had|just|already|maine|mene|humne|today|yesterday|kal|aaj)$/.test(bw[1]) && !/\bfrom\s+(?!me\b|us\b)[a-z]/.test(bw[2])) return 'lent';
     if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook (?:₹|rs\.?\s*)?(?:\d[\d,]*k?|money|cash|some money|a few)\b.* from\b/.test(t) && !/\bfrom (?:the )?(atm|bank|account)\b/.test(t))
       return 'borrowed';
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
+    if (/\b\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams)\s+(?:of\s+)?(?:(?:22|24|18)\s*(?:k|kt|carat)\s+)?gold\b/.test(t) && !/\b(?:chain|ring|rings|earrings|necklace|bangle|bangles|bracelet|pendant|jewellery|jewelry)\b/.test(t)) return 'investment'; // 1.22: "bought 10 grams of gold"
     if (/\bsip\b|\bmutual funds?\b|\bstocks?\b|\bshares\b|\binvest(ed|ment|ing)?\b|\b(gold (coin|coins|bar|biscuit))\b|\bphysical gold\b|\bdigital gold\b|\bbought gold\b/.test(t.replace(/\b(?:out of|in) stock\b/g, ' '))) return 'investment';
     // money given to you: "got 500 shagun from mama", "collected 888 in ang bao", "mummy ne 2000 bheje", "tuition fees from my students"
     if (/\b(?:got|received|recieved|collected|mila|mile|mili)\b/.test(t) && /\b(?:shagun|ang ?bao|ang ?pow|hong ?bao|red packets?|eidi|salami|birthday money|gift money|cash gift)\b/.test(t)) return 'income';
     if (/\b(?:mummy|mumma|mom|maa|papa|dad|daddy|bhai|bhaiya|didi|nani|nana|dadi|dada|mama|mami|chacha|chachi|bua|mausi|uncle|aunty)\s+ne\b/.test(t) && /\b(?:bheje|bheja|bhej diye|bhejwaye|diye|diya|de diye|transfer kiye|send kiye)\b/.test(t) && !/\b(?:udhaar|wapas|vapas|lauta)/.test(t)) return 'income';
+    // 1.22: the same in English: "mom sent me 2000", "dad transferred 5000 to me", "received 2000 from dad", "pocket money 2000 from dad" ("sent mom 5000" is still money you give)
+    const KIN = '(?:mummy|mumma|mommy|mom|mum|mother|maa|papa|pappa|dad|daddy|father|parents|bhai|bhaiya|brother|sister|didi|nani|nana|dadi|dada|mama|mami|chacha|chachi|bua|mausi|uncle|aunty|aunt|grandma|grandpa|granny|grandmother|grandfather|in ?laws)';
+    if (new RegExp('\\b' + KIN + '\\s+(?:(?:just|also|finally)\\s+)?(?:sent|gave|transferred|gifted|paid|gpayed|upied)\\s+(?:me|us)\\b').test(t) || new RegExp('\\b' + KIN + '\\s+(?:(?:just|also|finally)\\s+)?(?:sent|gave|transferred|gifted)\\b.*\\bto\\s+(?:me|us)\\b').test(t) ||
+      new RegExp('\\b(?:got|get|received|recieved|receive)\\b.*\\bfrom\\s+(?:my\\s+)?' + KIN + '\\b').test(t) || new RegExp('\\b(?:pocket|gift|birthday)\\s+money\\b.*\\bfrom\\s+(?:my\\s+)?' + KIN + '\\b').test(t)) return 'income';
     if (/\b(?:fees?|tuition|payment|rent)\s+from\s+(?:my\s+|the\s+)?(?:\d+\s+)?(?:students?|clients?|tenants?|customers?|kids|batch)\b/.test(t)) return 'income';
     if (/\b(?:tenants?|kirayedar)\b/.test(t) && /\b(?:rent|kiraya)\b/.test(t) && /\b(?:paid|gave|sent|transferred|diya|diye|bheja|bheje|came|received|got)\b/.test(t)) return 'income';
     if (/\b(?:bonus|incentive|stipend|pension|arrears)\b/.test(t) && /\b(?:came|come|credited|received|got|mila|mili|aaya|aayi|hit|landed)\b/.test(t)) return 'income';
@@ -270,6 +319,14 @@
     if (srcRe && srcRe.test(t) && !new RegExp('\\bfor\\s+' + srcRe.source).test(t)) return 'income'; // "worked for <client>" isn't pay
     if (/\b(maid|cook|driver|staff|help|helper|nanny|guard)\b/.test(t)) return 'expense';
     if (/\b(salary|invoice (?:got )?(?:paid|cleared|settled)|got paid|credited|earned|income(?! tax)|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
+    // 1.22: pay said on its own ("bonus 10000", "stipend 15000", "dividend 1200"), unless you're the one giving it ("gave maid bonus 2000")
+    if (/\b(?:bonus|bonuses|stipend|dividends?|pension|arrears|incentive)\b/.test(t) && !/\b(?:gave|give|given|paid|pay|sent|send|transferred|to|for|diye|diya|bheje|bheja|de diye)\b/.test(t)) return 'income';
+    // selling something: "sold my old phone for 8000", "sale of old bike 20000", "got 8000 for my old phone"
+    if (/\b(?:sold|sale of|selling)\b/.test(t) && !/\bsold out\b/.test(t) && !/\b(?:bought|buy|paid|spent|ordered)\b/.test(t)) return 'income';
+    if (/\b(?:got|received|recieved)\s+(?:rs\.?\s*|₹\s*|s?\$\s*)?\d[\d,.]*\s*k?\s*(?:rs|rupees|bucks|dollars)?\s+for\s+(?:my|our|the)\s+old\b/.test(t)) return 'income';
+    // "returned the shirt 1299": money back for something you sent back (not "returned priya 1000", read above with your people)
+    const rt = /^(?:(?:i|we|today|yesterday|just|finally|also|so|kal|aaj)\s+)*returned\s+(?:the|my|a|an|those|these|that|this)?\s*([a-z]+(?:\s+[a-z]+)?)/.exec(t);
+    if (rt && !/\b(?:bought|buy|paid|spent|ordered|to)\b/.test(t) && detect(rt[1]).size) return 'refund';
     return 'expense';
   }
 
@@ -603,7 +660,7 @@
       } else r = keep(['family', fp.sub, true]);
     }
     // two different things mentioned: also read it by the thing said first, and ask if the readings disagree
-    const det = detect(t);
+    const det = detect(t.replace(/\b(?:bought|purchase|purchased)\b/g, ' ')); // 1.22: a verb isn't a kind ("bought milk 60" doesn't ask Grocery or Shopping)
     const cats = CATEGORY.filter(k => det.has(k)).sort((a, b) => det.get(a) - det.get(b));
     const GROUP = { wifi: 'net', mobile: 'net', internet: 'net', food: 'food', foodApp: 'food', cab: 'go', train: 'go', flight: 'go', stay: 'go', visa: 'go', med: 'med', health: 'med' };
     if (cats.length >= 2 && new Set(cats.map(k => GROUP[k] || k)).size >= 2 && (GROUP[cats[0]] || cats[0]) !== (GROUP[cats[1]] || cats[1])) {
@@ -796,6 +853,7 @@
   const M_FEE2 = /^(service|delivery|convenience|platform|packing|handling|booking)$/; // needs "fee"/"charge" after it
   const M_DISC = /^(off|discount|disc|cashback|coupon|voucher|promo|rebate|waiver|saving|savings)$/;
   const M_PER = /^(person|head|pax|piece|pc|item|ticket|plate|unit|night|day|kg|one|month|week|hour|hr|class|session|ride|seat|room|guest|adult|kid|child|bottle|box|pack|cup|glass|portion|serving|game|entry|pass|lesson|visit)$/;
+  const M_PERQ = /^(dozen|litre|liter|ltr|kilo|gram|gm)$/; // 1.22: measures a price can be "per" (not in M_PER: "2 dozen eggs" stays a count)
   const M_JUSTUNIT = /^(people|persons?|pax|heads?|nights?|days?|units?|pcs|pieces?|kgs?|hours?|hrs?|months?|weeks?|years?|guests?|adults?|kids?|children|members?|times)$/;
   const M_STOP = /^(and|aur|also|then|phir|or|at|for|on|in|to|from|via|by|with|each|per|plus|minus|less|into|times|x|split|between|among|the|a|an|is|was|i|we|me|my|our|paid|spent|got|after|incl|including|included|off|ka|ki|ke|ko|se|mein|pe|par)$/;
   const M_SPLITTY = /\b(split|ways|each of us|we each|everyone|everybody|all of us|my share|our share|each paid|each person paid|per head share)\b/;
@@ -808,7 +866,7 @@
   function mRead(raw) {
     const low = raw.toLowerCase();
     if (low.length !== raw.length || !/\d/.test(low)) return null;
-    const T = []; const re = /(\d+(?:[.,]\d+)*)|([a-z]+)|(\s+)|([^\sa-z\d])/g; let m;
+    const T = []; const re = /(\d+(?:[.,]\d+)*)|([a-z\u0900-\u097F]+)|(\s+)|([^\sa-z\u0900-\u097F\d])/g; let m; // 1.22: a Devanagari word is a word ("दूध 60 और ब्रेड 40")
     while ((m = re.exec(low))) { if (m[3]) { if (T.length) T[T.length - 1].sp = 1; continue; } T.push({ k: m[1] ? 'n' : m[2] ? 'w' : 's', v: m[0], s: m.index, e: re.lastIndex, sp: 0 }); }
     const seq = [];
     for (let i = 0; i < T.length; i++) {
@@ -855,7 +913,7 @@
       else if (isW(p, /^(between|among|amongst|into|in)$/) && isW(p2, /^(split|it)$/)) nm = 'count';
       else if (isW(n, M_UNIT)) nm = 'count';
       else if (isW(n, 'of') && isW(n2, /^(us|them|you)$/)) nm = 'count';
-      else if (a.int && a.v <= 20 && isW(n, /./) && !M_FOLLOW.test(n.v) && !M_DISC.test(n.v) && !M_FEE.test(n.v) && !M_PER.test(n.v)) nm = 'count';
+      else if (a.int && a.v <= 20 && isW(n, /./) && !(isW(p, /./) && p.v === n.v) && !M_FOLLOW.test(n.v) && !M_DISC.test(n.v) && !M_FEE.test(n.v) && !M_PER.test(n.v)) nm = 'count';
       a.nm = nm;
     }
     // "dinner for 2 and drinks 1500": next to a much bigger amount, a small "for 2" is how many people
@@ -1006,11 +1064,12 @@
       if (add({ s: seq[j].s, e: seq[j1].e, j0: j, j1, v, math: mStr(c.x.t === 'par' ? c.x.x : c.x), cur: cur || null, edits: [[seq[j].s, seq[j1].e, txt + glue]] })) take(j, j1);
     }
     const splitty = M_SPLITTY.test(raw.toLowerCase());
-    const qtyAt = j => { const t = seq[j]; if (!t || t.used) return null; if (t.k === 'A' && t.int && !t.cur && !t.scale && !t.pct && t.v >= 1 && t.v <= 99 && t.nm !== 'date' && t.nm !== 'id') return t.v; if (isW(t, /./) && M_NUMW[t.v]) return M_NUMW[t.v]; return null; };
+    const qtyAt = j => { const t = seq[j]; if (!t || t.used) return null; if (t.k === 'A' && t.int && !t.cur && !t.scale && !t.pct && t.v >= 1 && t.v <= 99 && t.nm !== 'date' && t.nm !== 'id') return t.v; if (isW(t, /./) && M_NUMW[t.v]) return M_NUMW[t.v]; if (isW(t, /^(twice|thrice)$/) && perAt(j + 2)) return t.v === 'twice' ? 2 : 3; return null; }; // 1.22: "coffee twice 150 each"
     const perAt = j => {
       const t = seq[j], n = seq[j + 1];
       if (isW(t, /^(each|apiece|ea|pp)$/)) return 1;
       if (isW(t, 'per') && isW(n, M_PER)) return 2;
+      if (isW(t, /^(per|a|an)$/) && isW(n, M_PERQ)) return 2; // 1.22: "84 per dozen", "105 a litre"
       if (isW(t, /^(a|an)$/) && isW(n, M_PER) && n.v !== 'one') return 2;
       if (isS(t, '/') && isW(n, M_PER) && n.s === t.e) return 2;
       return 0;
@@ -1027,7 +1086,7 @@
         const pr = seq[k];
         if (mMoney(pr)) {
           const pl = perAt(k + 1);
-          if (pl || sep === '@' || sep === 'x' || sep === '×' || sep === '*') {
+          if (pl || sep === '@' || sep === 'x' || sep === '×' || sep === '*' || (sep === 'at' && i1 === j + 2 && isW(seq[j + 1], /^(litres?|liters?|ltrs?|l|kgs?|kilos?|dozen)$/))) { // 1.22: "5 litres at 105" is 105 a litre
             const end = k + pl; const v = q * pr.v;
             const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(j + 1, i1);
             if (add({ s: seq[j].s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(q) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[seq[j].s, seq[end].e, txt + (kept ? ' ' + kept : '')]] })) take(j, end);
@@ -1042,6 +1101,11 @@
         let k = j + 1 + pl;
         if (isS(seq[k], ',')) k++;
         if (isW(seq[k], /^(for|x|into|times)$/) || isS(seq[k], ['×', '*'])) k++;
+        if (isW(seq[k - 1], 'for') && pl === 1) { // 1.22: "tickets 250 each for me and asha": one each for every one named, you included
+          let n = 0, me = false, i = k;
+          for (;;) { const w = seq[i]; if (!isW(w, /./) || (M_STOP.test(w.v) && !/^(me|i)$/.test(w.v)) || M_FEE.test(w.v) || M_DISC.test(w.v)) break; n++; if (/^(me|i|myself)$/.test(w.v)) me = true; i++; if (isS(seq[i], ',') || isW(seq[i], 'and')) { i++; continue; } break; }
+          if (me && n >= 2 && n <= 12) { const end = i - 1, v = n * pr.v; if (add({ s: pr.s, e: seq[end].e, j0: j, j1: end, v, math: mFmt(n) + ' × ' + mFmt(pr.v), cur: pr.cur, edits: [[pr.s, seq[k - 1].e, mTok(v, pr.mk ? pr : null) + ' for']] })) take(j, k - 1); continue; }
+        }
         const q2 = qtyAt(k); if (q2 == null) continue;
         const i1 = items(k + 1, 3);
         const v = q2 * pr.v; const txt = mTok(v, pr.mk ? pr : null); const kept = keepItems(k + 1, i1);
@@ -1091,6 +1155,7 @@
     for (let j = 0; j < seq.length; j++) {
       const pr = seq[j]; if (!mMoney(pr)) continue;
       let k = j + 1; if (isS(seq[k], ',')) k++;
+      const but = isW(seq[k], 'but') && isW(seq[k + 1], /^(got|getting|with)$/); if (but) k++; // 1.22: "shoes for 2000 but got 500 discount"
       const conn = isW(seq[k], /^(with|after|got|getting|plus|and|aur)$/) ? seq[k].v : null; if (conn) k++; // "and 50 tip": an add-on, not another entry
       if (conn === 'after' && isW(seq[j - 1], /^(was|is|to|came|final|total|bill|became|paid|charged|cost|costs)$/)) continue; // "came to 2,340 after the 200 discount": already taken off
       while (isW(seq[k], /^(a|an|the)$/)) k++;
@@ -1103,13 +1168,14 @@
       } else {
         const d0 = offAt(k), f0 = feeAt(k);
         let kk = k + (d0 || f0); if (isW(seq[kk], 'of')) kk++;
+        else if (f0 && isW(seq[kk], /^(was|is|came)$/)) { kk++; if (isW(seq[kk], 'to')) kk++; } // 1.22: "dinner 2400, tip was 200"
         const a2 = seq[kk];
         if (a2 && a2.k === 'A' && !a2.used && (a2.nm === null || a2.nm === 'pct')) {
           if (d0 && conn && conn !== 'plus') { off = a2; end = kk; }
           else if (f0 && conn !== 'after' && conn !== 'got' && !incl(kk + 1) && !incl(j + 1)) { fee = a2; end = kk; }
         }
       }
-      const x = off || fee; if (!x) continue;
+      const x = off || fee; if (!x || (but && !off)) continue;
       const part = x.pct ? pr.v * x.v / 100 : x.v;
       if (off && !(part < pr.v)) continue;
       if (mCur([pr, x]) === false) continue;
@@ -1140,6 +1206,9 @@
   // several amounts joined by "and" / "aur" / "&" / commas: one note per amount, with what they share (where, when, which currency)
   const M_SEP = /^(and|aur|also|then|phir|fir|afterwards|later|so|along)$/;
   const M_SHARE = /^(at|in|from|via|during|using|through|yesterday|today|tonight|kal|aaj|last|this)$/;
+  const LIST_LEAD = /^(an|n|then|after|that|phir|fir|also)$/; // "coffee 200 an cab 300" ("and" misheard), "coffee 200 after that cab 300"
+  const LIST_FIX = /^(no|nope|sorry|actually|wait|oops|nahi|nahin|correction)$/; // 1.22: a correction said between two amounts
+  const LIST_NOT = /^(no|not|nope|sorry|actually|wait|oops|nahi|nahin|mean|meant|rather|correction|instead|than|but|or|x|times|into|minus|less|per|each|ka|ki|ke|se|ko|ne|of|out|till|until|upto|till|every|month|months|week|weeks|year|years|day|days|night|nights|time|times|baar|liye|wala|wali|wale|hai|tha|thi|left|remaining|balance)$/;
   function splitParts(raw, scan) {
     const S = scan || mathScan(raw, true); if (!S) return null;
     const { seq, groups } = S;
@@ -1153,8 +1222,23 @@
     for (let u = 0; u < units.length - 1; u++) {
       let k = units[u].j1 + 1; const stop = units[u + 1].j0;
       // right after the amount: cut there ("coffee 300 and cake and cookies 200"); otherwise at the last one ("300 at Marks and Spencer and 200 at Zara")
-      if (!isSep(seq[k])) { k = stop - 1; while (k > units[u].j1 && !isSep(seq[k])) k--; if (k <= units[u].j1) return null; while (isSep(seq[k - 1]) && k - 1 > units[u].j1) k--; }
-      let k2 = k; while (k2 < stop && isSep(seq[k2])) k2++;
+      let k2 = -1;
+      if (!isSep(seq[k])) {
+        k = stop - 1; while (k > units[u].j1 && !isSep(seq[k])) k--;
+        if (k <= units[u].j1) {
+          // 1.22: "movie 600 popcorn 300", "coffee 200 an cab 300": a thing and its amount said again with no "and" or comma.
+          // Only words in between, naming the next thing (not "to", "or", "per", a fee, a discount, a currency or a correction)
+          const gap = seq.slice(units[u].j1 + 1, stop);
+          let g0 = 0; while (g0 < gap.length && isW(gap[g0], LIST_LEAD) && !(g0 === 0 && gap.length === 1)) g0++;
+          const rest = gap.slice(g0);
+          // 1.22: "cab 200 no sorry cab 250", "dinner 500 sorry dinner 600", "cab 200 i mean auto 250": a correction starts the next piece (parseMany drops the one it corrects)
+          if (gap.length > 1 && gap.every(t => t.k === 'w') && (isW(gap[0], LIST_FIX) || (isW(gap[0], /^(i|or|oh)$/) && isW(gap[1], /^(mean|meant|rather|wait|no|sorry)$/)))) { cuts.push([units[u].j1 + 1, units[u].j1 + 1]); continue; }
+          if (!(rest.length && gap.every(t => t.k === 'w') && rest.every(t => !M_STOP.test(t.v) && !M_FEE.test(t.v) && !M_DISC.test(t.v) && !Object.prototype.hasOwnProperty.call(M_SUF, t.v) && !LIST_NOT.test(t.v)))) return null;
+          k = units[u].j1 + 1; k2 = k + g0;
+        }
+        else while (isSep(seq[k - 1]) && k - 1 > units[u].j1) k--;
+      }
+      if (k2 < 0) { k2 = k; while (k2 < stop && isSep(seq[k2])) k2++; }
       if (seq.slice(k, k2).some(t => t.k === 'w' || t.v === '&')) words++;
       cuts.push([k, k2]);
     }
@@ -1276,7 +1360,8 @@
     });
   }
   // 1.21.1: "Northwind paid $200 and $1200": the second piece is just an amount, so it's read with the first one's words (two incomes, not one lost)
-  const bareSeg = sg => !/[a-z]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
+  const bareSeg = sg => !/[a-z]{2}|[\u0900-\u097F]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
+  const LOAN_T = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     if (one.splitN || one.split) return [one];
@@ -1293,10 +1378,22 @@
     for (let i = parts.length - 1; i > 0; i--) {
       const sg = String(parts[i].seg || ''), pv = out[i - 1], d = out[i];
       // "Lent Rohan 500, no actually he lent me 500 for the cab": the second says what really happened
-      const fx = /^[\s,.;:-]*(?:(?:no+|nope|nahi|nahin|sorry|oops|wait)\b[\s,.!-]*(?:(?:no+|actually|sorry|i mean|i meant|my bad|wait|correction)\b[\s,.!-]*)*|(?:i mean|i meant|correction|scratch that|my bad|or rather)\b[\s,.!-]*)/i.exec(sg);
-      if (fx && fx[0].trim() && !/^(?:also|and|plus|another|one more|aur|bhi|forgot|forget|missed|i forgot|left out)\b/i.test(sg.slice(fx[0].length))) {
+      // 1.22: also "actually cab was 250", "oh wait it was 250"
+      const FX = /^[\s,.;:-]*(?:(?:no+|nope|nahi|nahin|sorry|oops|wait|actually|oh(?=\s+(?:wait|no|sorry)\b))\b[\s,.!-]*(?:(?:no+|actually|sorry|i mean|i meant|my bad|wait|correction)\b[\s,.!-]*)*|(?:i mean|i meant|correction|scratch that|my bad|or rather)\b[\s,.!-]*)/i;
+      const fx = FX.exec(sg);
+      if (fx && fx[0].trim() && !/^(?:also|and|plus|another|one more|aur|bhi|forgot|forget|missed|i forgot|left out)\b/i.test(sg.slice(fx[0].length)) && !(/^\W*actually\b/i.test(fx[0]) && /\b(?:also|too|as well|another|more|extra|plus)\b/i.test(sg))) {
         const who = pv.person || null;
         if (who && !d.person && /\b(?:he|she|they|him|her|them|usne|unhone)\b/i.test(sg)) out[i] = parseText(parts[i].text.replace(/\b(?:he|she|they|him|her|them|usne|unhone)\b/i, who), ctx);
+        else {
+          // the corrected entry is read without the correction words ("no actually tea 350" is "Tea"); "oh wait it was 250" is the thing before at 250;
+          // "lent rahul 500 no priya 500" is the same loan to Priya
+          const pt = String(parts[i].text || ''), body = FX.test(pt) ? pt.replace(FX, '').replace(/^(?:it was|it is|it's|its|that was|that's|thats|was|make (?:it|that))\s+/i, '').replace(/^not\s+[a-z]+\s+(?=[a-z])/i, '').trim() : pt;
+          const AMT1 = /(?:(?:rs\.?|₹|inr|s?\$)\s*)?\d[\d,]*(?:\.\d+)?(?:\s*k\b)?/i, prevT = String(parts[i - 1].text || ''), am = body.match(AMT1), wm = /^([a-z]+)\s+(?:(?:rs\.?|₹|inr|s?\$)\s*)?\d[\d,.]*\s*k?$/i.exec(body);
+          let nt = body;
+          if (am && bareSeg(body) && AMT1.test(prevT)) nt = prevT.replace(AMT1, am[0]);
+          else if (am && wm && who && LOAN_T.includes(pv.type) && AMT1.test(prevT) && new RegExp('\\b' + who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(prevT)) { const q = parseText(body, ctx); if (!LOAN_T.includes(q.type)) nt = prevT.replace(new RegExp('\\b' + who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'), wm[1]).replace(AMT1, am[0]); }
+          if (nt && nt !== pt && /\d/.test(nt)) { parts[i].text = nt; out[i] = parseText(nt, ctx); }
+        }
         parts.splice(i - 1, 1); out.splice(i - 1, 1); i--; continue;
       }
       // "Paid USD 49 for the course, card got charged 4,180 rupees": the same payment, in the money it came to
@@ -1329,7 +1426,7 @@
     if (!skip.some(x => !x)) return [one];
     // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
     const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|yesterday|today|tonight|kal|aaj|earlier|so|ok|okay|maine|mene|humne|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
-    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(bareSeg(parts[i].seg) ? String(parts[i].text || '').toLowerCase() : String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
+    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(bareSeg(parts[i].seg) ? String(parts[i].text || '').toLowerCase() : String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || [], ctx.people || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || '')) && !(one.type === 'income' && d.bucket && d.bucket !== 'misc' && d.confident !== false && !d.choices)) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
     // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
     // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
@@ -1453,7 +1550,10 @@
   const C_AMT = '(?:(?:rs\\.?|₹|inr|sgd|s\\$|us\\$|\\$|usd|rm)\\s*)?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:k|lakhs?|thousand|hundred))?(?:\\s*(?:rs|rupees|rupaye|bucks|dollars|sgd|inr))?';
   const C_FIX = new RegExp('(?:\\bnot\\s+)?' + C_AMT + '(?:\\s+(?:each|per (?:head|person|piece|plate)|only|total))?\\s*[,.?!]?\\s*(?:(?:no+|nope|sorry|wait|oops|i mean|i meant|actually|correction|or rather|rather|make (?:that|it)|scratch that|nahi|nahin|nai|matlab|but)\\b[\\s,.:;!?-]*)+(?:(?:it was|it is|it\'s|its|that\'s|thats|was|it|it showed|it shows|it came to|it became|the bill was|the total was|the fare was|showed|came to|became)\\s+)?(?:like\\s+)?(?=' + C_AMT + '(?![\\d,.]*\\d))', 'gi');
   // Hindi voice typing writes Devanagari: the words and digits Sterling reads money and days from
-  const DEV_W = { 'डेढ़': 'dedh', 'डेढ': 'dedh', 'ढाई': 'dhai', 'सवा': 'sawa', 'साढ़े': 'saade', 'साढे': 'saade', 'पौने': 'paune', 'सौ': 'sau', 'हज़ार': 'hazaar', 'हजार': 'hazaar', 'लाख': 'lakh', 'करोड़': 'crore', 'एक': 'ek', 'दो': 'do', 'तीन': 'teen', 'चार': 'char', 'पांच': 'paanch', 'पाँच': 'paanch', 'छह': 'chhe', 'सात': 'saat', 'आठ': 'aath', 'नौ': 'nau', 'दस': 'das', 'बीस': 'bees', 'पचास': 'pachaas', 'रुपये': 'rupaye', 'रुपए': 'rupaye', 'रुपया': 'rupaye', 'का': 'ka', 'की': 'ki', 'के': 'ke', 'कल': 'kal', 'आज': 'aaj', 'परसों': 'parso', 'रात': 'raat', 'सुबह': 'subah', 'शाम': 'shaam', 'और': 'aur', 'भी': 'bhi', 'दिए': 'diye', 'दिये': 'diye', 'दिया': 'diya', 'लिया': 'liya', 'मंगाया': 'mangaya', 'करवाया': 'karwaya' };
+  const DEV_W = { 'डेढ़': 'dedh', 'डेढ': 'dedh', 'ढाई': 'dhai', 'सवा': 'sawa', 'साढ़े': 'saade', 'साढे': 'saade', 'पौने': 'paune', 'सौ': 'sau', 'हज़ार': 'hazaar', 'हजार': 'hazaar', 'लाख': 'lakh', 'करोड़': 'crore', 'एक': 'ek', 'दो': 'do', 'तीन': 'teen', 'चार': 'char', 'पांच': 'paanch', 'पाँच': 'paanch', 'छह': 'chhe', 'सात': 'saat', 'आठ': 'aath', 'नौ': 'nau', 'दस': 'das', 'बीस': 'bees', 'पचास': 'pachaas', 'रुपये': 'rupaye', 'रुपए': 'rupaye', 'रुपया': 'rupaye', 'का': 'ka', 'की': 'ki', 'के': 'ke', 'कल': 'kal', 'आज': 'aaj', 'परसों': 'parso', 'रात': 'raat', 'सुबह': 'subah', 'शाम': 'shaam', 'और': 'aur', 'भी': 'bhi', 'दिए': 'diye', 'दिये': 'diye', 'दिया': 'diya', 'लिया': 'liya', 'मंगाया': 'mangaya', 'करवाया': 'karwaya',
+    // 1.22: loans and the everyday things said most ("राहुल को 500 उधार दिए", "पेट्रोल 500", "दूध 60")
+    'उधार': 'udhaar', 'को': 'ko', 'ने': 'ne', 'से': 'se', 'लिए': 'liye', 'लिये': 'liye', 'लिया': 'liya', 'वापस': 'wapas', 'लौटाए': 'lautaye', 'लौटाये': 'lautaye', 'मुझे': 'mujhe',
+    'पेट्रोल': 'petrol', 'डीजल': 'diesel', 'डीज़ल': 'diesel', 'दूध': 'doodh', 'ब्रेड': 'bread', 'चाय': 'chai', 'समोसा': 'samosa', 'खाना': 'khana', 'सब्ज़ी': 'sabzi', 'सब्जी': 'sabzi', 'किराया': 'kiraya', 'किराना': 'kirana', 'बिजली': 'bijli', 'दवाई': 'dawai', 'दवा': 'dawai', 'ऑटो': 'auto', 'टैक्सी': 'taxi' };
   // a number that isn't money ("took bus 174", "Bangkok day 2", "the 2027 planner") is kept in wide digits, which no amount rule reads
   const wide = d => String(d).replace(/\d/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
   const unwide = x => String(x).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
@@ -1502,6 +1602,7 @@
         .replace(/\b(the|a|my)\s+((?:19|20)\d{2})\s+(planner|calendar|diary|model|edition|collection|season|batch|series|version|range|lineup)\b/gi, (m, w, y, n) => w + ' ' + wide(y) + ' ' + n)
         .replace(/\b(in|since|year|class of|batch of)\s+((?:19|20)\d{2})\b(?!\s*(?:rs\b|rupees|dollars|bucks|k\b))/gi, (m, w, y) => w + ' ' + wide(y));
       // corrections: "300, no sorry, 350", "200, not 250 like he first asked", "15k, scratch that, ... 15,500"
+      s = s.replace(/\b(?:day before yesterday|yesterday|today|tonight|last night)\s*,?\s+(?:(?:no+|nope|sorry|oops|wait|i mean|i meant|actually)\b[\s,.!-]*)+(?=(?:day before yesterday|yesterday|today|tonight|last night)\b)/gi, ''); // 1.22: "lunch yesterday no today" is today
       s = s.replace(C_FIX, m => /\d/.test(m) && /(no|nope|sorry|wait|oops|mean|meant|actually|correction|rather|make|scratch|nahi|nahin|nai|matlab|not|but)/i.test(m) && (!/\bbut\b/i.test(m) || /^\s*not\b/i.test(m)) ? '' : m);
       s = s.replace(new RegExp('(' + C_AMT + ')\\s*,?\\s+not\\s+' + C_AMT + '(?:\\s+(?:like|as)\\s+(?:he|she|they|the \\w+)\\s+(?:first\\s+)?(?:asked|said|quoted|wanted|told))?', 'gi'), '$1')
         .replace(new RegExp(C_AMT + '[^\\d]{0,60}?\\b(?:scratch that|ignore that|forget that|cancel that|strike that)\\b[^\\d]{0,90}?(?=' + C_AMT + ')', 'gi'), '');
@@ -1512,6 +1613,12 @@
       s = s.replace(new RegExp('(' + C_AMT + ')([^.;]{0,80}?\\bbut\\b[^.;]{0,60}?\\b(?:cut|cuts|deducted|deduct|kept|took|minus|less)\\b[^.;]{0,50}?\\b(?:so|toh|and)\\s+)(?=' + C_AMT + '\\s*(?:came|come|got|was|is|credited|received|in hand|reached|hit|landed))', 'gi'), (m, a, mid) => ' ' + mid);
       // "1,500 of the 2,000 I lent": the part, not the whole
       s = s.replace(new RegExp('(' + C_AMT + ')\\s+(?:out\\s+)?of\\s+(?:the|my|that|those|his|her)\\s+' + C_AMT, 'gi'), '$1');
+      // 1.22: "asha paid 3000 for dinner my share is 1500": someone else paid the bill and your part is a whole share of it, so it's a split they paid
+      s = s.replace(/\b([a-z]+)\s+paid\s+(?:rs\.?\s*|₹\s*|s\$\s*|\$\s*)?(\d[\d,]*(?:\.\d+)?)(\s*k)?\b([^.;]*?)\bmy (?:share|part|portion|hissa)\b(?:\s+(?:was|is|came to|comes to|=|:))?\s*(?:₹|rs\.?\s*|s\$|\$)?\s*(\d[\d,]*(?:\.\d+)?)(\s*k)?(?![\d.])(?:\s*(?:rs|rupees|bucks|dollars))?/i, (m, who, a, ak, mid, b, bk) => {
+        if (/^(i|we|maine|mene|humne|have|has|had|already|just|also|and|then|so|you|me|us)$/i.test(who) || /\bsplit\b/i.test(s)) return m;
+        const x = parseFloat(a.replace(/,/g, '')) * (ak ? 1e3 : 1), y = parseFloat(b.replace(/,/g, '')) * (bk ? 1e3 : 1), n = x / y;
+        return y > 0 && Math.abs(n - Math.round(n)) < 1e-9 && n >= 2 && n <= 30 ? who + ' paid ' + a + (ak || '') + mid + 'split ' + Math.round(n) + ' ways' : m;
+      });
       // "my share was 12k": that's yours; the bill's total isn't
       const SHARE = /\bmy (?:share|part|portion|hissa|cut)\b(?:\s+(?:was|is|came to|comes to|of it|=|:))?\s*$/i;
       if (/\bmy (?:share|part|portion|hissa|cut)\b(?:\s+(?:was|is|came to|comes to|of it|=|:))?\s*(?:₹|rs\.?\s*|s\$|\$)?\s*\d/i.test(s) && !/\bsplit\b/i.test(s))
@@ -1736,7 +1843,7 @@
     const t = ' ' + String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim() + ' ';
     const tt = t.trim();
 
-    let type = detectType(tt, sources);
+    let type = detectType(tt, sources, people);
     // income in "dollars" is US dollars even while travelling somewhere with its own dollar
     let { amount, currency } = parseAmount(tt, { currency: ctx.currency, dollar: type === 'income' ? 'USD' : ctx.dollar });
     if (type === 'income' && (detect(tt).has('insurance') || /\btaco bell\b/.test(tt))) type = 'expense';
@@ -1756,16 +1863,44 @@
     const waysM = tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:in(?:to)?\\s+)?' + NW + '\\s*(?:ways?|people|of us)?(?![\\d.,]*\\s*(?:k|rs|rupees|₹))\\b'))
       || tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:between|among(?:st)?)\\s+' + NW + '(?:\\s+(?:people|of us))?\\b'))
       || tt.match(new RegExp('\\b' + NW + '\\s+ways\\b'));
-    const namesM = tt.match(/\bsplit(?: it| the bill| equally)*\s+(?:with|between|among(?:st)?)\s+([a-z]+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)[a-z]+)+)/);
     const NOTNAME = /^(i|we|me|already|have|has|just|was|is|are|maine|mene|humne|then|actually|earlier|finally|kal|aaj|only|ok|okay|so|also|today|yesterday|tonight|and|but|first|later|amount|bill|total|she|he|they|who|you|everyone|all|each|someone|people|us|it|that|this|ways|way)$/;
+    // 1.22: who a split is with, wherever it's said: "split 3 ways with Rahul and Priya", "split cab 600 with rahul", "between asha rahul and me",
+    // "rahul and I split the cab"; not "equally", "everyone", "friends", "the team", or the next thing in a list ("split with rahul and cab 300")
+    const known = (ctx.people || []).map(p => String(p).toLowerCase());
+    const GROUPW = /^(everyone|everybody|all|friends|friend|team|the|guys|them|colleagues|family|roommates|flatmates|group|gang|others|equally|evenly|both|bill|whole|my|our|of|people|ways?)$/;
+    const okName = w => known.includes(w) || (w.length > 1 && !NOTNAME.test(w) && !STOP.has(w) && !GROUPW.test(w) && !FILLER.has(w) && !notPerson(w) && !NUMW[w] && !detect(w).size && !Object.keys(E_SMALL).includes(w));
+    const splitNames = (() => {
+      const sm = /\bsplit\b(.*)$/.exec(tt); if (!sm) return [];
+      const wm = /\b(?:with|between|among(?:st)?)\s+(.*)$/.exec(sm[1]);
+      const out = [];
+      if (wm) {
+        const tok = wm[1].match(/[a-z]+|\d[\d,.]*|[,&;.]/g) || [];
+        for (let k = 0; k < tok.length; k++) {
+          const w = tok[k];
+          if (w === ',' || w === '&' || w === 'and') continue;
+          if (/^[;.]$/.test(w) || /^\d/.test(w) || (tok[k + 1] && /^\d/.test(tok[k + 1]) && !known.includes(w))) break; // "and cab 300": the next thing
+          if (/^(me|myself|i|us)$/.test(w)) continue;
+          if (!okName(w)) break;
+          if (k > 0 && !known.includes(w) && !/^(,|&|and)$/.test(tok[k - 1])) break; // names said without "and" or a comma: only people you know
+          out.push(w);
+        }
+      }
+      const am = /(?:^|[,.;]\s*)(?:(?:today|yesterday|so|ok|and|then)\s+)*(?:me and ([a-z]+)|([a-z]+) and (?:i|me)) split\b/.exec(tt);
+      if (!out.length && am && okName(am[1] || am[2])) out.push(am[1] || am[2]);
+      if (!out.length && !wm) { const dm = /\bsplit(?: it)?\s+([a-z]+)/.exec(tt); if (dm && known.includes(dm[1])) out.push(dm[1]); }
+      if (!out.length) { const w2 = /\bwith\s+([a-z]+)\b/.exec(tt); if (w2 && known.includes(w2[1])) out.push(w2[1]); } // "lunch 300 with Priya split equally"
+
+      return out;
+    })();
+    const namesM = splitNames.length >= 2 || (splitNames.length && tt.match(new RegExp('\\b' + NW + '\\s+ways\\b|\\bsplit(?: it| the bill| equally)*\\s+(?:in(?:to)?\\s+|between\\s+|among(?:st)?\\s+)?' + NW + '\\b'))) ? [null, splitNames.join(',')] : null;
     const payerM = tt.match(/\bpaid by ([a-z]+)\b/) || tt.match(/(?:^|[,.;]\s*|\band\s+)([a-z]+) paid\b/);
     const twoOfUs = /\bsplit(?: it| the bill| equally)*\s+(?:with me|between (?:us|the two of us|both of us)|50[- ]?50|half and half)\b|\bmy half\b|\b(?:aadha[ -]aadha|half[ -]half|fifty[ -]fifty)\b/.test(tt);
-    const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !/\bsplit(?: it)?(?: with| between)?\s+[a-z]+/.test(tt.replace(/\bsplit\s+(?:it\s+)?(?:\d|ways?)/, ''));
+    const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !splitNames.length;
     let payer = null;
     if (payerM && !NOTNAME.test(payerM[1]) && !notPerson(payerM[1])) payer = payerM[1];
     const capName = w => { const o = d.raw.match(new RegExp('\\b' + w + '\\b', 'i')); const x = o ? o[0] : w; return x.charAt(0).toUpperCase() + x.slice(1); };
     if ((type === 'expense' || payer) && (waysM || namesM || twoOfUs || (bareSplit && /\bsplit\b/.test(tt)))) {
-      let names = namesM ? namesM[1].split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(w => w && !NOTNAME.test(w) && !STOP.has(w)).map(capName) : [];
+      let names = namesM ? namesM[1].split(',').filter(Boolean).map(capName) : [];
       const payerName = payer ? capName(payer) : 'me';
       if (payer) names = names.filter(x => x.toLowerCase() !== payer);
       let n = waysM ? toN(waysM[1]) : (names.length ? names.length + 1 + (payer ? 1 : 0) : twoOfUs ? 2 : null);
@@ -1780,7 +1915,7 @@
     }
     // split: "dinner 3000 split with priya" / "priya owes half" / "priya owes me 1200"
     const forUs = tt.match(/\bfor (?:me and ([a-z]+)|([a-z]+) and me)\b/);
-    const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
+    const splitWith = (splitNames.length === 1 ? [null, splitNames[0]] : null) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
     const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
     const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d{1,2}(?!\d))?)/);
     if (type === 'expense' && !d.splitN && (splitWith || owesHalf || owesAmt)) {
@@ -1793,7 +1928,9 @@
         const { amount: total } = parseAmount(tt.replace(owesAmt && !owesHalf ? owesAmt[0] : '§', ''));
         if (total) d.amount = total;
         if (!share && d.amount) share = Math.round(d.amount / 2);
-        d.split = { person: name, share };
+        // 1.22: "rahul owes me 500" with no bill said: money lent to Rahul, not a split of nothing
+        if (owesAmt && !owesHalf && !splitWith && !total && !/\bsplit\b/.test(tt)) { type = 'lent'; d.type = 'lent'; d.amount = share; }
+        else d.split = { person: name, share };
       }
     }
 
@@ -1875,7 +2012,7 @@
   // in titles, "bhai" is your brother's name when your Family bucket has one ("Movie with Kabir")
   ['bhai', 'bhaiya', 'brother'].forEach(w => Object.defineProperty(TR, w, { enumerable: true, get: () => { const p = broPerson(); return p ? cap(p.name) : 'Brother'; } }));
   const AMT_RE = /(?:₹|\brs\.?|\binr|\$|\busd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?(?![.,]\d)\s*(?:k|lakhs?|thousand|hundred|million)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
-  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z])|\d{1,2}(?:st|nd|rd|th)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z]))\b/gi;
+  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|(?:(?:\d{1,2}|ek|do|teen|char|paanch) )?(?:din|hafte|hafta) (?:pehle|pahle|pehele)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z])|\d{1,2}(?:st|nd|rd|th)? (?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)(?![a-z]))\b/gi;
   const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
   const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
   const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
@@ -1884,14 +2021,15 @@
   const DNUMRUN = new RegExp('\\b' + DNUMW + '(?:[\\s-]+(?:and[\\s-]+)?' + DNUMW + ')*\\b', 'gi');
   // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
   const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
-  const T_NAMES = '(?:singapore|sing|us|american|australian|aussie|canadian|hong kong|new zealand|kiwi) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|francs?|won(?!\\s*\\d|\\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\\b)';
+  const T_NAMES = '(?:singapore|sing|us|american|australian|aussie|canadian|hong kong|new zealand|kiwi) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?|francs?|won(?!\\s*\\d|\\s+(?:the|a|an|it|this|that|my|our|by|from|against|back|me|us|him|her|them)\\b)|(?:japanese|thai|malaysian|indonesian|philippine|uae|indian|vietnamese|korean|chinese) (?:yen|baht|ringgit|rupiah|pesos?|dirhams?|rupees?|dong|won|yuan)|dollar|rupee'; // 1.22: "3000 japanese yen", "20 dollar"
   const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
   // 1.22: "5 March", "March 5th", "on the 5th of March" anywhere in the note, taken out before the amounts so the month word doesn't stay behind
   const T_MONW = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
   const T_DAYMON = new RegExp('\\b(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ' + T_MONW + '(?![a-z])|\\b(?:on )?' + T_MONW + ' (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b(?![.,]?\\d)', 'gi');
   function strip(raw) {
-    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(T_DAYMON, (m, a, b) => +(a || b) >= 1 && +(a || b) <= 31 ? ' ' : m).replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(T_DAYMON, (m, a, b) => +(a || b) >= 1 && +(a || b) <= 31 ? ' ' : m).replace(/(?<![\d,.])[\d\uFF10-\uFF19]+\s*(?:days?|weeks?|months?|nights?|hours?|hrs?|kgs?|kilos?|grams?|gms?|gm|dozen)\b/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ')
+      .replace(/(^|\s)[\d\uFF10-\uFF19]+(?:\.\d+)?\s*[-–](?=\s|$)/g, ' '); // 1.22: "5-6k", "300-400": what's left of a range
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {
@@ -1899,11 +2037,11 @@
     return s ? s.split(' ').map(w => { const l = w.toLowerCase().replace(/['’]s$/, ''); return TR[w.toLowerCase()] || (TR[l] && /^[A-Z]/.test(TR[l]) ? TR[l] : w); }) : [];
   }
   // 1.18 titles: the words that name the thing, after the chatter ("so um I went to the mall and bought like a shirt" is a shirt)
-  const T_FILL = new Set(("maine humne hamne mujhe hum mera meri mere apna apni apne he she they them him that this these those roughly nearly almost only exactly another overall altogether lol haha lmao yaar bro na toh bhi wo woh ye yeh mangaya mangwaya manga li khareeda kharida khareedi kharidi dalwaya dalwayi dalwai bharwaya bharwayi bhara bhari karaya karwaya karvaya gaye gaya gayi aaya aayi laga lage lagi hua hui hue bheja bheje chukaya chukaye listen think guess know mean yeah ya yup hmm hmmm share portion hissa i'm im i've ive i'll it's that's thats there's we're what else subah shaam sham raat dopahar effectively net quick note achha acha matlab karwana karwani karna between one").split(' '));
+  const T_FILL = new Set(("maine humne hamne mujhe hum mera meri mere apna apni apne he she they them him that this these those roughly nearly almost only exactly another overall altogether lol haha lmao yaar bro na toh bhi wo woh ye yeh mangaya mangwaya manga li khareeda kharida khareedi kharidi dalwaya dalwayi dalwai bharwaya bharwayi bhara bhari karaya karwaya karvaya gaye gaya gayi aaya aayi laga lage lagi hua hui hue bheja bheje chukaya chukaye listen think guess know mean yeah ya yup hmm hmmm share portion hissa i'm im i've ive i'll it's that's thats there's we're what else subah shaam sham raat dopahar effectively net quick note achha acha matlab karwana karwani karna between one dala dali dale dalaya khaya khayi khaye piya piye pi").split(' ')); // 1.22: "petrol 500 dala", "khana khaya"
   const T_VERBS = new Set('went go going came come ate eat eaten grabbed picked pick filled fill refilled refuelled refueled used use hired hire called visited visit watched played tipped donated contributed shopped splurged treated dropped withdrew collected received earned lost wasted blew tried decided ended became become stopped reached'.split(' '));
   const T_START = new Set('then phir fir after afterwards later next finally first plus up out off down over'.split(' '));
   const T_STOP = new Set('got get gets getting came comes coming cost costs costed charged charges charging renewed renews debited deducted credited refunded reversed went goes took takes including incl inclusive which who whom whose so but then after before while when where as till until into near per each both became becomes become ended paid spent bought ordered booked purchased gave sent transferred invested received earned lent borrowed due bol'.split(' '));
-  const T_MEASURE = /^(pair|pairs|bunch|couple|set|sets|box|boxes|packet|packets|pack|packs|bottle|bottles|kg|kgs|kilo|kilos|plate|plates|cup|cups|glass|glasses|piece|pieces|dozen|bag|bags|loaf|loaves|can|cans|round|rounds|bowl|bowls|slice|slices|carton|cartons|litre|litres|liter|liters|pcs|tin|tins|jar|jars)$/;
+  const T_MEASURE = /^(gram|grams|gm|gms|pair|pairs|bunch|couple|set|sets|box|boxes|packet|packets|pack|packs|bottle|bottles|kg|kgs|kilo|kilos|plate|plates|cup|cups|glass|glasses|piece|pieces|dozen|bag|bags|loaf|loaves|can|cans|round|rounds|bowl|bowls|slice|slices|carton|cartons|litre|litres|liter|liters|pcs|tin|tins|jar|jars)$/;
   const T_MOTION = /^(went|go|going|gone|came|come|been|visited|reached|headed|stopped|dropped)$/;
   const tFill = w => FILLER.has(w) || T_FILL.has(String(w || '').replace(/’/g, "'"));
   function headFrom(ws, low, FAM, i0) {
@@ -1916,6 +2054,7 @@
     const start = i, head = [];
     for (; i < ws.length && head.length < 4; i++) {
       if (CONNECT.has(low[i]) || ws[i] === ',' || tFill(low[i]) || /^(because|coz|cuz|since|kyunki|kyuki|kyonki)$/.test(low[i]) || (low[i] === 'out' && low[i + 1] === 'of') || (head.length && T_STOP.has(low[i]))) break;
+      if (head.length && FAM.includes(ws[i]) && /^(ke|ki|ka|liye|lie|,)?$/.test(low[i + 1] || '')) break; // 1.22: "dawai 450 mummy ke liye": Medicines, for Mom
       head.push(ws[i]);
     }
     // "a new pair of running shoes": the shoes
@@ -1966,7 +2105,24 @@
           head = C.head;
         }
       }
+      // 1.22: "book 499", "bought a book for 499", "recharge 299": the thing is a word that is also a verb
+      if (!head.length) { const vi = low.findIndex(w => /^(book|recharge|order)$/.test(w)); if (vi >= 0) head = [ws[vi]]; }
+      // 1.22: "total bill 3400 for dinner": the dinner; "spent 1,850 at Decathlon on running shoes": the shoes, at Decathlon
+      if (head.length) {
+        const hi = low.indexOf(head.length ? head[0].toLowerCase() : '§');
+        const oi = head.length === 1 && /^(bill|amount|payment|total)$/i.test(head[0]) ? low.findIndex((w, k) => k > hi && /^(for|on)$/.test(w)) : H.start > 0 && /^(at|from)$/.test(low[H.start - 1]) && /^[A-Z]/.test(head[0] || '') ? low.findIndex((w, k) => k > hi && w === 'on') : -1;
+        if (oi > hi && hi >= 0) { const F = headFrom(ws, low, FAM, oi + 1); if (F.head.length && CATEGORY.some(k => detect(F.head.join(' ').toLowerCase()).has(k))) { if (!/^(bill|amount|payment|total)$/i.test(head[0])) placeW = head.join(' '); head = F.head; } }
+      }
+      // 1.22: "Rahul paid 6000 for the taxi", "paid 500 to rahul for the concert tickets": the title is what it was for, not who paid or was paid
+      if (head.length === 1 && forI > 0 && d.type === 'expense') {
+        const hi = low.indexOf(head[0].toLowerCase());
+        if (hi >= 0 && forI > hi && (/^(paid|pays|covered|bought|treated|got)$/.test(low[hi + 1] || '') || low[hi - 1] === 'to')) {
+          const F = headFrom(ws, low, FAM, forI + 1);
+          if (F.head.length && CATEGORY.some(k => detect(F.head.join(' ').toLowerCase()).has(k))) head = F.head;
+        }
+      }
       // a refund: where it came from ("got 500 back from amazon" is an Amazon refund; "50 cashback on the paytm recharge")
+      if (d.type === 'refund' && /^returned$/i.test(head[0] || '')) { const R = head.length > 1 ? { head: head.slice(1) } : headFrom(ws, low, FAM, H.start + 1); if (R.head.length) head = R.head.concat(['refund']); } // 1.22: "returned the shirt 1299" is a shirt refund
       if (d.type === 'refund' && (!head.length || /^(back|refund|refunds|cashback|cash back|money|money back|amount|reversal)$/i.test(head.join(' ')))) {
         const fi = low.findIndex((w, k) => /^(from|on|for)$/.test(w) && ws[k + 1]);
         if (fi >= 0) { const O = headFrom(ws, low, FAM, fi + 1); if (O.head.length) head = O.head.concat([/cash ?back/i.test(head.join(' ')) || low.includes('cashback') ? 'cashback' : 'refund']); }
