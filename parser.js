@@ -2062,6 +2062,7 @@
     if (d.split && d.type === 'expense' && d.split.person && d.split.share > 0 && d.split.share < d.amount) {
       const share = Math.round(d.split.share * r * 100) / 100; const group = idFn();
       e.amount = Math.round((inr - share) * 100) / 100; e.splitTotal = inr; e.group = group;
+      if (d.currency !== home) { e.origAmount = Math.round((d.amount - d.split.share) * 100) / 100; e.splitOrig = d.amount; } // 1.22: your share, as for group splits
       out.push({ id: idFn(), date: e.date, type: 'lent', amount: share, currency: d.currency, origAmount: d.currency !== home ? d.split.share : null, rate: e.rate, bucket: 'loans', sub: null, person: d.split.person, title: 'Split: ' + (d.title || ''), note: '', createdAt: now + 1, group: group, splitTotal: null });
     }
     return out;

@@ -2988,6 +2988,7 @@
       const shareInr = round2(d.split.share * rate);
       const group = uid();
       e.amount = round2(inr - shareInr); e.splitTotal = inr; e.group = group;
+      if (foreign) { e.origAmount = round2(d.amount - d.split.share); e.splitOrig = d.amount; } // 1.22: what you paid is your share, as for group splits (the bill stays in splitOrig)
       out.push({ id: uid(), date: e.date, type: 'lent', amount: shareInr, currency: d.currency, origAmount: foreign ? d.split.share : null, rate: foreign ? rate : null, bucket: 'loans', sub: null, person: d.split.person, title: `Split: ${e.title}`, note: '', createdAt: Date.now() + 1, group, splitTotal: null, trip: e.trip || null });
     }
     // learn from corrections; each piece of a list learns only from its own words

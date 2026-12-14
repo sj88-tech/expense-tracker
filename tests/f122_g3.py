@@ -224,6 +224,16 @@ try:
     check('B018 the card says Priya owes you ₹42.80 · you pay ₹42.80', 'Priya owes you ₹42.80 · you pay ₹42.80' in card, ' | '.join(x for x in card.split('\n') if x.strip())[:300])
     c.close()
 
+    # B021: a one-person split abroad keeps your share (not the whole bill) as the amount paid, like group splits
+    sgt = {'id': 'tsg', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'start': '2026-12-12', 'end': '2026-12-18', 'who': 'friends', 'group': ['Priya'], 'name': 'Singapore · Dec 2026', 'pack': 'sg', 'place': 'Singapore'}
+    c, pg = phone(extra={'trip': sgt, 'rates': {'SGD': 65.2}, 'ratesFor': 'INR'})
+    card = say(pg, 'chilli crab 100 split with Priya')
+    es = {e['type']: e for e in entv(pg)}
+    ex = es.get('expense', {}); ln = es.get('lent', {})
+    check('B021 chilli crab S$100 split with Priya: your entry is ₹3,260 for S$50, Priya\'s S$50', ex.get('amount') == 3260 and ex.get('origAmount') == 50 and ln.get('origAmount') == 50 and ln.get('amount') == 3260, [ex.get('amount'), ex.get('origAmount'), ln.get('amount'), ln.get('origAmount')])
+    check('B021 the card shows Priya\'s share in Singapore dollars', 'Priya owes you S$50' in card, ' | '.join(x for x in card.split('\n') if x.strip())[:300])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
