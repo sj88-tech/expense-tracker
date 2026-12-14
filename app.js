@@ -1102,7 +1102,7 @@
   // a past (or current) trip: see its expenses, rename it, delete it
   function openTripSheet(id) { closePicker(); openTripView(id); }
   const WHO = { solo: 'Solo', friends: 'Friends', family: 'Family' };
-  const tripWho = t => t.who || (t.withFamily ? 'family' : 'solo');
+  const tripWho = t => ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'); // 1.22: only these three ever reach the page
   const tripName = t => t.name || t.place || t.country;
   // everyone you've logged with or travelled with
   function knownPeople() {
@@ -1359,7 +1359,7 @@
   function endTrip() {
     const t = activeTrip(); if (!t) return;
     const end = t.end && t.end < todayYmd() ? t.end : todayYmd();
-    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null }]).slice(-50);
+    settings.trips = (settings.trips || []).concat([{ id: t.id, name: t.name, country: t.country, countryId: t.countryId || null, currency: t.currency, start: t.start, end, who: tripWho(t), withFamily: tripWho(t) === 'family', group: (t.group || []).slice(), place: t.place || null, nameAt: t.nameAt || 0 }]).slice(-50);
     settings.trip = null; homeTzHere(); settings.ctxAt = 0;
     { const d = new Date(); d.setDate(d.getDate() + 3); settings.welcome = { trip: t.id, until: ymd(d) }; }
     persist();
@@ -2911,8 +2911,8 @@
       fields += `<div class="field ${d.warnPerson ? 'warn' : ''}"><label>Person</label><input id="f_person" list="plist" placeholder="Who?" value="${esc(d.person || '')}" autocapitalize="words"><datalist id="plist">${pl.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
     }
     fields += `<div class="field"><label for="f_date">Date</label><span class="datewrap"><span id="f_dateLbl">${esc(niceDay(d.date))}</span><span class="muted">${ICON.cal}</span><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}" aria-label="Date"></span></div>`;
-    fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
-    fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
+    fields += `<div class="field"><label>Title</label><input id="f_title" maxlength="80" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
+    fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" maxlength="400" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
     if (d.billAsk && !editingId && (d.type === 'expense' || d.type === 'investment')) fields += `<div class="field"><label>Add to my bills<span class="small muted" style="display:block;margin-top:2px">${d.billAsk.every === 1 ? 'Every month' : d.billAsk.every === 3 ? 'Every 3 months' : 'Every year'}</span></label><button class="switch" id="f_billask" role="switch" aria-checked="${!!d.billAsk.on}" data-act="billask" data-i="-2" data-v="${d.billAsk.on ? '0' : '1'}"><span></span></button></div>`;
     let split = '';
     if (d.type === 'expense' && (!editingId || d.splitN)) {
@@ -2955,8 +2955,8 @@
     const r = v('f_rate'); if (r !== null) { const n = numIn(r); if (isFinite(n) && n > 0) draft.rate = n; }
     const p = v('f_person'); if (p !== null) draft.person = p.trim() || null;
     const dt = v('f_date'); if (dt) draft.date = dt;
-    const n = v('f_note'); if (n !== null) draft.note = n.trim();
-    const ti = v('f_title'); if (ti !== null && ti.trim() !== (draft.title || '')) { draft.title = ti.trim(); draft.titleEdited = true; }
+    const n = v('f_note'); if (n !== null) draft.note = n.trim().slice(0, 400); // 1.22: the lengths the sheet keeps (cleanEntry)
+    const ti = v('f_title'); if (ti !== null && ti.trim().slice(0, 80) !== (draft.title || '')) { draft.title = ti.trim().slice(0, 80); draft.titleEdited = true; }
     const s = v('f_sub'); if (s !== null) draft.sub = s;
     if (draft.split) { const sp = v('f_sp'); const sa = v('f_sa'); if (sp !== null) draft.split.person = sp.trim(); if (sa !== null) { const k = numIn(sa); draft.split.share = isFinite(k) ? k : null; } }
   }
@@ -3362,7 +3362,7 @@
       body = `${head('Backup')}
       <div class="card">
         <div class="between"><span class="small muted">Last backup</span><span class="small" style="color:${d && d.late ? 'var(--warn)' : 'var(--muted)'}">${settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet'}</span></div>
-        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : 'live only on this phone'}.`}</div>
+        <div style="font-size:14px;margin-top:8px;line-height:1.5">${!entries.length ? 'Nothing to back up yet.' : !n ? 'Everything is backed up.' : `<b style="color:var(--bright)">${n} ${n === 1 ? 'entry' : 'entries'}</b> ${settings.lastBackup ? 'changed since then' : settings.sheetUrl ? 'aren’t in a backup file yet. Your Google Sheet has a copy' : 'live only on this phone'}.`}</div>
         <button class="btn" data-act="backup" style="margin-top:14px">${DOC_ICON} Back up now</button>
         <div class="small muted" style="margin-top:10px;line-height:1.5">Saves one file, <b style="color:var(--text)">Sterling backup.json</b>. Tap <b style="color:var(--text)">Save to Files</b> and pick <b style="color:var(--text)">iCloud Drive › Sterling</b> the first time. Your iPhone remembers it, so after that it’s <b style="color:var(--text)">Save → Replace</b>.</div>
       </div>
@@ -3924,6 +3924,11 @@
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
   }
+  // 1.22: a phone set up by restoring is up to date too: no old What's new, and the Travel answer comes along
+  function seenAll(travel) {
+    settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen119past = true;
+    if (travel === 'kept' || travel === 'moved') settings.travel117 = travel;
+  }
 
   /* ================= sheet guide + backup reminders ================= */
   const TEMPLATE_COPY_URL = 'https://docs.google.com/spreadsheets/d/1naXWpT-tIA_qCiO2g1zFe3HMkM6GFQsmF6EgsISD6ck/copy';
@@ -3936,17 +3941,17 @@
       <button class="btn ghost" data-act="guide_done">I’ll do this later</button>
     </div>`;
   }
-  async function connectSheet(url, btn, input) {
+  async function connectSheet(url, btn, input, hold) {
     url = (url || '').trim();
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { fieldError(input || null, 'That doesn’t look like the Web app link. It starts with script.google.com'); return false; }
     busy(btn, 'Testing…');
     const ok = await testUrl(url);
     if (!ok) { busyDone(btn, null, 'Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
-    busyDone(btn);
+    if (hold) busy(btn, hold); else busyDone(btn); // 1.22: a restore keeps the button busy until the entries are in
     if (settings.sheetUrl !== url) try { localStorage.removeItem('xt_seen'); } catch (_) {}
     settings.sheetUrl = url; settings.ctxAt = 0; settings.setupAt = 0;
-    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
-    persist(); await sync(false); snack('Connected to your sheet');
+    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true);
+    persist(); await sync(false); if (!hold) snack('Connected to your sheet');
     return true;
   }
   const DAY = 864e5;
@@ -3972,7 +3977,7 @@
   function backupCard() {
     const d = backupDue(); if (!d) return '';
     const n = `${d.n} ${d.n === 1 ? 'entry' : 'entries'}`;
-    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} live only on this phone</span></span><span class="go">Back up</span></button>`;
+    if (d.late) return `<button class="bk late" data-act="backup"><span style="color:var(--warn)">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : `${d.days} days not backed up`}</b><span class="small">${n} ${settings.sheetUrl ? 'not in a backup file yet' : 'live only on this phone'}</span></span><span class="go">Back up</span></button>`;
     return `<button class="bk due" data-act="backup"><span style="color:#9CC3E8">${DOC_ICON}</span><span class="grow"><b>Back up today</b><span class="small" style="color:#9CC3E8">${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive</span></span><span class="go">Back up</span></button>`;
   }
 
@@ -3989,7 +3994,10 @@
     if (!settings.unbackedSince) settings.unbackedSince = Date.now();
   }
   const toRow = window.XT.toRow;
+  // 1.22: text that starts like a formula (= + - @) stays text in the sheet's Log tab, as the Buckets tab already does (Sheets doesn't show the ')
+  const sheetRow = e => toRow(e).map((x, i) => i > 0 && typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x);
   let syncing = false;
+  let restoring = false, lastPull = null; // 1.22: a restore from the sheet waits for a pull that really answered
   async function post(body) {
     const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     const j = await res.json(); if (!j.ok) throw new Error(j.error || 'Sheet said no'); return j;
@@ -3997,7 +4005,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '' }; // 1.19.2: the sheet keeps your home's clock, even on a trip
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), tripsGone: (settings.tripsGone || []).slice(-100), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '', travel117: settings.travel117 || null }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -4028,7 +4036,7 @@
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
     takeBills(c);
     settings.setupAt = Number(c.setupAt) || 0;
-    mergeTrips(c.trips);
+    mergeTrips(c.trips, c.tripsGone);
     persist();
   }
   // 1.21: bills (and skipped months) come with the rest of your setup, kept to plain values
@@ -4043,15 +4051,39 @@
     if (c.billSkips && typeof c.billSkips === 'object') { const o = {}; for (const [k, v] of Object.entries(c.billSkips)) if (Array.isArray(v)) o[String(k).slice(0, 24)] = v.filter(x => /^\d{4}-\d{2}$/.test(x)).slice(-24); settings.billSkips = o; }
   }
   // trips ended on the other phone (with who went and the group) show up here too
-  function mergeTrips(list) {
-    if (!Array.isArray(list)) return;
+  function mergeTrips(list, goneList) {
+    let ch = 0;
+    // 1.22: trips deleted on the other phone go here too (and are never sent back), and a newer name wins
+    if (Array.isArray(goneList)) {
+      const mine = new Set(settings.tripsGone || []), add = [...new Set(goneList.map(x => String(x || '').slice(0, 40)).filter(x => x && !mine.has(x)))];
+      if (add.length) { const g = new Set(add); settings.tripsGone = [...mine, ...add].slice(-100); settings.trips = (settings.trips || []).filter(t => !g.has(t.id)); ch++; }
+    }
+    if (!Array.isArray(list)) return ch;
+    for (const r of list) {
+      const t = r && (settings.trips || []).find(x => x && x.id === r.id);
+      if (t && r.name && Number(r.nameAt) > (t.nameAt || 0)) { t.name = String(r.name).slice(0, 60); t.nameAt = Number(r.nameAt); ch++; }
+    }
     const have = new Set((settings.trips || []).map(t => t.id)); if (settings.trip) have.add(settings.trip.id);
     const gone = new Set(settings.tripsGone || []);
-    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned }));
+    const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned, nameAt: Number(t.nameAt) || 0 }));
     if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
+    return ch + add.length;
   }
+  // 1.22: a trip from a backup file or the sheet, kept to plain values (null if it isn't a trip); active = the current trip
+  const YMD = /^\d{4}-\d{2}-\d{2}$/;
+  function cleanTrip(t, active) {
+    if (!t || typeof t !== 'object' || !t.id || !YMD.test(t.start || '')) return null;
+    const who = ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo');
+    const o = { id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(),
+      start: t.start, end: YMD.test(t.end || '') ? t.end : (active || t.planned ? null : t.start), who, withFamily: who === 'family', group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [],
+      countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !active && !!t.planned, askAfter: YMD.test(t.askAfter || '') ? t.askAfter : null, nameAt: Number(t.nameAt) || 0 };
+    if (active) { o.sawAway = !!t.sawAway; o.rateManual = !!t.rateManual; }
+    return o;
+  }
+  const cleanTrips = list => list.map(t => cleanTrip(t, false)).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   function adoptRemote(j) {
     const c = j.ctx || {};
+    if (!settings.setupDone) seenAll(c.travel117); // 1.22: a restored phone is up to date, like a finished setup
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
     if (Array.isArray(c.incomeSources) && c.incomeSources.length) settings.incomeSources = c.incomeSources.slice();
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
@@ -4061,8 +4093,9 @@
     if (c.usdRate) settings.usdRate = c.usdRate;
     if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; homeRates(); }
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
-    if (Array.isArray(c.trips)) settings.trips = c.trips;
-    if (c.trip && c.trip.id) settings.trip = c.trip;
+    if (Array.isArray(c.tripsGone)) settings.tripsGone = c.tripsGone.map(x => String(x || '').slice(0, 40)).filter(Boolean).slice(-100);
+    if (Array.isArray(c.trips)) settings.trips = cleanTrips(c.trips).filter(t => !(settings.tripsGone || []).includes(t.id));
+    { const t = cleanTrip(c.trip, true); if (t) settings.trip = t; }
     takeBills(c);
     if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
     settings.restoredFromSheet = true; settings.setupDone = true; persist(); refreshRate().then(offerRateFix);
@@ -4081,6 +4114,7 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    lastPull = { at: Date.now(), has: j.entries.length > 0 || !!j.ctx || (Array.isArray(j.buckets) && j.buckets.length > 0) };
     // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
     if (v !== was || !settings.scriptSeen) { if (v >= 118 && v > was) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
@@ -4089,11 +4123,13 @@
     let changed = 0;
     if (!entries.length && j.ctx && !settings.restoredFromSheet) adoptRemote(j);
     else if (j.ctx && Number(j.ctx.setupAt) > (settings.setupAt || 0)) { adoptSetup(j); changed++; }
-    else if (j.ctx) { const before = (settings.trips || []).length; mergeTrips(j.ctx.trips); if ((settings.trips || []).length !== before) changed++; }
+    else if (j.ctx) { if (mergeTrips(j.ctx.trips, j.ctx.tripsGone)) changed++; }
     const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
     const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
     // anything waiting to be sent from this phone is newer than the sheet's copy
-    const pending = new Set(queue.map(o => o.id));
+    // 1.22: except fill-in sends (connect, restore, Send everything again): the sheet's copy wins, and a delete seen there stays a delete
+    const pending = new Set(queue.filter(o => !o.fill).map(o => o.id));
+    queue = queue.filter(o => !(o.fill && remote.has(o.id)));
     let n = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i]; const rem = remote.get(e.id);
@@ -4127,11 +4163,30 @@
         for (const e of missing) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
         setIssue('info', `${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
       } else {
-        const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); n += missing.length;
+        const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); queue = queue.filter(o => !gone.has(o.id)); n += missing.length;
       }
     }
+    n += rehome();
     if (n || changed) persist();
     return n + changed;
+  }
+  // 1.22: an entry still in a bucket that was deleted (logged offline, or sent by a phone that hadn't heard) follows that bucket's redirect, as the moved entries did
+  function rehome() {
+    const rd = settings.redirects || {}; let n = 0;
+    for (const e of entries) {
+      if (!rd[e.bucket] || bucketById(e.bucket) || SPECIAL[e.bucket]) continue;
+      let to = rd[e.bucket]; for (let i = 0; i < 5 && to && !bucketById(to) && rd[to]; i++) to = rd[to];
+      e.bucket = bucketById(to) ? to : 'misc'; e.sub = null; enqueue({ op: 'upsert', id: e.id, entry: e }); n++;
+    }
+    return n;
+  }
+  // 1.22: xt_seen = what the sheet holds as far as this phone knows: last pull's ids, plus what it sent since, minus what it deleted
+  function seenSent(batch) {
+    try {
+      const a = JSON.parse(localStorage.getItem('xt_seen') || 'null'); if (!Array.isArray(a)) return;
+      const s = new Set(a); for (const o of batch) { if (o.op === 'delete') s.delete(o.id); else s.add(o.id); }
+      localStorage.setItem('xt_seen', JSON.stringify([...s]));
+    } catch (_) {}
   }
   let syncAgain = false;
   async function sync(manual) {
@@ -4145,12 +4200,13 @@
         const batch = queue.slice(0, 150);
         // 1.19: what was sent is fixed now: an entry changed in place while this is sending (Undo, a rename) is sent again, not dropped
         const snap = new Map(batch.map(o => [o, JSON.stringify(o.entry || null)]));
-        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
+        await post({ ops: batch.map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: sheetRow(o.entry) } : { op: 'delete', id: o.id }), ctx: (entries.length || settings.restoredFromSheet) ? shareCtx() : undefined });
         // only drop ops that weren't replaced or changed while we were sending
         queue = queue.filter(o => !(snap.has(o) && snap.get(o) === JSON.stringify(o.entry || null)));
+        seenSent(batch); // 1.22: the sheet has what was just sent, so a later delete from the other phone is a delete, not a "never got there"
         persist();
       }
-      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
+      if ((!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) && !(restoring && !settings.restoredFromSheet)) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
       settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
       if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
@@ -4248,7 +4304,8 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     return true;
   }
-  const csvCell = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  // 1.22: the same rules as Activity's export: text that starts like a formula gets a ' in front
+  const csvCell = v => { let s = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
   /* ================= misc ui ================= */
   let toastTimer = null;
@@ -4526,7 +4583,8 @@ Don't add any other actions, questions, fields or headers.`;
         const keep = settings.sheetUrl ? ' Your Google Sheet keeps its copy, and you can restore from it.' : ' You have no Google Sheet, so only a backup file can bring them back.';
         if (!confirm(`Erase all ${plural(entries.length, 'entry', 'entries')} and your settings from this phone?${keep}${waiting}`)) break;
         if (!confirm('Are you sure? This can’t be undone on this phone.')) break;
-        try { Object.values(K).concat([GK, GM, 'xt_seen', 'xt_scanned', 'xt_undo117']).forEach(k => localStorage.removeItem(k)); } catch (_) {}
+        // 1.22: every xt_ key (Siri notes and anything newer too), not a list that has to be kept up to date
+        try { const ks = Object.values(K).concat([GK, GM]); for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('xt_')) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); } catch (_) {}
         location.reload(); break;
       }
       case 'recapture': { const sc = draft && draft.fromScan; const raw = draft && draft.raw; closeLayer(); openCapture(sc ? '' : raw || '', { mode: sc ? 'scan' : 'speak' }); break; }
@@ -4545,7 +4603,7 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'tripnamesave': {
         const t = tripById(el.dataset.id); const v = String((($('#tripName') || {}).value) || '').trim().slice(0, 60);
-        if (t && v) { t.name = v; settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings('money'); }
+        if (t && v) { t.name = v; t.nameAt = Date.now(); settings.ctxAt = 0; persist(); render(); if (layer && layer.kind === 'settings') openSettings('money'); }
         openTripSheet(el.dataset.id); break;
       }
       case 'tripc': tripForm.country = el.dataset.c; tripForm.q = ''; openTrip(); break;
@@ -4788,16 +4846,16 @@ Don't add any other actions, questions, fields or headers.`;
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
         if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { fieldError('#sheetUrl', 'That doesn’t look like an Apps Script web app link'); break; }
+        if (!v) { if (settings.sheetUrl) try { localStorage.removeItem('xt_seen'); } catch (_) {} settings.sheetUrl = ''; persist(); openSettings(); break; }
+        busy(el, 'Testing…');
+        const ok = await testUrl(v); // 1.22: test first, so a link that doesn't work never replaces the one that does
+        if (!ok) { busyDone(el, null, 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.'); break; }
         if (settings.sheetUrl !== v) try { localStorage.removeItem('xt_seen'); } catch (_) {}
         settings.sheetUrl = v; persist();
-        if (!v) { openSettings(); break; }
-        busy(el, 'Testing…');
-        const ok = await testUrl(v);
-        if (!ok) { busyDone(el, null, 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.'); break; }
         busyDone(el); await sync(false);
         openSettings(); snack('Connected to your sheet'); break;
       }
-      case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); await sync(true); busyDone(el); break;
+      case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true); persist(); await sync(true); busyDone(el); break;
       case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
       case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
@@ -4838,15 +4896,30 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'su_back0': openSetup(); break;
       case 'do_restore': {
-        const ok = await connectSheet(($('#restoreUrl') || {}).value, el, '#restoreUrl');
-        if (ok) { setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`); }
+        if (restoring) break; // the button says Restoring… until it's done
+        restoring = true; const t0 = Date.now(), was = settings.sheetUrl;
+        try {
+          const ok = await connectSheet(($('#restoreUrl') || {}).value, el, '#restoreUrl', 'Restoring…');
+          if (!ok) break;
+          // 1.22: restored only once the sheet's entries really came; a failed answer is tried twice more
+          for (let i = 0; i < 2 && !(lastPull && lastPull.at >= t0); i++) { await new Promise(r => setTimeout(r, 2000)); await sync(false); }
+          if (!(lastPull && lastPull.at >= t0)) {
+            settings.sheetUrl = was || ''; persist();
+            busyDone(el, null, 'Couldn’t get your entries from the sheet yet. Check your internet and tap Restore again.'); break;
+          }
+          if (!lastPull.has) { // a new, empty sheet: nothing to bring back, so setup carries on as for a new phone
+            settings.sheetUrl = was || ''; persist();
+            busyDone(el, null, 'This sheet is empty, so there’s nothing to restore. Go back to set up Sterling, then connect this sheet in Settings › Backup.'); break;
+          }
+          busyDone(el); setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`);
+        } finally { restoring = false; }
         break;
       }
       case 'su_safety': setup.safety = el.dataset.p; openSetup(); break;
       case 'csv': {
         const head = window.XT.SHEET_HEAD;
         const lines = [head].concat(sortDesc(entries.slice()).map(toRow)).map(r => r.map(csvCell).join(','));
-        shareOrDownload(`sterling-${todayYmd()}.csv`, lines.join('\n'), 'text/csv'); break;
+        shareOrDownload(`sterling-${todayYmd()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv'); break;
       }
       case 'addbackdefaults': {
         // brings back Sterling's original buckets and sub-buckets you're missing; keeps your names, colours and extras
@@ -4954,7 +5027,7 @@ Don't add any other actions, questions, fields or headers.`;
         const j = JSON.parse(await t.files[0].text());
         if (!j || !Array.isArray(j.entries)) throw new Error('bad');
         const ids = new Set(entries.map(e => e.id)); let added = 0; const wasEmpty = !entries.length;
-        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }, true); added++; }
+        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true); added++; }
         if (j.learn && typeof j.learn === 'object') learn = Object.assign(window.XT.cleanLearn(j.learn), learn);
         if (j.settings && wasEmpty) {
           // a fresh install restoring a backup: bring back buckets, home currency, trips and preferences too
@@ -4962,7 +5035,13 @@ Don't add any other actions, questions, fields or headers.`;
           if (Array.isArray(o.buckets) && o.buckets.length) { window.XT.setBuckets(o.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
           if (o.home && /^[A-Z]{3}$/.test(o.home)) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; homeRates(); }
           if (o.redirects && typeof o.redirects === 'object') { settings.redirects = o.redirects; window.XT.setRedirects(o.redirects); }
-          if (Array.isArray(o.trips)) settings.trips = o.trips.slice(-50);
+          if (Array.isArray(o.trips)) settings.trips = cleanTrips(o.trips);
+          // 1.22: the trip you were on when you backed up: current again if it hasn't ended, else with your past trips
+          { const t = cleanTrip(o.trip, true);
+            if (t && !activeTrip() && !(settings.tripsGone || []).includes(t.id) && !(settings.trips || []).some(x => x && x.id === t.id)) {
+              if (!t.end || t.end >= todayYmd()) settings.trip = t;
+              else { delete t.sawAway; delete t.rateManual; settings.trips = (settings.trips || []).concat([t]).sort((a, b) => String(a && a.start).localeCompare(String(b && b.start))).slice(-50); }
+            } }
           if (Array.isArray(o.corrections)) settings.corrections = o.corrections.slice(-40);
           if (o.name && !settings.name) settings.name = String(o.name).slice(0, 40);
           if (o.rates && typeof o.rates === 'object' && !o.rates[HOME()] && (o.ratesFor || o.home || 'INR') === HOME()) settings.rates = Object.assign({}, o.rates, settings.rates);
@@ -4978,6 +5057,7 @@ Don't add any other actions, questions, fields or headers.`;
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         if (layer && layer.kind === 'setup') {
+          seenAll(j.settings && j.settings.travel117);
           if (!settings.buckets) { window.XT.setBuckets(window.XT.DEFAULT_BUCKETS); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
           settings.setupDone = true; setup = null; settings.lastBackup = Date.now(); persist(); closeLayer(); render();
           toast(`Welcome back · restored ${added} entr${added === 1 ? 'y' : 'ies'}`); sync(false);
@@ -5011,10 +5091,10 @@ Don't add any other actions, questions, fields or headers.`;
   setInterval(() => { if (queue.length && settings.sheetUrl && !syncing && navigator.onLine) sync(false); }, 30000);
   // when you switch away or close the app, fire off whatever is still waiting (the sheet ignores repeats)
   function flushOnLeave() {
-    if (!settings.sheetUrl || !queue.length) return;
+    if (!settings.sheetUrl || !queue.some(o => !o.fill)) return;
     try {
       fetch(settings.sheetUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ ops: queue.slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
+        body: JSON.stringify({ ops: queue.filter(o => !o.fill).slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: sheetRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
     } catch (_) {}
   }
   window.addEventListener('pagehide', flushOnLeave);
@@ -5112,6 +5192,6 @@ Don't add any other actions, questions, fields or headers.`;
   Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { try { autoBills(); } catch (_) {} tryWN(); siriLand(); }, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
-  if ('serviceWorker' in navigator) { let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || (layer && layer.kind === 'capture')) return; reloaded = true; location.reload(); }); }
+  if ('serviceWorker' in navigator) { let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || (layer && ['capture', 'review', 'setup'].includes(layer.kind))) return; /* 1.22: not while you type in Log › Type, an entry or first-run setup */ reloaded = true; location.reload(); }); }
   window.__ledger = { get entries() { return entries; }, get queue() { return queue; }, settings };
 })();
