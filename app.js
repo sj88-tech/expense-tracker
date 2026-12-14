@@ -4055,8 +4055,19 @@
         const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); queue = queue.filter(o => !gone.has(o.id)); n += missing.length;
       }
     }
+    n += rehome();
     if (n || changed) persist();
     return n + changed;
+  }
+  // 1.22: an entry still in a bucket that was deleted (logged offline, or sent by a phone that hadn't heard) follows that bucket's redirect, as the moved entries did
+  function rehome() {
+    const rd = settings.redirects || {}; let n = 0;
+    for (const e of entries) {
+      if (!rd[e.bucket] || bucketById(e.bucket) || SPECIAL[e.bucket]) continue;
+      let to = rd[e.bucket]; for (let i = 0; i < 5 && to && !bucketById(to) && rd[to]; i++) to = rd[to];
+      e.bucket = bucketById(to) ? to : 'misc'; e.sub = null; enqueue({ op: 'upsert', id: e.id, entry: e }); n++;
+    }
+    return n;
   }
   // 1.22: xt_seen = what the sheet holds as far as this phone knows: last pull's ids, plus what it sent since, minus what it deleted
   function seenSent(batch) {

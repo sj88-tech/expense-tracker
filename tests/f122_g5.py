@@ -425,6 +425,35 @@ try:
       check('B075 …and the sheet has exactly what the phone has', sh.rows['e1'].get('note') == e['note'] and sh.rows['e1'].get('title') == e['title'], (len(sh.rows['e1'].get('note') or ''), len(e['note'])))
       c.close()
 
+    # ---------- B074: an entry in a bucket the other phone deleted follows that bucket's redirect ----------
+    if want('B074'):
+      sh = Sheet()
+      g2 = ent('g2', 2, 1500, 'gifts', 'Gift for Priya', sub='Others')
+      base = [ent('e1', 1, 500, 'personal', 'Lunch'), ent('g1', 1, 800, 'gifts', 'Gift for Kabir', sub='Friends')]
+      for x in base: sh.rows[x['id']] = dict(x)
+      sh.rows['g1'].update(bucket='personal', sub=None)
+      sh.rows['g3'] = ent('g3', 3, 700, 'gifts', 'Flowers for Asha', sub='Others')  # sent by a third phone that hadn't heard yet
+      c, pg = phone(None, seed=True)
+      nb = pg.evaluate('XT.STARTER_BUCKETS([])'); c.close()
+      sh.buckets = [x for x in nb if x['id'] != 'gifts']
+      sh.ctx = {'setupAt': 200, 'budgets': {}, 'incomeSources': ['Salary'], 'redirects': {'gifts': 'personal'}, 'trips': []}
+      c, pg = phone(sh, settings={'setupAt': 100, 'ctxAt': 0}, entries=base + [g2], extra_ls={'xt_seen': ['e1', 'g1'], 'xt_queue': [{'op': 'upsert', 'id': 'g2', 'entry': g2}]})
+      wait_for(pg, "JSON.parse(localStorage.xt_settings).setupAt===200", 8000); wait_for(pg, qempty, 6000); pg.wait_for_timeout(400)
+      es = {x['id']: x for x in E(pg)}
+      check('B074 the gifts bucket is gone on this phone', 'gifts' not in [x['id'] for x in S(pg).get('buckets') or []])
+      check('B074 the entry logged offline follows the redirect to Personal', es['g2']['bucket'] == 'personal' and not es['g2'].get('sub'), (es['g2']['bucket'], es['g2'].get('sub')))
+      check('B074 …so does one that came from the sheet in the deleted bucket', es['g3']['bucket'] == 'personal', es['g3']['bucket'])
+      check('B074 …and the sheet gets them in Personal too', sh.rows['g2']['bucket'] == 'personal' and sh.rows['g3']['bucket'] == 'personal', (sh.rows['g2']['bucket'], sh.rows['g3']['bucket']))
+      close_all(pg); tab(pg, 'home'); pg.wait_for_timeout(300)
+      rows_ = pg.evaluate("[...document.querySelectorAll('#app .brow')].map(r=>r.innerText.replace(/\\n/g,' '))")
+      check('B074 …and Home\'s Personal row counts them', any(r.startswith('Personal') and '₹3,500' in r for r in rows_), rows_)
+      c.close()
+      # a bucket the sheet uses that this phone never had, without a redirect, is left as it is
+      sh = Sheet(); sh.rows['m1'] = ent('m1', 1, 900, 'mommed', 'Mom’s medicines')
+      c, pg = phone(sh, entries=[ent('e1', 1, 500, 'personal', 'Lunch')], extra_ls={'xt_seen': []}); wait_for(pg, qempty, 6000); pg.wait_for_timeout(300)
+      check('B074 an entry in a bucket that was never deleted keeps its bucket', [x['bucket'] for x in E(pg) if x['id'] == 'm1'] == ['mommed'], [x['bucket'] for x in E(pg)])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
