@@ -75,6 +75,24 @@ try:
     check('B023 "taxi 30 dollars" at home is still US dollars', e.get('currency') == 'USD' and e.get('origAmount') == 30, e)
     c.close()
 
+    # B093: on a trip to Taiwan, Brunei or Fiji, a bare "$", "dollars" or "bucks" is the local dollar (L127, L128)
+    for q, cid, cur, sym in [('taiwan', 'tw', 'TWD', 'NT$'), ('brunei', 'bn', 'BND', 'B$'), ('fiji', 'fj', 'FJD', 'FJ$')]:
+      c, pg = phone()
+      t = start_trip(pg, q, cid)
+      check(f'B093 {q} trip started in {cur}', bool(t) and t.get('currency') == cur, t)
+      card = say(pg, 'dinner $45'); e = last(pg)
+      check(f'B093 {q}: "dinner $45" is {cur} 45, shown as {sym}45', e.get('currency') == cur and e.get('origAmount') == 45 and (sym + '45') in card, (e, card[:80]))
+      say(pg, 'taxi 300 dollars'); e = last(pg)
+      check(f'B093 {q}: "taxi 300 dollars" is {cur} 300', e.get('currency') == cur and e.get('origAmount') == 300, e)
+      say(pg, 'museum 20 bucks'); e = last(pg)
+      check(f'B093 {q}: "museum 20 bucks" is {cur} 20', e.get('currency') == cur and e.get('origAmount') == 20, e)
+      c.close()
+    c, pg = phone()
+    start_trip(pg, 'thailand', 'th')
+    say(pg, 'dinner $45'); e = last(pg)
+    check('B093 a Thailand trip: "dinner $45" is still US dollars', e.get('currency') == 'USD' and e.get('origAmount') == 45, e)
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

@@ -54,7 +54,8 @@
     GBP: ['£', 'en-GB', 'British pound'], AED: ['AED ', 'en-AE', 'UAE dirham'], THB: ['฿', 'th-TH', 'Thai baht'], MYR: ['RM', 'en-MY', 'Malaysian ringgit'],
     IDR: ['Rp', 'id-ID', 'Indonesian rupiah'], PHP: ['₱', 'en-PH', 'Philippine peso'], VND: ['₫', 'vi-VN', 'Vietnamese dong'], JPY: ['¥', 'ja-JP', 'Japanese yen'],
     AUD: ['A$', 'en-AU', 'Australian dollar'], CAD: ['C$', 'en-CA', 'Canadian dollar'], HKD: ['HK$', 'en-HK', 'Hong Kong dollar'], NZD: ['NZ$', 'en-NZ', 'NZ dollar'],
-    LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc']
+    LKR: ['Rs ', 'en-LK', 'Sri Lankan rupee'], NPR: ['Rs ', 'en-NP', 'Nepali rupee'], KRW: ['₩', 'ko-KR', 'Korean won'], CNY: ['¥', 'zh-CN', 'Chinese yuan'], CHF: ['CHF ', 'de-CH', 'Swiss franc'],
+    TWD: ['NT$', 'zh-TW', 'Taiwan dollar'], BND: ['B$', 'ms-BN', 'Brunei dollar'], FJD: ['FJ$', 'en-FJ', 'Fiji dollar']
   };
   // Countries for home and travel. pack = Sterling's local vocabulary pack, if it has one.
   // 1.20: fifteen more, for the places people go most. A trip uses its country's words, even one started before it had them.
@@ -86,7 +87,7 @@
   }
   // the home currency changed (setup, a restore, Settings): rates kept for the old one are wrong now
   function homeRates() { if (settings.ratesFor === HOME()) return; settings.rates = {}; settings.ratesFor = HOME(); settings.rateDate = null; }
-  const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD']);
+  const DOLLARS = new Set(['USD', 'SGD', 'AUD', 'CAD', 'HKD', 'NZD', 'TWD', 'BND', 'FJD', 'XCD', 'BSD', 'BBD', 'BZD', 'GYD', 'JMD', 'LRD', 'NAD', 'SBD', 'SRD', 'TTD']); // every trip country whose money is a dollar
   function parseCtx() {
     const t = activeTrip(); const local = t ? t.currency : HOME();
     return { homeCountry: settings.homeCountry || 'in', currency: local, dollar: DOLLARS.has(local) ? local : t ? 'USD' : null, familyTrip: !!(t && (t.who === 'family' || t.withFamily)), onTrip: !!t, homePack: settings.homePack || 'in', tripPack: tripPack(t) };
