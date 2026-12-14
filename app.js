@@ -770,6 +770,13 @@
     const b = { id: 'b' + uid().slice(-10), name: name.slice(0, 60), amount: e.amount, type: e.type, bucket: e.type === 'investment' ? 'investments' : e.bucket, sub: e.sub || null, day: ba.day || Number(e.date.slice(8)), every: ba.every, start: m, auto: false, about: false, at: Date.now() };
     settings.bills = billsAll().concat([b]); touchSetup(); e.billId = b.id; madeBills.push(b.id);
   }
+  // 1.22: read back an amount typed (or filled in) the home money's way: Indonesia and Vietnam write Rp150.000 with a "." between thousands
+  function amtIn(v) {
+    let s = String(v || '').replace(/[^\d.,]/g, ''), dec = '.';
+    try { const p = new Intl.NumberFormat((CUR[HOME()] || [0, 'en-IN'])[1]).formatToParts(1234.5).find(x => x.type === 'decimal'); if (p) dec = p.value; } catch (_) {}
+    s = dec === ',' ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    return parseFloat(s);
+  }
   const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
   const monthsApart = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
   function billDue(b, m) {
@@ -1026,7 +1033,7 @@
   }
   function saveBillDraft() {
     const v = billDraft; if (!v) return;
-    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = parseFloat(($('#bl_amt').value || '').replace(/[^\d.]/g, ''));
+    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = amtIn($('#bl_amt').value);
     if (!name) { fieldError('#bl_name', 'Give it a name'); return; }
     if (!(amt > 0)) { fieldError('#bl_amt', 'Add the amount'); return; }
     const type = $('#bl_type').value === 'investment' ? 'investment' : 'expense';
@@ -4414,11 +4421,11 @@ Don't add any other actions, questions, fields or headers.`;
       case 'monthbud': openMonthBudget(); break;
       case 'mbtog': if (mbDraft) { mbDraft[el.dataset.k] = !mbDraft[el.dataset.k]; openMonthBudget(true); } break;
       case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'mbsave': { const n = parseFloat((($('#mb_amt') || {}).value || '').replace(/[^\d.]/g, '')); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'mbsave': { const n = amtIn(($('#mb_amt') || {}).value); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'mbrm': setMonthBudget(0); break;
       case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
       case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
-      case 'limsave': { const n = parseFloat((($('#lim_amt') || {}).value || '').replace(/[^\d.]/g, '')); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
+      case 'limsave': { const n = amtIn(($('#lim_amt') || {}).value); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
       case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;
       case 'quicksave': quickSave(); break;

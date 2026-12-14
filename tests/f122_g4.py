@@ -207,6 +207,100 @@ try:
       check('B068 (ask me) deleting it makes Rent due again, no skip', ph.pg.locator('#billsDue [data-act=billlog][data-id=brent]').count() == 1 and not ph.setv().get('billSkips'), (of(ph, 'brent'), ph.text('#needsYou'), ph.setv().get('billSkips')))
       ph.close()
 
+    # B076: Indonesian and Vietnamese homes ("150.000" is Rp150,000): the bill and budget sheets read back their own amounts
+    if want('B076'):
+      for cur, cc, amt in [('IDR', 'id', 150000), ('VND', 'vn', 250000), ('INR', 'in', 1499), ('CHF', 'ch', 1499)]:
+        ents = [ent('h11', '2026-11-05', amt * 16, 'household', 'Listrik', currency=cur), ent('h12', '2026-12-05', amt * 12, 'household', 'Listrik', currency=cur)]
+        ph = Phone(b, ist(2026, 12, 14, 10, 0), ents=ents, extra={'home': cur, 'homeCountry': cc, 'homePack': cc, 'bills': [bill('bx', 'Internet', amt, 'household', 20, '2026-12')], 'monthBudget': {'amount': amt * 20, 'family': False, 'invest': False}})
+        pg = ph.pg; ph.stats('bills')
+        pg.click('[data-act=billopen][data-id=bx]'); pg.wait_for_timeout(250)
+        shown = pg.input_value('#bl_amt'); pg.click('[data-act=billsave]'); pg.wait_for_timeout(300)
+        check(f'B076 {cur}: the bill sheet ("{shown}") saves {amt} unchanged', [x['amount'] for x in ph.setv()['bills']] == [amt], ph.setv()['bills'])
+        pg.click('[data-act=statstab][data-t=budget]'); pg.wait_for_timeout(200)
+        pg.click('#budMonth [data-act=monthbud]'); pg.wait_for_timeout(250)
+        shown = pg.input_value('#mb_amt'); pg.click('[data-act=mbsave]'); pg.wait_for_timeout(300)
+        check(f'B076 {cur}: the monthly budget ("{shown}") stays {amt * 20}', (ph.setv().get('monthBudget') or {}).get('amount') == amt * 20, ph.setv().get('monthBudget'))
+        pg.click('#app [data-act=limit][data-b=household]'); pg.wait_for_timeout(250)
+        chip = pg.locator('[data-act=limfill]').first; ct = chip.inner_text(); chip.click(); pg.wait_for_timeout(100)
+        v = pg.input_value('#lim_amt'); pg.click('[data-act=limsave]'); pg.wait_for_timeout(300)
+        check(f'B076 {cur}: the "{ct}" chip ("{v}") sets Household to {amt * 16}', (ph.setv().get('budgets') or {}).get('household') == amt * 16, ph.setv().get('budgets'))
+        ph.tab('home'); pg.locator('[data-act=limits]').first.click(); pg.wait_for_timeout(250)
+        pg.click('#pickerSheet [data-act=limit][data-b=household]'); pg.wait_for_timeout(250)
+        v = pg.input_value('#lim_amt'); pg.click('[data-act=limsave]'); pg.wait_for_timeout(300)
+        check(f'B076 {cur}: reopening it ("{v}") and Update keeps {amt * 16}', (ph.setv().get('budgets') or {}).get('household') == amt * 16, ph.setv().get('budgets'))
+        ph.close()
+
+    # B077: an "amount changes" bill: the amount typed in its sheet is what "Log it now" logs
+    if want('B077'):
+      bills = [bill('bele', 'Electricity', 1800, 'household', 10, '2026-12', about=True), bill('bgas', 'Gas', 649.5, 'household', 12, '2026-12', about=True)]
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
+      pg = ph.pg
+      tap(ph, '#billsDue [data-act=billopen][data-id=bele]', 300)
+      pg.fill('#bl_amt', '2,345'); pg.click('#pickerSheet [data-act=billlog]'); pg.wait_for_timeout(400)
+      check('B077 typing ₹2,345 and Log it now logs ₹2,345', [x[2] for x in of(ph, 'bele')] == [2345], of(ph, 'bele'))
+      check('B077 …the toast says ₹2,345', 'Logged Electricity, ₹2,345' in ph.text('#toast'), ph.text('#toast'))
+      check('B077 …and the bill keeps ₹1,800', [x['amount'] for x in ph.setv()['bills'] if x['id'] == 'bele'] == [1800], ph.setv()['bills'])
+      tap(ph, '#billsDue [data-act=billopen][data-id=bgas]', 300)
+      pg.click('#pickerSheet [data-act=billlog]'); pg.wait_for_timeout(400)
+      check('B077 not touching the amount logs the bill\'s own ₹649.50', [x[2] for x in of(ph, 'bgas')] == [649.5], of(ph, 'bgas'))
+      ph.close()
+
+    # B060 / B078: a double or triple tap on Log it / Not this month / ✕ acts on one bill only
+    if want('B060'):
+      def multi(ph, sel, n, gap):
+        box = ph.pg.locator(sel).first.bounding_box(); x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        for i in range(n):
+          ph.pg.mouse.click(x, y)
+          if i < n - 1: ph.pg.wait_for_timeout(gap)
+        ph.pg.wait_for_timeout(500)
+      bills = [bill('brent', 'Rent', 18000, 'household', 1, '2026-12'), bill('bnet', 'Netflix', 649, 'personal', 14, '2026-12'),
+               bill('bgym', 'Gym', 2500, 'personal', 10, '2026-12'), bill('bwifi', 'Wifi', 999, 'household', 12, '2026-12')]
+      logged = lambda ph: sorted(e['billId'] for e in ph.entv() if e.get('billId'))
+      for n, gap in [(2, 120), (2, 300), (3, 80)]:
+        ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
+        multi(ph, '#billsDue [data-act=billlog]', n, gap)
+        check(f'B060 Home: {n} taps {gap} ms apart on Log it log one bill', len(logged(ph)) == 1, logged(ph))
+        ph.pg.wait_for_timeout(300)
+        multi(ph, '#billsDue [data-act=billskip]', n, gap)
+        check(f'B060 Home: {n} taps {gap} ms apart on Not this month skip one bill', len(ph.setv().get('billSkips') or {}) == 1, ph.setv().get('billSkips'))
+        ph.close()
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
+      ph.stats('bills')
+      multi(ph, '#billList [data-act=billlog]', 2, 150)
+      check('B060 Stats → Bills: a double tap on Log it logs one bill, and no sheet opens', len(logged(ph)) == 1 and ph.pg.locator('#pickerSheet').count() == 0, logged(ph))
+      ph.pg.wait_for_timeout(300)
+      tap(ph, '#billList [data-act=billlog]', 500)
+      check('B078 a single tap later still logs the next one', len(logged(ph)) == 2, logged(ph))
+      ph.close()
+      ents = [ent(f'{k}{mo}', f'2026-{mo:02d}-0{d}', amt, 'household', t) for mo in (9, 10, 11) for k, t, amt, d in (('m', 'Maid', 4000, 3), ('h', 'Hotstar', 299, 6))]
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), ents=ents)
+      ph.stats('bills')
+      multi(ph, '#billSpots [data-act=billnospot]', 2, 120)
+      check('B078 a double tap on a spotted bill\'s ✕ dismisses only that one', len(ph.setv().get('billNo') or []) == 1 and ph.pg.locator('#billSpots [data-act=billnospot]').count() == 1, ph.setv().get('billNo'))
+      ph.close()
+
+    # B082: deleting a bucket moves its bills with its entries
+    if want('B082'):
+      bills = [bill('bkid', 'School fees', 8000, 'business', 20, '2026-12', sub='Fees'), bill('bnet', 'Netflix', 649, 'personal', 20, '2026-12')]
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
+      pg = ph.pg
+      if not any(x['id'] == 'business' for x in ph.setv()['buckets']): check('B082 (the starter buckets have Work, id business)', False, [x['id'] for x in ph.setv()['buckets']])
+      pg.click('#app [data-act=settings]'); pg.wait_for_timeout(200); pg.click('[data-act=setsec][data-s=buckets]'); pg.wait_for_timeout(300)
+      pg.click('[data-act=editbucket][data-b=business]'); pg.wait_for_timeout(300)
+      pg.click('[data-act=bdelete]'); pg.wait_for_timeout(300)
+      pg.click('#pickerSheet [data-act=bdelto][data-to=personal]'); pg.wait_for_timeout(400)
+      bl = {x['id']: (x['bucket'], x.get('sub')) for x in ph.setv()['bills']}
+      check('B082 School fees moves to Personal with Work\'s things', bl == {'bkid': ('personal', None), 'bnet': ('personal', None)}, bl)
+      tap(ph, '[data-act=undo]', 400)
+      bl = {x['id']: (x['bucket'], x.get('sub')) for x in ph.setv()['bills']}
+      check('B082 Undo puts it back in Work', bl['bkid'] == ('business', 'Fees'), bl)
+      ph.close()
+      # a bill left in a bucket deleted before 1.22 logs into where that bucket's things went
+      ph = Phone(b, ist(2026, 12, 20, 10, 0), extra={'bills': [bill('bkid', 'School fees', 8000, 'gone', 20, '2026-12')], 'redirects': {'gone': 'household'}})
+      tap(ph, '#billsDue [data-act=billlog][data-id=bkid]', 500)
+      check('B082 an old bill in a deleted bucket logs into Household', [e['bucket'] for e in ph.entv() if e.get('billId') == 'bkid'] == ['household'], ph.entv())
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
