@@ -171,6 +171,42 @@ try:
         check(f'B002 ({k}) …and Rent isn\'t due', ph.pg.locator('#billsDue [data-id=brent]').count() == 0)
         ph.close()
 
+    # B068: deleting what "Log it for me" logged keeps it deleted (the month counts as skipped, and that syncs)
+    if want('B068'):
+      def delete(ph, eid):
+        pg = ph.pg; ph.tab('activity')
+        pg.locator(f'#app [data-act=edit][data-id="{eid}"]').first.dispatch_event('click'); pg.wait_for_timeout(300)
+        pg.click('[data-act=delete]'); pg.wait_for_timeout(500)
+      bills = [bill('bnet', 'Netflix', 649, 'personal', 1, '2026-10', auto=True)]
+      ents = [ent('n11', '2026-11-01', 649, 'personal', 'Netflix', billId='bnet')]
+      ph = Phone(b, ist(2026, 12, 5, 9, 0), extra={'bills': bills}, ents=ents)
+      check('B068 5 Dec: December\'s Netflix is logged for her', [x[0] for x in of(ph, 'bnet')] == ['en11', 'bill_bnet_2026-12'], of(ph, 'bnet'))
+      delete(ph, 'bill_bnet_2026-12')
+      check('B068 deleting it marks December as skipped', ph.setv().get('billSkips', {}).get('bnet') == ['2026-12'], ph.setv().get('billSkips'))
+      tap(ph, '#toast [data-act=undo]', 400)
+      check('B068 Undo brings it back and clears the skip', [x[0] for x in of(ph, 'bnet')] == ['en11', 'bill_bnet_2026-12'] and not ph.setv().get('billSkips', {}).get('bnet'), (of(ph, 'bnet'), ph.setv().get('billSkips')))
+      delete(ph, 'bill_bnet_2026-12'); ph.pg.wait_for_timeout(3200)
+      ph.S['posts'].clear()
+      ph.away_and_back(ist(2026, 12, 5, 19, 0))
+      check('B068 back at 19:00 it isn\'t logged again', [x[0] for x in of(ph, 'bnet')] == ['en11'], of(ph, 'bnet'))
+      ph.pg.reload(); ph.pg.wait_for_timeout(1500)
+      check('B068 …nor after a fresh launch', [x[0] for x in of(ph, 'bnet')] == ['en11'], of(ph, 'bnet'))
+      ctx = [p_.get('ctx') for p_ in ph.S['posts'] if p_.get('ctx')]
+      check('B068 the skip goes to the sheet, so the other phone doesn\'t log it either', any((c.get('billSkips') or {}).get('bnet') == ['2026-12'] for c in ctx), ctx[-1:] and ctx[-1].get('billSkips'))
+      ph.close()
+      # the other phone takes the delete and the skip together, and logs nothing
+      pull = {'entries': [], 'ctx': {'setupAt': ms(ist(2026, 12, 5, 19, 0)), 'bills': bills, 'billSkips': {'bnet': ['2026-12']}}}
+      ph = Phone(b, ist(2026, 12, 5, 20, 0), extra={'bills': bills, 'setupAt': 1}, ents=ents, pull=pull)
+      check('B068 the other phone doesn\'t log December\'s Netflix', [x[0] for x in of(ph, 'bnet')] == ['en11'], of(ph, 'bnet'))
+      ph.close()
+      # an "Ask me" bill: deleting what she logged makes it due again, as before
+      bills = [bill('brent', 'Rent', 18000, 'household', 1, '2026-12')]
+      ph = Phone(b, ist(2026, 12, 5, 9, 0), extra={'bills': bills}, ents=[])
+      tap(ph, '#billsDue [data-act=billlog][data-id=brent]', 500)
+      delete(ph, 'bill_brent_2026-12'); ph.tab('home')
+      check('B068 (ask me) deleting it makes Rent due again, no skip', ph.pg.locator('#billsDue [data-act=billlog][data-id=brent]').count() == 1 and not ph.setv().get('billSkips'), (of(ph, 'brent'), ph.text('#needsYou'), ph.setv().get('billSkips')))
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

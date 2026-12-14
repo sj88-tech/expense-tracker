@@ -834,6 +834,18 @@
     return done.length;
   }
   function saveBills(list) { settings.bills = list; touchSetup(); persist(); sync(false); }
+  // 1.22: deleting what "Log it for me" logged counts that month as handled (a skip, which syncs), so it isn't logged again
+  function billDelMarks(ids) {
+    const m0 = todayYmd().slice(0, 7), out = [];
+    for (const b of billsAll()) if (b.auto) for (const m of [m0, shiftMonth(m0, -1)]) { const e = billEntry(b, m); if (e && ids.includes(e.id)) out.push([b, m]); }
+    return out;
+  }
+  function billMarkSkips(marks, on) {
+    if (on) marks = marks.filter(([b, m]) => !billEntry(b, m) && !billSkipped(b, m)); if (!marks.length) return marks;
+    const sk = settings.billSkips = Object.assign({}, settings.billSkips);
+    for (const [b, m] of marks) sk[b.id] = on ? [...new Set((sk[b.id] || []).concat([m]))].slice(-24) : (sk[b.id] || []).filter(x => x !== m);
+    touchSetup(); return marks;
+  }
 
   // the same amount at about the same time of the month, three months running: worth offering as a bill
   function spottedBills() {
@@ -3071,8 +3083,10 @@
     const copy = JSON.parse(JSON.stringify(old));
     const linked = old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== id && (x.type === 'lent' || x.type === 'borrowed')).map(x => JSON.parse(JSON.stringify(x))) : [];
     undoSpot = { date: old.date, title: old.title || bucketInfo(old.bucket).label };
+    const marks = billDelMarks([id]);
     removeEntry(id); for (const x of linked) removeEntry(x.id);
-    const restore = () => { upsert(copy); linked.forEach(upsert); };
+    const skips = billMarkSkips(marks, true);
+    const restore = () => { upsert(copy); linked.forEach(upsert); billMarkSkips(skips, false); };
     const joined = delRun && undoFn === delRun.fn && strip && Date.now() < delRun.until;
     const fns = joined ? delRun.fns.concat(restore) : [restore], n = joined ? delRun.n + 1 : 1;
     const fn = () => fns.forEach(f => f());
@@ -3102,8 +3116,10 @@
       for (const x of [old].concat(linked)) if (!gone.some(g => g.id === x.id)) gone.push(JSON.parse(JSON.stringify(x)));
     }
     if (!gone.length) { endSelect(); return; }
+    const marks = billDelMarks(gone.map(g => g.id));
     for (const g of gone) removeEntry(g.id);
-    setUndo(() => gone.forEach(upsert)); delRun = null;
+    const skips = billMarkSkips(marks, true);
+    setUndo(() => { gone.forEach(upsert); billMarkSkips(skips, false); }); delRun = null;
     const n = ids.filter(id => gone.some(g => g.id === id)).length;
     undoSpot = { date: sortDesc(gone.slice())[0].date };
     selIds = null; document.body.classList.remove('selecting'); { const b = $('#selbar'); if (b) b.remove(); }
