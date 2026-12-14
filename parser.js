@@ -580,6 +580,11 @@
       const p = who && r[0] === 'family' && famPeople().find(x => x.name.toLowerCase() === who && !/allowance$/i.test(x.sub));
       if (p) r[1] = p.sub;
     }
+    // 1.22: a new-layout phone (Personal has Commute) with Travel unticked: a flight, stay, visa, train or trip offers "Add Travel" (meanwhile Commute, L359)
+    if (!r.missing && rawA[0] === 'personal' && rawA[1] === 'Travel' && !bucketById('travel') && !bucketById('famtravel')) {
+      const pb = bucketById('personal');
+      if (pb && pb.aliases && pb.aliases.Travel && (R.flight.test(t) || R.stay.test(t) || R.visa.test(t) || R.trip.test(t) || (R.train.test(t) && !/\blocal train|\bmetro\b|\bmrt\b/.test(t)))) r.missing = 'travel';
+    }
     // someone from your Family bucket (other than the built-in Mom/Dad rules)
     const fp = famPersonIn(t);
     if (fp && !BUILTIN_FAM[fp.name.toLowerCase()]) {

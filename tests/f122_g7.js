@@ -29,4 +29,26 @@ XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']));
   check('B104 at an India home "grab 12" still asks about Singapore (L081)', d.away && /Singapore/.test(d.away.country), d.away);
 }
 
+/* ---------- B111: with Travel unticked in setup, a flight or a hotel offers "Add Travel" ---------- */
+{
+  XT.setRegions(['in']);
+  const ctx = { homeCountry: 'in', currency: 'INR', dollar: 'USD', homePack: 'in', tripPack: null, onTrip: false, incomeSources: ['Salary'], people: [] };
+  XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']).filter(b => b.id !== 'travel'));
+  for (const n of ['flight to goa 6000', 'hotel in goa 4000', 'visa fees 3000', 'train to pune 800']) {
+    const d = XT.parseText(n, ctx);
+    check(`B111 no Travel bucket: "${n}" offers Add Travel (meanwhile ${d.bucket} · ${d.sub}, L359)`, d.missing === 'travel' && d.bucket === 'personal', { b: d.bucket, s: d.sub, m: d.missing });
+  }
+  for (const n of ['uber 300', 'metro 40', 'coffee 200']) {
+    const d = XT.parseText(n, ctx);
+    check(`B111 …"${n}" doesn't`, !d.missing, { b: d.bucket, s: d.sub, m: d.missing });
+  }
+  // an old phone (Personal has its own Travel sub, no Fam Travel) keeps L359 as it was
+  XT.setBuckets(XT.DEFAULT_BUCKETS.filter(b => b.id !== 'famtravel'));
+  const o = XT.parseText('flight to goa 6000', ctx);
+  check('B111 an old-layout phone with no Fam Travel: flight still Personal · Travel, no offer', o.bucket === 'personal' && o.sub === 'Travel' && !o.missing, { b: o.bucket, s: o.sub, m: o.missing });
+  XT.setBuckets(XT.STARTER_BUCKETS(['Rahul']));
+  const n = XT.parseText('flight to goa 6000', ctx);
+  check('B111 with Travel: flight goes to Travel · Flights, no offer', n.bucket === 'travel' && n.sub === 'Flights' && !n.missing, { b: n.bucket, s: n.sub, m: n.missing });
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);

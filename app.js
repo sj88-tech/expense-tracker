@@ -2655,7 +2655,7 @@
       ${d.pieces ? `<button class="mone" data-act="groupsplit" style="justify-content:center;width:100%;margin-top:6px">Make it ${d.pieces.length} entries</button>` : ''}
       ${d.splitN && !(splitState(d) || {}).ok ? splitEditor(d) : ''}
       ${d.choices ? `<div class="small" style="color:var(--warn);margin-top:12px">Which one is it?</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${d.choices.map((c, i) => { const cb = bucketInfo(c.bucket); return `<button class="btn ghost" data-act="pickchoice" data-i="${i}" style="flex:1;min-height:40px;font-size:13px;padding:8px 10px"><span class="dot" style="background:${cb.color}"></span> ${esc(cb.label)}${c.sub ? ' · ' + esc(c.sub) : ''}</button>`; }).join('')}</div>` : ''}
-      ${d.missing ? (() => { const lbl = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
+      ${d.missing ? (() => { const lbl = (d.missing === 'travel' ? window.XT.TRAVEL_BUCKET : window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing)).label; const med = /Medical$/.test(lbl); return `<div class="small" style="color:${med ? 'var(--muted)' : 'var(--warn)'};margin-top:12px;line-height:1.5">${med ? `Want <b style="color:var(--text)">${esc(lbl.replace(/'s Medical$/, ''))}’s</b> medical costs in their own bucket?` : `This looks like <b>${esc(lbl)}</b>, but that isn't one of your buckets.`}</div><button class="btn ghost" data-act="addmissing" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(lbl)}</button>`; })() : ''}
       ${d.offerMed && d.bucket === 'family' && !d.missing ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Want <b style="color:var(--text)">${esc(d.offerMed)}’s</b> medical costs in their own bucket?</div><button class="btn ghost" data-act="addmed" data-n="${esc(d.offerMed)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerMed)}’s Medical</button>` : ''}
       ${d.offerPerson && d.bucket !== 'family' && !d.missing && !d.choices && d.type === 'expense' ? `<div class="small muted" style="margin-top:12px;line-height:1.5">Is <b style="color:var(--text)">${esc(d.offerPerson)}</b> someone you send money to?</div><button class="btn ghost" data-act="addperson" data-n="${esc(d.offerPerson)}" style="margin-top:8px;min-height:40px;font-size:13px">Add ${esc(d.offerPerson)} to Family</button>` : ''}
       <div class="row" style="margin-top:14px;gap:8px">
@@ -4536,9 +4536,9 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'addmissing': {
         const d = quickDraft || draft; if (!d || !d.missing) break;
-        const def = window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing);
+        const def = d.missing === 'travel' ? window.XT.TRAVEL_BUCKET : window.XT.DEFAULT_BUCKETS.find(b => b.id === d.missing); // 1.22: Travel can be offered too (B111)
         if (def && settings.redirects) { delete settings.redirects[def.id]; window.XT.setRedirects(settings.redirects); }
-        if (def && !bucketById(def.id)) { const mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(def))); saveBuckets(); }
+        if (def && !bucketById(def.id)) { const pi = BUCKETS.findIndex(b => b.id === 'personal'), mi = BUCKETS.findIndex(b => b.id === 'misc'); BUCKETS.splice(def.id === 'travel' && pi >= 0 ? pi + 1 : mi < 0 ? BUCKETS.length : mi, 0, JSON.parse(JSON.stringify(def))); saveBuckets(); }
         if (quickDraft === d) showQuickPreview(); else { const re = buildDraft(d.raw || ''); d.bucket = re.bucket; d.sub = re.sub; d.missing = null; openReview(); }
         toast('Added ' + (def ? def.label : 'bucket'));
         break;

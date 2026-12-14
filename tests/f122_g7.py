@@ -317,6 +317,22 @@ try:
       check('B109 …and closed when she folds it shut', not pg.evaluate("document.querySelector('#sheetBox').open"))
       c.close()
 
+    # ---------- B111: with Travel unticked in setup, a flight offers "Add Travel", which puts Travel back after Personal ----------
+    if run('B111'):
+      c, pg, S = phone()
+      nb = [x for x in pg.evaluate("XT.STARTER_BUCKETS(['Rahul'])") if x['id'] != 'travel']
+      c.close()
+      c, pg, S = phone(extra={'buckets': nb})
+      say(pg, 'flight to goa 6000', save=False)
+      btn = pg.locator('[data-act=addmissing]')
+      check('B111 "flight to goa 6000" with no Travel bucket offers "Add Travel"', btn.count() == 1 and 'Add Travel' in btn.inner_text(), pg.inner_text('#layer')[:400])
+      btn.click(); pg.wait_for_timeout(400)
+      ids = [x['id'] for x in setv(pg)['buckets']]
+      check('B111 …tapping it adds Travel right after Personal', ids[:2] == ['personal', 'travel'], ids)
+      pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300); e = lastE(pg)
+      check('B111 …and the flight is saved in Travel · Flights', (e['bucket'], e['sub']) == ('travel', 'Flights'), (e['bucket'], e['sub']))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
