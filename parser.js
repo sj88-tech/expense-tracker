@@ -138,6 +138,7 @@
       const w = toks[i], next = toks[i + 1];
       if (w in NUMW) { cur += NUMW[w]; active = true; }
       else if (w === 'a' && next && (next === 'hundred' || next in BIG)) { cur += 1; active = true; }
+      else if (!active && /^(hundred|thousand|lakhs?|lacs?|crores?|million)$/.test(w)) { if (w === 'hundred') cur = 100; else total = BIG[w]; active = true; } // 1.22: "paid hundred", "thousand two hundred"
       else if (w === 'half' && active) { cur += 0.5; }
       else if (w === 'hundred' && active) { cur = (cur || 1) * 100; }
       else if (w in BIG && active) { total += (cur || 1) * BIG[w]; cur = 0; }

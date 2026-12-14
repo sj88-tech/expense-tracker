@@ -47,5 +47,12 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   check('B033 "bus 23 fare 40" still 40 "Bus fare" (L013)', d.amount === 40 && d.title === 'Bus fare', pick(d));
 }
 
+/* ---------- B034: a bare "hundred" or "thousand" is 100 or 1000 ---------- */
+{
+  const cases = [['auto for hundred', 100], ['paid hundred for parking', 100], ['thousand for groceries', 1000], ['cab for hundred fifty', 150],
+    ['dinner thousand two hundred', 1200], ['a hundred for parking', 100], ['two thousand five hundred for shoes', 2500], ['lunch three hundred', 300]];
+  for (const [t, a] of cases) { const d = P(t); check('B034 "' + t + '": ' + a, d.amount === a, pick(d)); }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);
