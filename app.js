@@ -4696,12 +4696,12 @@ Don't add any other actions, questions, fields or headers.`;
       case 'saveurl': {
         const v = ($('#sheetUrl').value || '').trim();
         if (v && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v)) { fieldError('#sheetUrl', 'That doesn’t look like an Apps Script web app link'); break; }
+        if (!v) { if (settings.sheetUrl) try { localStorage.removeItem('xt_seen'); } catch (_) {} settings.sheetUrl = ''; persist(); openSettings(); break; }
+        busy(el, 'Testing…');
+        const ok = await testUrl(v); // 1.22: test first, so a link that doesn't work never replaces the one that does
+        if (!ok) { busyDone(el, null, 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.'); break; }
         if (settings.sheetUrl !== v) try { localStorage.removeItem('xt_seen'); } catch (_) {}
         settings.sheetUrl = v; persist();
-        if (!v) { openSettings(); break; }
-        busy(el, 'Testing…');
-        const ok = await testUrl(v);
-        if (!ok) { busyDone(el, null, 'Couldn’t reach the sheet. Check the link and that access is “Anyone”.'); break; }
         busyDone(el); await sync(false);
         openSettings(); snack('Connected to your sheet'); break;
       }

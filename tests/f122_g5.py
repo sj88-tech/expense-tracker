@@ -58,6 +58,7 @@ class Sheet:
       except Exception: body = {}
     self.log.append((kind, body))
     mode = (self.pullmode if kind == 'pull' else self.getmode if kind == 'get' else None) or self.mode
+    if 'BADLINK' in u: mode = '404'
     if mode == 'down': return r.abort('internetdisconnected')
     if mode == '404': return r.fulfill(status=404, headers={'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*'}, body='<html>Not found</html>')
     if mode == 'html': return r.fulfill(status=200, headers={'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*'}, body='<html><body>Sorry, unable to open the file at this time.</body></html>')
@@ -194,6 +195,24 @@ try:
       pa.reload(); pa.wait_for_timeout(900); wait_for(pa, qempty)
       check('B066 a real unsent edit here still wins (L290)', sh.rows.get('e1', {}).get('amount') == 700, sh.rows.get('e1'))
       A.close()
+
+    # ---------- B071: a sheet link that fails the test doesn't replace the working one ----------
+    if want('B071'):
+      sh = Sheet(); base = [ent('e1', 1, 500, 'personal', 'Lunch')]; sh.rows['e1'] = dict(base[0])
+      c, pg = phone(sh, entries=base, extra_ls={'xt_seen': ['e1']}); wait_for(pg, qempty)
+      settings_sec(pg, 'sheet')
+      pg.fill('#sheetUrl', 'https://script.google.com/macros/s/AKfycbBADLINK/exec'); pg.click('#layer [data-act=saveurl]'); pg.wait_for_timeout(1200)
+      check('B071 a mistyped link says it couldn\'t reach the sheet', 'Couldn’t reach the sheet' in pg.inner_text('#layer'))
+      check('B071 …and the working link stays', S(pg).get('sheetUrl') == SHEET, S(pg).get('sheetUrl'))
+      check('B071 …and xt_seen is kept', SEEN(pg) == ['e1'], SEEN(pg))
+      say(pg, 'chai 40'); wait_for(pg, qempty)
+      check('B071 the next note still reaches the working sheet', any((r.get('title') or '').lower().startswith('chai') for r in sh.rows.values()), list(sh.rows))
+      pg.reload(); pg.wait_for_timeout(800); settings_sec(pg, 'sheet')
+      check('B071 after a reload the link box shows the working link', pg.input_value('#sheetUrl') == SHEET, pg.input_value('#sheetUrl'))
+      # a working new link still replaces the old one
+      NEW = SHEET.replace('TESTSHEET', 'NEWSHEET'); pg.fill('#sheetUrl', NEW); pg.click('#layer [data-act=saveurl]'); pg.wait_for_timeout(1500)
+      check('B071 a working new link is saved', S(pg).get('sheetUrl') == NEW, S(pg).get('sheetUrl'))
+      c.close()
 
     check('no page errors', not errs, errs)
     b.close()
