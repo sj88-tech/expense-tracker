@@ -986,7 +986,7 @@
     const bm = billMonth(b), s = billState(b, bm), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
     return `<div class="item billrow" data-act="billopen" data-id="${esc(b.id)}" role="button" tabindex="0" style="cursor:pointer${due ? ';background:#1C1912' : ''}"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
       <div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(BILL_EVERY[b.every || 1])}${b.auto ? ' · logs itself' : ''}${b.type === 'investment' ? ' · not spending' : ''}</div></div>
-      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="billlog" data-id="${esc(b.id)}" data-m="${bm}">Log it</button>` : ''}</div>`;
+      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}" data-m="${bm}">Log it</button>` : ''}</div>`;
   }
   function viewBills() {
     const m = todayYmd().slice(0, 7), all = billsAll().slice();
