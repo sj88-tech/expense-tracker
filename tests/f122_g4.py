@@ -302,6 +302,25 @@ try:
       check('B082 an old bill in a deleted bucket logs into Household', [e['bucket'] for e in ph.entv() if e.get('billId') == 'bkid'] == ['household'], ph.entv())
       ph.close()
 
+    # B070: restoring a backup file brings back skipped bill months (and spotted bills you said no to)
+    if want('B070'):
+      bk = {'app': 'sterling', 'entries': [ent('t1', '2026-11-20', 100, 'personal', 'Tea')], 'learn': {},
+            'settings': {'bills': [bill('bgym', 'Gym', 2500, 'personal', 1, '2026-10', auto=True), bill('bnet', 'Netflix', 649, 'personal', 5, '2026-10')],
+                         'billSkips': {'bgym': ['2026-12'], 'bnet': ['2026-11', '2026-12'], 'junk': 'x'}, 'billNo': ['maid']}}
+      f = os.path.join(os.environ.get('TEMP', '.'), 'sterling_f122g4_backup.json'); open(f, 'w', encoding='utf-8').write(json.dumps(bk))
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'billSkips': {'bgym': ['2026-11']}, 'billNo': ['hotstar']}, sheet=False)
+      pg = ph.pg
+      pg.click('#app [data-act=settings]'); pg.click('[data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(200)
+      pg.set_input_files('#restore', f); pg.wait_for_timeout(700)
+      sk = ph.setv().get('billSkips') or {}
+      check('B070 the skipped months come back with the bills (and the phone keeps its own)', sk.get('bgym') == ['2026-11', '2026-12'] and sk.get('bnet') == ['2026-11', '2026-12'] and 'junk' not in sk, sk)
+      check('B070 …and the spotted bills you said no to', sorted(ph.setv().get('billNo') or []) == ['hotstar', 'maid'], ph.setv().get('billNo'))
+      ph.pg.reload(); ph.pg.wait_for_timeout(1500)
+      check('B070 opening the app again doesn\'t log the skipped Gym', of(ph, 'bgym') == [], of(ph, 'bgym'))
+      ph.closeL(); ph.tab('home')
+      check('B070 …and Netflix isn\'t due on Home', ph.pg.locator('#billsDue [data-id=bnet]').count() == 0, ph.text('#billsDue'))
+      ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

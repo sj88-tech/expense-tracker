@@ -4920,6 +4920,9 @@ Don't add any other actions, questions, fields or headers.`;
           const jm = j.settings.monthBudget; if (jm && Number(jm.amount) > 0 && !(MB().amount > 0)) settings.monthBudget = { amount: Number(jm.amount), family: !!jm.family, invest: !!jm.invest };
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
           { const have = new Set(billsAll().map(b => b.id)); const add = (cleanBills(j.settings.bills) || []).filter(b => !have.has(b.id)); if (add.length) { settings.bills = billsAll().concat(add); touchSetup(); } }
+          // 1.22: and the months you skipped (so a skipped bill isn't logged), and the spotted bills you said no to
+          { const js = j.settings.billSkips; if (js && typeof js === 'object') { const o = Object.assign({}, settings.billSkips); for (const [k, v] of Object.entries(js)) if (Array.isArray(v)) { const id = String(k).slice(0, 24); o[id] = [...new Set((o[id] || []).concat(v.filter(x => /^\d{4}-\d{2}$/.test(x))))].sort().slice(-24); } settings.billSkips = o; touchSetup(); } }
+          if (Array.isArray(j.settings.billNo)) settings.billNo = [...new Set((settings.billNo || []).concat(j.settings.billNo.filter(x => typeof x === 'string').map(x => x.slice(0, 60))))].slice(-60);
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         if (layer && layer.kind === 'setup') {
