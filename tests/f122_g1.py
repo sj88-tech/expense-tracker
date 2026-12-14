@@ -138,6 +138,15 @@ try:
       check(f'T01 "{t}" is saved as "Lunch" on {d5}', e.get('title') == 'Lunch' and e.get('date') == d5 and 'March lunch' not in card and 'Lunch March' not in card, (e, card[:120]))
     c.close()
 
+    # B008: "SIP 5000 on the 20th har mahine" makes a bill and an entry called "SIP" (L197), not "SIP mahine"
+    c, pg = phone()
+    for t, name, day in [('SIP 5000 on the 20th har mahine', 'SIP', 20), ('gym 2500 on the 5th har saal', 'Gym', 5)]:
+      card = say(pg, t); e = last(pg)
+      bills = pg.evaluate('JSON.parse(localStorage.xt_settings).bills||[]')
+      check(f'B008 "{t}": entry and bill are "{name}"', e.get('title') == name and any(x.get('name') == name and x.get('day') == day for x in bills), (e.get('title'), bills, card[:120]))
+      close_all(pg)
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

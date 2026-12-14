@@ -748,7 +748,7 @@
   function stripBillWords(title) {
     let x = String(title || '');
     for (const [, rx] of BILL_RX) x = x.replace(new RegExp(rx.source, 'gi'), ' ');
-    x = x.replace(/\b(?:of\s+every|due|on\s+the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b/gi, ' ').replace(/\b(?:months?|years?)\s*$/i, '').replace(/\s+/g, ' ').trim();
+    x = x.replace(/\b(?:of\s+every|due|on\s+the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b/gi, ' ').replace(/\b(?:months?|years?|(?:teen\s+)?mahin[ae]|saal)\s*$/i, '').replace(/\s+/g, ' ').trim();
     return x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
   }
   // the box on the check card (and under a row of a list): add it to your bills, or just log this one
