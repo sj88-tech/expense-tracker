@@ -707,10 +707,15 @@
     }
 
     const chips = [['all', 'All'], ['spend', 'Spend'], ['income', 'Income'], ['loans', 'Loans'], ['invest', 'Invest']].map(([k, l]) => `<button class="${ui.actFilter === k ? 'on' : ''}" data-act="filter" data-f="${k}">${l}</button>`).join('');
-    const body = Object.keys(groups).map(d => {
+    // 1.22: a big list (a search's first letter, a year) draws whole days up to about 200 rows; "Show more" draws the next ones
+    const limKey = [q, ui.actTrip, rg ? rg.from + rg.to : '', ui.actFilter, ui.actDay, m].join('|');
+    if (ui.actLimKey !== limKey) { ui.actLimKey = limKey; ui.actLimit = 200; }
+    let drawn = 0;
+    const days = Object.keys(groups).filter(d => { if (drawn >= ui.actLimit) return false; drawn += groups[d].length; return true; });
+    const body = days.map(d => {
       const sp = groups[d].reduce((s, e) => s + effect(e).spend, 0);
       return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${dayTot(sp)}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
-    }).join('');
+    }).join('') + (list.length > drawn ? `<button class="btn ghost" data-act="actmore" style="margin-top:4px">Show more · ${(list.length - drawn).toLocaleString('en-IN')} left</button>` : '');
 
     actList = { list, label: q ? 'search' : trip ? (trip.name || trip.country) : rg ? rg.label : monthLabel(m), month: !q && !trip && !rg && !ui.actDay ? m : null, from: !q && !trip ? (ui.actDay || (rg ? rg.from : m + '-01')) : null, to: !q && !trip ? (ui.actDay || (rg ? rg.to : (isCurrent ? todayYmd() : `${m}-${String(daysIn(m)).padStart(2, '0')}`))) : null, filter: ui.actFilter };
     return `<div class="col">
@@ -4603,6 +4608,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'sbucket': ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); break;
       case 'bopen': ui.statsPeriod = 'month'; ui.month = todayYmd().slice(0, 7); ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); window.scrollTo(0, 0); break;
       case 'selon': startSelect(null); break;
+      case 'actmore': ui.actLimit = (ui.actLimit || 200) + 400; render(); break;
       case 'selx': endSelect(); break;
       case 'selall': { const all = selVisible(); const every = all.length && all.every(id => selIds && selIds.has(id)); selIds = new Set(every ? [] : all); selRefresh(); break; }
       case 'seldel': if (selIds && selIds.size) deleteMany([...selIds]); break;

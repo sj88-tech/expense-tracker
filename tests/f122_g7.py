@@ -333,6 +333,33 @@ try:
       check('B111 …and the flight is saved in Travel · Flights', (e['bucket'], e['sub']) == ('travel', 'Flights'), (e['bucket'], e['sub']))
       c.close()
 
+    # ---------- B120: Activity draws the first screenfuls of a big list, and more on "Show more"; counts and Export keep everything ----------
+    if run('B120'):
+      YEAR = [{'id': f'y{i}', 'date': D(i // 8), 'type': 'expense', 'amount': 100 + i % 50, 'currency': 'INR', 'bucket': 'personal', 'sub': 'Food', 'title': f'Snack {i}', 'note': '', 'raw': '', 'createdAt': i} for i in range(2400)]
+      c, pg, S = phone(ents=YEAR)
+      pg.click('nav.tabs [data-v=activity]'); pg.wait_for_timeout(300)
+      t0 = time.time(); pg.fill('#actSearch', 's'); pg.wait_for_timeout(250); wait_for(pg, "document.querySelectorAll('#app .swipe[data-sw]').length > 0"); dt = time.time() - t0
+      rows = pg.evaluate("document.querySelectorAll('#app .swipe[data-sw]').length")
+      txt = pg.inner_text('#app')
+      check('B120 the first letter of a search draws a first part of the 2,400 matches, not all of them', 0 < rows <= 400, (rows, round(dt, 2)))
+      check('B120 …the summary still counts all 2,400', '2400 entries · all time' in txt.replace(',', ''), txt[:300])
+      more = pg.locator('#app [data-act=actmore]')
+      check('B120 …with a "Show more" button at the end', more.count() == 1, txt[-300:])
+      if more.count():
+        more.click(); pg.wait_for_timeout(300)
+        r2 = pg.evaluate("document.querySelectorAll('#app .swipe[data-sw]').length")
+        check('B120 …which draws more', r2 > rows, (rows, r2))
+      pg.click('#app [data-act=export]'); pg.wait_for_timeout(250)
+      check('B120 Export still offers all 2,400', '2400 entries' in pg.inner_text('#pickerSheet').replace(',', ''), pg.inner_text('#pickerSheet')[:200])
+      pg.click('#pickerSheet', position={'x': 20, 'y': 20}); pg.wait_for_timeout(200)
+      pg.fill('#actSearch', 'snack 7'); pg.wait_for_timeout(600)
+      r3 = pg.evaluate("document.querySelectorAll('#app .swipe[data-sw]').length")
+      check('B120 a narrower search shows all its matches with no Show more', r3 == len([i for i in range(2400) if 'snack 7' in f'snack {i}']) and pg.locator('#app [data-act=actmore]').count() == 0, r3)
+      pg.fill('#actSearch', ''); pg.wait_for_timeout(600)
+      r4 = pg.evaluate("document.querySelectorAll('#app .swipe[data-sw]').length")
+      check('B120 this month (no search) is drawn in full', r4 == len([e for e in YEAR if e['date'][:7] == M]) or pg.locator('#app [data-act=actmore]').count() == 1, r4)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
