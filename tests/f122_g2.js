@@ -52,5 +52,12 @@ for (const [t, want] of [['movie 600 popcorn 300', 900], ['coffee 300 cake 200',
   for (const [t, a] of [['300 to 400 for dinner', 1], ['uber 250 to office', 1], ['bus 23 fare 40', 1], ['2 coffees 300', 1], ['coffee 300 or 400', 1]]) ck(`B026 "${t}" stays one entry`, M(t).length === a, list(t));
 }
 
+/* ---------- B027: income said with a spend that has no verb keeps the spend ---------- */
+for (const [t, want] of [['salary 85000 and coffee 200', 'income 85000|expense 200'], ['salary 85000, rent 25000', 'income 85000|expense 25000'], ['rent 25000 and salary 85000', 'expense 25000|income 85000'], ['northwind paid 50000 and lunch 300', 'income 50000|expense 300']]) {
+  const got = M(t).map(d => d.type + ' ' + d.amount).join('|');
+  ck(`B027 "${t}" = ${want}`, got === want, got);
+}
+for (const t of ['salary 50000 and 5000 tax', 'lent rahul 500 and cab 200']) ck(`B027 "${t}" still one entry (L021, L026)`, M(t).length === 1, list(t));
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
