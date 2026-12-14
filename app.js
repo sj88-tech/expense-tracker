@@ -108,7 +108,9 @@
   function activeRegions() { const out = [settings.homePack || 'in']; const t = activeTrip(); if (tripPack(t)) out.push(tripPack(t)); return [...new Set(out)]; }
   function activeTrip() { return settings.trip && settings.trip.id ? settings.trip : null; }
   function tripFor(date) { const t = activeTrip(); return t && date >= t.start && (!t.end || date <= t.end || date <= todayYmd()) ? t.id : null; }
-  const kfmt = n => { const a = Math.abs(n); const s = a >= 1e5 ? (a / 1e5).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + 'L' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
+  // short numbers: lakh (L) only for rupee homes that count in lakh; everyone else gets k, M and B (1.22)
+  const kfmt = n => { const a = Math.abs(n), sh = (d, u) => (a / d).toFixed(a >= d * 10 ? 0 : 1).replace(/\.0$/, '') + u; const lakh = ['INR', 'NPR', 'PKR', 'BDT'].includes(HOME());
+    const s = lakh && a >= 1e5 ? sh(1e5, 'L') : !lakh && a >= 1e9 ? sh(1e9, 'B') : !lakh && a >= 1e6 ? sh(1e6, 'M') : a >= 1e3 ? sh(1e3, 'k') : String(Math.round(a)); return (n < 0 ? '−' : '') + s; };
   const todayYmd = () => ymd(new Date());
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const monthLabel = m => { const [y, mo] = m.split('-').map(Number); return MONTHS[mo - 1] + ' ' + y; };

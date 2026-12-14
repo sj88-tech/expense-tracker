@@ -200,6 +200,16 @@ try:
     check('B022 JPY home: People shows whole yen', '.33' not in ppl and '.34' not in ppl, ppl[:300])
     c.close()
 
+    # B061 / B113: short numbers use lakh (L) only for rupee homes; yen, rupiah and dollar homes get k / M
+    for home, country, tz, ents_, want, bad in [('JPY', 'jp', 'Asia/Tokyo', [ent('j1', 3, 1200, 'food', 'Ramen'), ent('j2', 4, 35000, 'personal', 'Shinkansen'), ent('j3', 5, 180000, 'household', 'Rent')], '216k', 'L'),
+                                                ('IDR', 'id', 'Asia/Jakarta', [ent('d1', 3, 45000000, 'household', 'Rent'), ent('d2', 4, 1500000, 'food', 'Dinner')], '47M', 'L'),
+                                                ('USD', 'us', 'America/New_York', [ent('u1', 3, 150000, 'personal', 'Car')], '150k', 'L'),
+                                                ('INR', 'in', 'Asia/Kolkata', [ent('r1', 3, 180000, 'household', 'Rent')], '1.8L', None)]:
+      c, pg = phone(home=home, country=country, pack=country, tz=tz, ents=ents_)
+      tab(pg, 'stats'); dn = flatT(pg.inner_text('.donut')) if pg.locator('.donut').count() else ''
+      check(f'B061/B113 {home} home: Stats donut says {want}' + (f' and no {bad}' if bad else ''), want in dn and (not bad or bad not in dn), dn)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
