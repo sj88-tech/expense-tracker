@@ -48,8 +48,22 @@ Say "yesterday", "last Friday" or "on the 5th" to set the date. Whenever you cha
 ## Scan a bill (optional, needs Gemini)
 Connect Gemini in **⚙ Settings → Gemini**. The screen walks you through it in 4 steps. Then tap **Scan bill** on Home and take a photo or pick one. Gemini reads the total, shop and date and picks the bucket. You check it, then save. Photos aren't kept anywhere.
 
+## Home
+The top card shows what you've spent this month, with **On track**, **Heading over** or **Over budget** beside it once you've set a monthly budget (from the 5th). Under it: **Earned**, **Owed to you** (only when someone owes you) and **Net balance**, which is earned − spent (and − invested, if your monthly budget counts investments). Tap the budget bar to open Stats → Budgets. **Needs you** appears right under the card only when something does: a bill due, Siri notes, a backup, last month's recap. Under **This month**, buckets with a budget show a coloured bar; buckets without one show a grey bar and their share of your spending.
+
 ## Monthly limits
 Tap any bucket under **This month** on Home to set, change or remove its limit. During the first week of each month a card on Home opens last month's recap.
+
+## Budgets and bills (Stats)
+Stats has three tabs: **Spending**, **Budgets** and **Bills**, and it remembers the last one you opened.
+- **Budgets** shows what's left of your monthly budget, bills still to come, and "at this rate": where the month is heading if you keep spending like this. Bills and big one-offs (a fifth of the budget or more) count once, not towards your daily pace. Sterling waits until the 5th before reading your pace. Bucket budgets get the same line.
+- **Bills** are things you pay again and again (rent, Netflix, an SIP, insurance). Add one with **+ Add a bill**, or just say it: "Netflix 649 every month", "rent 18000 on the 1st of every month", "SIP 5000 har mahine". On the day, Home shows **Log it** (or **Not this month**). Choose **Log it for me** only for fixed amounts. Bills travel with your sheet and backups like budgets do.
+
+## Activity: dates and export
+Tap the calendar button next to the month to see the last 3 months, this year or dates you pick. **Export** covers exactly what Activity shows, in your home money: a **PDF summary** (totals, spending by bucket, budgets for a single month, your biggest spends, then every entry) or a **spreadsheet** (CSV). Both are made on your phone; nothing is sent anywhere.
+
+## Getting around
+Swipe in from the left edge to go back on any screen with a back arrow (not while logging something). The settings gear is on every tab.
 
 ## Siri
 Say “Hey Siri, Sterling” and what you spent. A shortcut sends your words to your own sheet script, which keeps them unsaved until Sterling syncs; then they open on Speak, sorted, for you to check and save (or wait on Home). Set it up in **Settings → Siri**, which shows the shortcut description to paste into the Shortcuts app.

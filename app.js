@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.20';
+  const VERSION = '1.21';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -148,6 +148,8 @@
     travel: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>'
   };
   // icons you can pick for a bucket (1.17)
+  const statsTab = () => { const t = ui.statsTab || (() => { try { return localStorage.getItem('xt_statstab'); } catch (_) { return null; } })(); return ['spend', 'budget', 'bills'].includes(t) ? t : 'spend'; };
+  const gearBtn = () => `<button class="iconbtn gearbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button>`;
   const ICONS = {
     person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', plane: '<path d="M2 16l20-8-4 10-6-3-3 5v-6z"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>', gift: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/>',
     bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 0-3 3-3 7h3v11"/>', coffee: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M8 3v3M12 3v3"/>', car: '<path d="M3 14l2-6h14l2 6v5H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
@@ -221,12 +223,14 @@
 
   /* ================= ui state ================= */
   const ui = { view: 'home', month: todayYmd().slice(0, 7), actMode: 'list', actDay: null, actFilter: 'all', statsPeriod: 'month', statsYear: new Date().getFullYear(), statsBucket: null };
+  let wnArmed = false, wnQueued = false; // 1.21: What's new may show later, back on Home
   let layer = null; // {kind:'capture'|'review'|'picker'|'person'|'settings'}
   let draft = null; let editingId = null; let parsedCat = null; let deleteArmed = false;
 
   /* ================= rendering: shell ================= */
   function render() {
     const app = $('#app');
+    if (wnArmed && !wnQueued && !layer && ui.view === 'home') { wnQueued = true; setTimeout(() => { wnQueued = false; if (!layer && ui.view === 'home' && !$('#pickerSheet') && !selIds) maybeWhatsNew(); }, 600); }
     if (ui.view === 'home') app.innerHTML = viewHome();
     else if (ui.view === 'activity') app.innerHTML = viewActivity();
     else if (ui.view === 'stats') app.innerHTML = viewStats();
@@ -289,17 +293,18 @@
     const others = BUCKETS.filter(b => !(Number(budgets[b.id]) > 0) && byB[b.id] && byB[b.id].total > 0).sort((a, b) => byB[b.id].total - byB[a.id].total);
     const pad = BUCKETS.filter(b => !withLimit.includes(b) && !others.includes(b)); // early in the month, still offer a few to set limits on
     const shown = withLimit.concat(others, pad).slice(0, Math.max(3, withLimit.length + Math.min(others.length, 3)));
-    const maxSpent = Math.max(1, ...shown.map(b => byB[b.id] ? byB[b.id].total : 0));
+    const spendTot = Object.values(byB).reduce((a, v) => a + Math.max(0, v.total), 0);
     const rows = shown.map(b => {
       const spent = byB[b.id] ? byB[b.id].total : 0; const lim = Number(budgets[b.id]) || 0;
-      const pct = lim ? Math.min(100, spent / lim * 100) : spent / maxSpent * 100;
-      const col = lim && spent > lim ? 'var(--bad)' : lim && spent >= lim * 0.9 ? 'var(--warn)' : b.color;
-      const state = !lim ? '' : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Budget used up</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
+      const pct = lim ? Math.min(100, spent / lim * 100) : 100; // 1.21: no budget, nothing to measure against: a full grey bar
+      const col = !lim ? '#3A3D42' : spent > lim ? 'var(--bad)' : spent >= lim * 0.9 ? 'var(--warn)' : b.color;
+      const share = spendTot > 0 && spent > 0 ? Math.max(1, Math.round(spent / spendTot * 100)) : 0;
+      const state = !lim ? `<span class="muted">${spent > 0 ? `${share}% of your spending` : 'Nothing yet'}</span>` : spent > lim ? `<span style="color:var(--bad)">Over by ${money(spent - lim)}</span>` : spent >= lim ? '<span style="color:var(--warn)">Budget used up</span>' : spent >= lim * 0.9 ? `<span style="color:var(--warn)">${money(lim - spent)} left</span>` : `<span class="muted">${money(lim - spent)} left</span>`;
       return `<div class="brow" role="button" tabindex="0" data-act="bopen" data-b="${esc(b.id)}" aria-label="${esc(b.label)}: this month's expenses">
         <div class="between" style="font-size:14px"><span class="row" style="gap:8px"><span class="dot" style="background:${b.color}"></span>${esc(b.label)}<span class="bchev">${ICON.chev}</span></span>
         <span class="num">${money(spent)}${lim ? `<span class="muted" style="font-size:13px"> / ${money(lim)}</span>` : ''}</span></div>
         <div class="bar" style="margin-top:8px"><i style="width:${pct}%;background:${col}"></i></div>
-        <div class="between small" style="margin-top:6px">${state || '<span></span>'}${lim ? '' : `<button class="addlim" data-act="limit" data-b="${esc(b.id)}" aria-label="Set a monthly budget for ${esc(b.label)}">+ Set budget</button>`}</div></div>`;
+        <div class="between small" style="margin-top:6px">${state}${lim ? '' : `<button class="addlim" data-act="limit" data-b="${esc(b.id)}" aria-label="Set a monthly budget for ${esc(b.label)}">+ Set budget</button>`}</div></div>`;
     }).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
@@ -308,12 +313,11 @@
     return `<div class="col" style="gap:18px">
       <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
         <div class="row" style="gap:8px;flex-shrink:0">${activeTrip() ? '' : `<button class="pill" data-act="trip" style="min-height:40px;padding:0 12px;font-size:13px;border-color:#2C3E52;color:#9CC3E8;white-space:nowrap">✈ Travel</button>`}<button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div>
-      ${siriHomeCard()}${tripBar()}${homeCards()}${awayCards()}
-      ${recapCard()}
-      <div class="card" style="padding:18px">
-        <div class="small muted">Spent this month</div>
+      ${tripBar()}
+      <div class="card" id="topCard" style="padding:18px">
+        <div class="between" style="min-height:22px"><span class="small muted" style="font-size:13px">Spent this month</span>${homeTag(m)}</div>
         <div class="num" style="font-size:40px;font-weight:500;letter-spacing:-1px;margin-top:2px;color:var(--bright)">${money(t.spend)}</div>
-        <div class="small muted" style="margin-top:4px;font-size:13px">Earned <span class="num" style="color:var(--good)">${money(t.income)}</span> · ${owedToMe > 0.5 ? `<button class="owedpill" data-act="tab" data-v="people">Owed to you <span class="num" style="color:var(--warn)">${money(owedToMe)}</span>${ICON.chev}</button>` : `<button data-act="tab" data-v="people" style="all:unset;cursor:pointer">Owed to you <span class="num">${money(0)}</span></button>`}</div>
+        ${homeTiles(t, owedToMe)}
         ${monthBudgetBar(m, daysLeft)}
         <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-top:16px">
           <button class="btn" data-act="capture" data-m="speak" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px">${ICON.micS}Speak</button>
@@ -321,7 +325,7 @@
         </div>
         <div style="text-align:center;margin-top:2px"><button class="link" data-act="capture" data-m="type" style="text-decoration:underline;text-underline-offset:3px">or type it</button></div>
       </div>
-      ${backupCard()}
+      ${(() => { const n = [siriHomeCard(), billsHomeCard(), homeCards(), awayCards(), recapCard(), backupCard()].filter(x => x && x.trim()).join(''); return n ? `<div class="col" id="needsYou" style="gap:10px"><h2>Needs you</h2>${n}</div>` : ''; })()}
       <div>
         <div class="between"><h2>This month</h2><button class="slink" data-act="limits">Budgets${ICON.chev}</button></div>
         ${rows ? `<div>${rows}</div>` : `<div class="card empty" style="padding:18px;margin-top:6px">Your top buckets show here as you log. Tap one to give it a monthly budget, and Sterling warns you at 90% and when you go over.</div>`}
@@ -332,6 +336,22 @@
     </div>`;
   }
 
+  // 1.21: how the month is going, next to "Spent this month" (nothing before the 5th or without a budget)
+  function homeTag(m) {
+    const o = MB(); if (!(o.amount > 0)) return '';
+    const p = paceFor(null, o.amount); if (!p || p.state === 'mute') return '';
+    const w = p.state === 'bad' ? 'Over budget' : p.state === 'warn' ? 'Heading over' : 'On track';
+    return `<span class="tag ${p.state}" id="homeTag">${w}</span>`;
+  }
+  // Earned · Owed to you (only when someone does) · Net balance (once some income is logged)
+  function homeTiles(t, owed) {
+    const has = t.income > 0, o = MB(), net = t.income - t.spend - (o.invest ? t.invest : 0), owes = owed > 0.5;
+    if (!has && !owes) return '<div class="small muted" id="noIncome" style="margin-top:10px">No income logged this month yet</div>';
+    const tl = [`<div class="htile"><div class="l">Earned</div><div class="v num" style="color:${has ? 'var(--good)' : 'var(--muted)'}">${has ? money(t.income) : '—'}</div>${has ? '' : '<div class="c">nothing logged yet</div>'}</div>`];
+    if (owes) tl.push(`<button class="htile owedpill" data-act="tab" data-v="people" aria-label="Owed to you ${esc(money(owed))}: open People"><div class="l row" style="justify-content:space-between">Owed to you${ICON.chev}</div><div class="v num">${money(owed)}</div></button>`);
+    if (has) tl.push(`<div class="htile" id="netTile"><div class="l">Net balance</div><div class="v num" style="color:${net < 0 ? 'var(--bad)' : 'var(--bright)'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</div><div class="c">earned − spent${o.invest ? ' − invested' : ''}</div></div>`);
+    return `<div class="htiles" style="grid-template-columns:repeat(${tl.length},minmax(0,1fr))">${tl.join('')}</div>`;
+  }
   /* ---------- monthly budget: one number for the whole month, you choose what counts ---------- */
   // settings.monthBudget = { amount, family: bool, invest: bool }. Day-to-day spending always counts.
   const MB = () => settings.monthBudget || { amount: 0, family: false, invest: false };
@@ -391,11 +411,12 @@
     const col = pct > 100 ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
     const left = o.amount - p.counted;
     const part = p.counted !== totals(e => e.date.slice(0, 7) === m).spend ? `${money(p.counted)} counted · ` : '';
-    const line = pct > 100 ? `<span style="color:var(--bad)">${money(-left)} over your ${money(o.amount)} monthly budget</span>`
-      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of ${money(o.amount)} monthly budget</span>`;
-    return `<button data-act="monthbud" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: change">
-      <div class="bar" style="margin-top:12px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
-      <div class="between small muted" style="margin-top:6px">${line}${days}</div></button>`;
+    const line = pct > 100 ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
+      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} monthly budget</span>`;
+    // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
+    return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
+      <div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
+      <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeft} day${daysLeft === 1 ? '' : 's'} left${ICON.chev}</span></div></button>`;
   }
 
   /* ---------- bucket budgets: set from Home or Settings in one small sheet ---------- */
@@ -522,6 +543,136 @@
   }
 
   /* ================= activity ================= */
+  /* 1.21: Activity over a range of dates, and exporting what you see */
+  let actList = null;
+  const dShort = ds => fromYmd(ds).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: ds.slice(0, 4) === todayYmd().slice(0, 4) ? undefined : 'numeric' });
+  function actRange() {
+    const r = ui.actRange; if (!r || ui.actMode === 'calendar') return null; const t = todayYmd();
+    if (r === '3m') return { from: shiftMonth(t.slice(0, 7), -2) + '-01', to: t, label: 'Last 3 months', k: '3m' };
+    if (r === 'year') return { from: t.slice(0, 4) + '-01-01', to: t, label: 'This year', k: 'year' };
+    if (r.from && r.to) { const [a, b] = r.from <= r.to ? [r.from, r.to] : [r.to, r.from]; return { from: a, to: b, label: a === b ? dShort(a) : `${dShort(a)} – ${dShort(b)}`, k: 'custom' }; }
+    return null;
+  }
+  function openRange() {
+    const rg = actRange(), k = rg ? rg.k : 'month', t = todayYmd();
+    const opt = (v, l, sub) => `<button class="radio ${k === v ? 'on' : ''}" role="radio" aria-checked="${k === v}" data-act="rangepick" data-v="${v}"><span class="o"></span><span><span style="display:block;font-weight:600">${l}</span>${sub ? `<span class="small muted" style="display:block;margin-top:2px">${sub}</span>` : ''}</span></button>`;
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:17px">Show entries from</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="list" role="radiogroup">${opt('month', 'One month', 'Use the arrows to move between months')}${opt('3m', 'Last 3 months', `${dShort(shiftMonth(t.slice(0, 7), -2) + '-01')} to today`)}${opt('year', 'This year', `1 Jan to today`)}${opt('custom', 'Pick dates', '')}</div>
+      <div class="list" id="rangeCustom" style="${k === 'custom' ? '' : 'display:none'}"><div class="field"><label for="rg_from">From</label><input type="date" id="rg_from" max="${t}" value="${esc(rg && rg.k === 'custom' ? rg.from : ui.month + '-01')}"></div><div class="field"><label for="rg_to">To</label><input type="date" id="rg_to" max="${t}" value="${esc(rg && rg.k === 'custom' ? rg.to : t)}"></div></div>
+      <button class="btn" data-act="rangeok">Show</button>`);
+  }
+  function openExport() {
+    const a = actList; if (!a || !a.list.length) { snack('Nothing to export here', 'warn'); return; }
+    const ic = t => `<span style="width:40px;height:40px;border-radius:12px;background:#24272B;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--bright);flex-shrink:0">${t}</span>`;
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:17px">Export ${esc(a.label)}</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-4px">${a.list.length} entr${a.list.length === 1 ? 'y' : 'ies'}: exactly what Activity is showing.</div>
+      <div class="list"><button class="item" data-act="exppdf" style="gap:12px">${ic('PDF')}<span class="grow"><span style="display:block;font-size:15px">PDF summary</span><span class="small muted">Totals, buckets, budgets and the biggest spends, then every entry</span></span></button>
+        <button class="item" data-act="expcsv" style="gap:12px">${ic('CSV')}<span class="grow"><span style="display:block;font-size:15px">Spreadsheet</span><span class="small muted">Every entry, for Excel, Numbers or Google Sheets</span></span></button></div>`);
+  }
+  // 1.21: a PDF summary, drawn on the phone (pages are pictures, so every currency sign shows), nothing sent anywhere
+  async function exportPdf() {
+    const a = actList; if (!a || !a.list.length) return false;
+    const L = a.list.slice().sort((x, y) => x.date.localeCompare(y.date) || (x.createdAt || 0) - (y.createdAt || 0));
+    let spent = 0, earned = 0, inv = 0; const byB = {};
+    for (const e of L) { const f = effect(e); spent += f.spend; earned += f.income; inv += f.invest; if (f.spend) byB[e.bucket || 'misc'] = (byB[e.bucket || 'misc'] || 0) + f.spend; }
+    const o = MB(), net = earned - spent - (o.invest ? inv : 0);
+    const bRows = Object.entries(byB).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]), bTot = bRows.reduce((t, [, v]) => t + v, 0);
+    const big = L.filter(e => effect(e).spend > 0).sort((x, y) => effect(y).spend - effect(x).spend).slice(0, 5);
+    const W = 1190, H = 1684, M = 84, FONT = '-apple-system, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
+    const pages = []; let cv, g, y = 0;
+    const newPage = () => { cv = document.createElement('canvas'); cv.width = W; cv.height = H; g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; pages.push(cv); y = M; };
+    const font = (px, w) => { g.font = `${w || 400} ${px}px ${FONT}`; };
+    const fit = (t, max) => { t = String(t || ''); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+    const text = (t, x, yy, px, col, w, align, max) => { font(px, w); g.fillStyle = col || '#16181B'; g.textAlign = align || 'left'; g.fillText(max ? fit(t, max) : String(t), x, yy); g.textAlign = 'left'; };
+    const room = h => { if (y + h > H - M - 30) { newPage(); return true; } return false; };
+    const heading = t => { room(110); y += 36; text(t, M, y, 30, '#16181B', 700); y += 22; g.fillStyle = '#E3E5E8'; g.fillRect(M, y, W - 2 * M, 2); y += 30; };
+    const sgn = e => (['income', 'refund', 'repaid_to_me', 'borrowed'].includes(e.type) ? '+' : '−') + money(e.amount).replace('−', '');
+    newPage();
+    text('STERLING · SUMMARY', M, y + 6, 20, '#80868E', 600); y += 64;
+    text(a.label === 'search' ? 'Search results' : a.label, M, y, 52, '#16181B', 700); y += 46;
+    const span = a.from && a.to ? (a.from === a.to ? dShort(a.from) : `${dShort(a.from)} – ${dShort(a.to)}`) : '';
+    const fl = { spend: 'Spending only', income: 'Income only', loans: 'Loans only', invest: 'Investments only' }[a.filter] || '';
+    text([span, `${L.length} entr${L.length === 1 ? 'y' : 'ies'}`, fl, 'in ' + HOME()].filter(Boolean).join('  ·  '), M, y, 24, '#5E636A'); y += 56;
+    // totals
+    const boxes = [['Spent', money(spent)], ['Earned', money(earned)], ['Invested', money(inv)], ['Net', (net < 0 ? '−' : '') + money(Math.abs(net))]];
+    const bw = (W - 2 * M - 3 * 20) / 4;
+    boxes.forEach(([l, v], i) => { const x = M + i * (bw + 20); g.fillStyle = '#F3F4F6'; g.beginPath(); g.roundRect ? g.roundRect(x, y, bw, 128, 18) : g.rect(x, y, bw, 128); g.fill(); text(l, x + 22, y + 44, 22, '#5E636A', 500); text(v, x + 22, y + 98, 36, l === 'Net' && net < 0 ? '#B3261E' : '#16181B', 700, 'left', bw - 40); });
+    y += 128 + 26; text(`Net = earned − spent${o.invest ? ' − invested' : ''}. Loans and money you moved between accounts aren’t counted.`, M, y, 20, '#80868E'); y += 10;
+    if (bRows.length) {
+      heading('Spending by bucket');
+      for (const [id, v] of bRows) {
+        room(58); const bi = bucketInfo(id), pct = bTot ? v / bTot : 0;
+        g.fillStyle = bi.color; g.beginPath(); g.arc(M + 10, y - 9, 9, 0, 7); g.fill();
+        text(bi.label, M + 34, y, 26, '#16181B', 500, 'left', 300);
+        g.fillStyle = '#ECEEF0'; g.fillRect(M + 350, y - 20, 420, 14); g.fillStyle = bi.color; g.fillRect(M + 350, y - 20, Math.max(3, 420 * pct), 14);
+        text(Math.round(pct * 100) + '%', M + 800, y, 24, '#5E636A', 500); text(money(v), W - M, y, 26, '#16181B', 600, 'right'); y += 58;
+      }
+    }
+    // budgets: when this is one calendar month
+    const bud = settings.budgets || {}, withB = BUCKETS.filter(b => Number(bud[b.id]) > 0);
+    if (a.month && (o.amount > 0 || withB.length)) {
+      heading(`Budgets for ${monthLabel(a.month)}`);
+      const line = (label, sp, lim, col) => { room(92); const over = sp > lim, x0 = M + (col ? 34 : 0);
+        if (col) { g.fillStyle = col; g.beginPath(); g.arc(M + 10, y - 9, 9, 0, 7); g.fill(); }
+        text(label, x0, y, 26, '#16181B', 500, 'left', 420); text(over ? `${money(sp - lim)} over` : `${money(lim - sp)} left`, W - M, y, 24, over ? '#B3261E' : '#16181B', 600, 'right');
+        y += 22; g.fillStyle = '#ECEEF0'; g.fillRect(x0, y, W - M - x0 - 300, 12); g.fillStyle = over ? '#B3261E' : sp >= lim * 0.9 ? '#C77700' : (col || '#5E636A'); g.fillRect(x0, y, Math.max(3, (W - M - x0 - 300) * Math.min(1, sp / lim)), 12);
+        text(`${money(sp)} of ${money(lim)}`, W - M, y + 12, 22, '#5E636A', 400, 'right'); y += 70; };
+      if (o.amount > 0) line('Monthly budget', budgetParts(a.month).counted, o.amount, null);
+      const mb = spendByBucket(e => e.date.slice(0, 7) === a.month);
+      for (const b of withB) line(b.label, mb[b.id] ? mb[b.id].total : 0, Number(bud[b.id]), b.color);
+    }
+    if (big.length) {
+      heading('Biggest spends');
+      for (const e of big) { room(52); text(dShort(e.date), M, y, 22, '#5E636A', 400, 'left', 150); text(e.title || bucketInfo(e.bucket).label, M + 170, y, 26, '#16181B', 500, 'left', 560); text(bucketInfo(e.bucket).label, M + 750, y, 22, '#5E636A', 400, 'left', 160); text(money(effect(e).spend), W - M, y, 26, '#16181B', 600, 'right'); y += 52; }
+    }
+    room(250); heading('Every entry');
+    const head = () => { text('Date', M, y, 20, '#80868E', 600); text('What', M + 170, y, 20, '#80868E', 600); text('Bucket', M + 750, y, 20, '#80868E', 600); text('Amount', W - M, y, 20, '#80868E', 600, 'right'); y += 40; };
+    head();
+    for (const e of L) {
+      if (room(46)) head();
+      const tt = e.title || e.person || bucketInfo(e.bucket).label, inn = sgn(e).startsWith('+');
+      text(dShort(e.date), M, y, 22, '#5E636A', 400, 'left', 150); text(tt + (e.person && e.title ? ' · ' + e.person : ''), M + 170, y, 24, '#16181B', 400, 'left', 560);
+      text(e.type === 'expense' || e.type === 'refund' ? bucketInfo(e.bucket).label : TYPES[e.type] ? TYPES[e.type].label : '', M + 750, y, 22, '#5E636A', 400, 'left', 170);
+      text(sgn(e), W - M, y, 24, inn ? '#1E7A4C' : '#16181B', 500, 'right'); y += 46;
+      g.fillStyle = '#F0F1F3'; g.fillRect(M, y - 30, W - 2 * M, 1);
+    }
+    pages.forEach((c, i) => { const cg = c.getContext('2d'); cg.font = `400 18px ${FONT}`; cg.fillStyle = '#9AA0A6'; cg.textAlign = 'left'; cg.fillText(`Made with Sterling on ${dShort(todayYmd())}`, M, H - 50); cg.textAlign = 'right'; cg.fillText(`Page ${i + 1} of ${pages.length}`, W - M, H - 50); });
+    // pages as JPEG pictures inside a plain PDF
+    const jpgs = [];
+    for (const c of pages) { const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86)); jpgs.push(new Uint8Array(await bl.arrayBuffer())); }
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+    const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n${body}\nendobj\n`); };
+    const PW = 595.28, PH = 841.89, n = jpgs.length;
+    put('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, `<< /Type /Pages /Kids [${jpgs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${n} >>`);
+    jpgs.forEach((j, i) => {
+      const P = 3 + i * 3, C = P + 1, I = P + 2, cs = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+      obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${I} 0 R >> >> /Contents ${C} 0 R >>`);
+      obj(C, `<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+      offs[I] = len; put(`${I} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`); put(j); put('\nendstream\nendobj\n');
+    });
+    const N = 2 + n * 3, xref = len;
+    put(`xref\n0 ${N + 1}\n0000000000 65535 f \n` + Array.from({ length: N }, (_, i) => String(offs[i + 1]).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${N + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    const name = `Sterling ${String(a.label === 'search' ? 'search' : a.label).replace(/[\\/:*?"<>|]/g, '-')}.pdf`;
+    return shareOrDownload(name, new Blob(parts, { type: 'application/pdf' }), 'application/pdf');
+  }
+  // a spreadsheet of exactly what Activity is showing, in your home money
+  function exportCsv() {
+    const a = actList; if (!a || !a.list.length) { snack('Nothing to export here', 'warn'); return; }
+    const cell = (v, num) => { let x = v == null ? '' : String(v); if (!num && /^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+    const rows = [['Date', 'Type', 'Bucket', 'Sub-bucket', 'Title', `Amount (${HOME()})`, 'Paid in', 'Amount paid', 'Person', 'Trip', 'Note']];
+    for (const e of a.list.slice().sort((x, y) => x.date.localeCompare(y.date))) {
+      const tr = e.trip ? tripById(e.trip) : null;
+      rows.push([e.date, TYPES[e.type] ? TYPES[e.type].label : e.type, bucketInfo(e.bucket).label, e.sub || '', e.title || '', (['refund', 'income', 'repaid_to_me', 'borrowed'].includes(e.type) ? 1 : -1) * e.amount, e.currency || HOME(), e.origAmount || '', e.person || '', tr ? tr.name || tr.country : '', e.note || '']);
+    }
+    const csv = '\ufeff' + rows.map(r => r.map((v, i) => cell(v, i === 5 || i === 7)).join(',')).join('\r\n');
+    const name = `Sterling ${String(a.label).replace(/[\\/:*?"<>|]/g, '-')}.csv`;
+    return shareOrDownload(name, csv, 'text/csv');
+  }
   const FILTERS = { all: () => true, spend: e => e.type === 'expense' || e.type === 'refund', income: e => e.type === 'income', loans: e => LOAN_TYPES.includes(e.type), invest: e => e.type === 'investment' };
   function searchHit(e, q) {
     const b = bucketInfo(e.bucket);
@@ -532,7 +683,8 @@
     const q = String(ui.actQ || '').trim().toLowerCase();
     // a search looks across every month; otherwise show the chosen month
     const trip = ui.actTrip ? tripById(ui.actTrip) : null; if (ui.actTrip && !trip) ui.actTrip = null;
-    const inMonth = entries.filter(e => (trip ? e.trip === trip.id && (!q || searchHit(e, q)) : q ? searchHit(e, q) : e.date.slice(0, 7) === m) && FILTERS[ui.actFilter](e));
+    const rg = actRange();
+    const inMonth = entries.filter(e => (trip ? e.trip === trip.id && (!q || searchHit(e, q)) : q ? searchHit(e, q) : rg ? e.date >= rg.from && e.date <= rg.to : e.date.slice(0, 7) === m) && FILTERS[ui.actFilter](e));
     const list = sortDesc(inMonth.filter(e => !ui.actDay || e.date === ui.actDay));
     const groups = {};
     for (const e of list) (groups[e.date] = groups[e.date] || []).push(e);
@@ -560,19 +712,304 @@
       return `<div class="between cap" style="margin-top:4px"><span>${esc(dayLabel(d))}</span><span class="num" style="letter-spacing:0">${dayTot(sp)}</span></div><div class="list">${groups[d].map(entryRow).join('')}</div>`;
     }).join('');
 
+    actList = { list, label: q ? 'search' : trip ? (trip.name || trip.country) : rg ? rg.label : monthLabel(m), month: !q && !trip && !rg && !ui.actDay ? m : null, from: !q && !trip ? (ui.actDay || (rg ? rg.from : m + '-01')) : null, to: !q && !trip ? (ui.actDay || (rg ? rg.to : (isCurrent ? todayYmd() : `${m}-${String(daysIn(m)).padStart(2, '0')}`))) : null, filter: ui.actFilter };
     return `<div class="col">
-      <div class="between"><div class="row" style="gap:14px;align-items:baseline"><h1>Activity</h1>${ui.actMode === 'calendar' ? '' : '<button class="minilink" data-act="selon">Select</button>'}</div><div class="seg" style="width:180px"><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div></div>
-      ${monthPill('month', 'act', monthLabel(m), !isCurrent)}
+      <div class="between"><div class="row" style="gap:14px;align-items:baseline"><h1>Activity</h1>${ui.actMode === 'calendar' ? '' : '<button class="minilink" data-act="selon">Select</button>'}</div>${gearBtn()}</div>
+      <div class="seg" ><button class="${ui.actMode === 'list' ? 'on' : ''}" data-act="actmode" data-m="list">List</button><button class="${ui.actMode === 'calendar' ? 'on' : ''}" data-act="actmode" data-m="calendar">Calendar</button></div>
+      <div class="row" style="gap:8px;justify-content:center">${rg && !q && !trip ? `<button class="pill rangepill" data-act="actrange" aria-label="Dates: ${esc(rg.label)}. Change">${ICON.cal}<span>${esc(rg.label)}</span></button><button class="iconbtn" data-act="actrangex" aria-label="Back to one month">${ICON.x}</button>` : `${monthPill('month', 'act', monthLabel(m), !isCurrent)}${ui.actMode === 'calendar' ? '' : `<button class="iconbtn" data-act="actrange" aria-label="Pick dates">${ICON.cal}</button>`}`}</div>
       <input class="setin" id="actSearch" type="search" placeholder="Search: Swiggy, Mom, Ladakh…" value="${esc(ui.actQ || '')}" autocomplete="off" autocorrect="off">
       ${q ? (() => { const tot = list.reduce((a, e) => a + effect(e).spend, 0); const inc = list.reduce((a, e) => a + effect(e).income, 0); return `<div class="card between small" style="padding:12px 14px"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'} · all time</span><span class="num">${tot ? 'Spent ' + money(tot) : ''}${tot && inc ? ' · ' : ''}${inc ? 'Earned ' + money(inc) : ''}</span></div>`; })() : cal}
       ${trip ? `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="pill" data-act="tripclear" style="border-color:#2C3E52;color:#9CC3E8;background:#111A24;min-height:34px;display:inline-flex;align-items:center;gap:8px" aria-label="Stop showing only this trip">✈ ${esc(trip.name || trip.country)} <span aria-hidden="true">✕</span></button><span class="small muted">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${money(list.reduce((a, e) => a + effect(e).spend, 0))}</span></div>` : ''}
       <div class="types">${chips}</div>
+      ${list.length && ui.actMode !== 'calendar' ? (() => { const sp = list.reduce((a, e) => a + effect(e).spend, 0); return `<div class="between small" id="actSum"><span class="muted">${q ? '' : `${list.length} entr${list.length === 1 ? 'y' : 'ies'}${sp ? ' · spent ' + money(sp) : ''}`}</span><button class="minilink" data-act="export" style="display:inline-flex;align-items:center;gap:6px">Export</button></div>`; })() : ''}
       ${ui.actDay ? `<div class="between small"><span class="muted">Showing ${esc(dayLabel(ui.actDay))}</span><button class="link" data-act="day" data-d="">Show whole month</button></div>` : ''}
       ${body || '<div class="card empty">Nothing here yet.</div>'}
     </div>`;
   }
 
   /* ================= stats ================= */
+  /* ================= 1.21: bills you pay again and again, and "at this rate" ================= */
+  // settings.bills: [{ id, name, amount, bucket, sub, type: 'expense'|'investment', day, every: 1|3|12, start: 'YYYY-MM', auto, about, at }]
+  // A bill counts as logged for a month when an entry in that month carries its billId. Skipped months: settings.billSkips[id] = ['YYYY-MM'].
+  const BILL_EVERY = { 1: 'Every month', 3: 'Every 3 months', 12: 'Every year' };
+  const billsAll = () => Array.isArray(settings.bills) ? settings.bills : [];
+  const ordN = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+  // said with Speak: "Netflix 649 every month", "rent 18000 on the 1st of every month", "SIP 5000 har mahine", "insurance 12000 every year"
+  const BILL_RX = [[3, /\b(?:every|each)\s+(?:3|three)\s+months?\b|\bquarterly\b|\bevery\s+quarter\b|\bhar\s+teen\s+mahine\b/i],
+    [12, /\b(?:every|each|per)\s+year\b|\byearly\b|\bannually\b|\bhar\s+saal\b/i],
+    [1, /\b(?:every|each|per)\s+month\b|\bmonthly\b|\ba\s+month\b|\bhar\s+mahin[ae]\b|\bmahine\s+ka\b/i]];
+  function billWords(text) {
+    const t = String(text || ''); const hit = BILL_RX.find(([, rx]) => rx.test(t)); if (!hit) return null;
+    const dm = t.match(/\b(?:on|by)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i) || t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
+    const day = dm && Number(dm[1]) >= 1 && Number(dm[1]) <= 31 ? Number(dm[1]) : /\blast\s+day\b/i.test(t) ? 31 : null;
+    return { every: hit[0], day };
+  }
+  function stripBillWords(title) {
+    let x = String(title || '');
+    for (const [, rx] of BILL_RX) x = x.replace(new RegExp(rx.source, 'gi'), ' ');
+    x = x.replace(/\b(?:of\s+every|due|on\s+the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b/gi, ' ').replace(/\b(?:months?|years?)\s*$/i, '').replace(/\s+/g, ' ').trim();
+    return x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
+  }
+  // the box on the check card (and under a row of a list): add it to your bills, or just log this one
+  function billAskBox(d, i, name) {
+    const ba = d && d.billAsk; if (!ba || d.off || d.ph || !(d.type === 'expense' || d.type === 'investment')) return '';
+    const day = ba.day || Number(String(d.date || todayYmd()).slice(8)), have = billsAll().find(b => b.name.toLowerCase() === String(d.title || '').toLowerCase());
+    const when = (ba.every === 1 ? 'every month' : ba.every === 3 ? 'every 3 months' : 'every year') + ' on the ' + (day >= 31 ? 'last day' : ordN(day));
+    const opt = (v, b, sub) => `<button class="askopt${(ba.on ? '1' : '0') === v ? ' on' : ''}" data-act="billask" data-i="${i}" data-v="${v}" aria-pressed="${(ba.on ? '1' : '0') === v}"><b>${b}</b><span>${sub}</span></button>`;
+    return `<div class="askbox billask" role="group" aria-label="Add it to your bills?">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${have ? `This month’s ${esc(have.name)}?` : 'Add it to your bills?'}</div>
+      ${have ? opt('1', 'Yes, it’s this month’s', 'Marked as logged in Stats → Bills') : opt('1', 'Yes, add it to my bills', `Sterling reminds you ${when}`)}${opt('0', 'Just log this one', 'Nothing else changes')}</div>`;
+  }
+  // saving a draft that was said as a bill: add the bill (or mark an existing one as this month's), linked to the entry
+  let madeBills = [];
+  function dropBills(ids) { if (ids && ids.length) { settings.bills = billsAll().filter(b => !ids.includes(b.id)); touchSetup(); } }
+  function billFromDraft(d, e) {
+    const ba = d.billAsk; if (!ba || !ba.on || !(e.amount > 0) || !(e.type === 'expense' || e.type === 'investment')) return;
+    const m = e.date.slice(0, 7), name = String(e.title || '').trim() || bucketInfo(e.bucket).label;
+    const have = billsAll().find(b => b.name.toLowerCase() === name.toLowerCase());
+    if (have) { if (!billEntry(have, m)) e.billId = have.id; return; }
+    const b = { id: 'b' + uid().slice(-10), name: name.slice(0, 60), amount: e.amount, type: e.type, bucket: e.type === 'investment' ? 'investments' : e.bucket, sub: e.sub || null, day: ba.day || Number(e.date.slice(8)), every: ba.every, start: m, auto: false, about: false, at: Date.now() };
+    settings.bills = billsAll().concat([b]); touchSetup(); e.billId = b.id; madeBills.push(b.id);
+  }
+  const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+  const monthsApart = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+  function billDue(b, m) {
+    const k = monthsApart(b.start || m, m); if (k < 0 || k % (b.every || 1)) return null;
+    return `${m}-${String(Math.min(b.day || 1, daysIn(m))).padStart(2, '0')}`;
+  }
+  function billNext(b) { const m = todayYmd().slice(0, 7); for (let i = 0; i < 13; i++) { const mm = shiftMonth(m, i); const d = billDue(b, mm); if (d && (i || billState(b, mm) !== 'paid')) return d; } return null; }
+  const billEntry = (b, m) => entries.find(e => e.billId === b.id && e.date.slice(0, 7) === m);
+  const billSkipped = (b, m) => ((settings.billSkips || {})[b.id] || []).includes(m);
+  function billState(b, m) {
+    m = m || todayYmd().slice(0, 7);
+    const due = billDue(b, m); if (!due) return 'none';
+    if (billEntry(b, m)) return 'paid'; if (billSkipped(b, m)) return 'skipped';
+    const t = todayYmd(); return due < t ? 'late' : due === t ? 'today' : 'soon';
+  }
+  const billOpen = st => st === 'soon' || st === 'today' || st === 'late';
+  const billsDueNow = () => billsAll().filter(b => { const s = billState(b); return s === 'today' || s === 'late'; });
+  const billAmt = b => (b.about ? '~' : '') + money(b.amount);
+  const billDay = ds => { const d = fromYmd(ds); return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }); };
+  function billWhen(b) {
+    const m = todayYmd().slice(0, 7), s = billState(b, m), e = billEntry(b, m);
+    if (s === 'paid') return `Logged · ${esc(billDay(e.date))}`;
+    if (s === 'skipped') return 'Skipped this month';
+    if (s === 'today') return '<span style="color:var(--warn)">Due today</span>';
+    if (s === 'late') return `<span style="color:var(--warn)">Was due ${esc(billDay(billDue(b, m)))}</span>`;
+    const n = billNext(b); return n ? esc(billDay(n)) : '';
+  }
+  // logging it makes an ordinary entry (same id on both phones, so it's never there twice)
+  function logBill(b, quiet) {
+    const m = todayYmd().slice(0, 7), due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
+    const old = billEntry(b, m); if (old) return old;
+    const e = { id: `bill_${b.id}_${m}`.slice(0, 60), date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
+      trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
+    upsert(e);
+    if (settings.billSkips && settings.billSkips[b.id]) settings.billSkips[b.id] = settings.billSkips[b.id].filter(x => x !== m);
+    persist(); if (!quiet) sync(false);
+    return e;
+  }
+  // "Log it for me": on or after the day, once per month, only from the month the bill was added
+  function autoBills() {
+    const m = todayYmd().slice(0, 7), done = [];
+    for (const b of billsAll()) if (b.auto && billOpen(billState(b, m)) && billState(b, m) !== 'soon' && (!b.at || ymd(new Date(b.at)) <= billDue(b, m))) done.push(logBill(b, true) && b);
+    if (done.length) { persist(); sync(false); toast(done.length === 1 ? `Logged ${done[0].name}, ${money(done[0].amount)}, for you` : `Logged ${done.length} bills for you`); }
+    return done.length;
+  }
+  function saveBills(list) { settings.bills = list; touchSetup(); persist(); sync(false); }
+
+  // the same amount at about the same time of the month, three months running: worth offering as a bill
+  function spottedBills() {
+    const m = todayYmd().slice(0, 7), since = shiftMonth(m, -3), have = new Set(billsAll().map(b => b.name.toLowerCase())), no = new Set(settings.billNo || []);
+    const by = {};
+    for (const e of entries) {
+      if (e.type !== 'expense' || e.billId || e.date.slice(0, 7) < since || e.date.slice(0, 7) > m) continue;
+      const k = String(e.title || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); if (!k || k.length < 3) continue;
+      (by[k] = by[k] || []).push(e);
+    }
+    const out = [];
+    for (const [k, list] of Object.entries(by)) {
+      if (have.has(k) || no.has(k)) continue;
+      const months = [...new Set(list.map(e => e.date.slice(0, 7)))]; if (months.length < 3) continue;
+      const amts = list.map(e => e.amount).sort((a, b) => a - b), mid = amts[Math.floor(amts.length / 2)];
+      if (amts.some(a => Math.abs(a - mid) > mid * 0.1) || list.length > months.length + 1) continue;
+      const days = list.map(e => Number(e.date.slice(8))); if (Math.max(...days) - Math.min(...days) > 5) continue;
+      const last = list.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+      out.push({ key: k, name: last.title, amount: Math.round(mid), bucket: last.bucket, sub: last.sub, day: Math.round(days.reduce((s, x) => s + x, 0) / days.length), months: months.length });
+    }
+    return out.sort((a, b) => b.amount - a.amount).slice(0, 3);
+  }
+
+  // At this rate: day-to-day spending keeps its pace; bills and big one-offs (a fifth of the budget or more) count once, on their day
+  function paceFor(scope, limit) {
+    if (!(limit > 0)) return null;
+    const t = todayYmd(), m = t.slice(0, 7), d = Number(t.slice(8)), D = daysIn(m), left = D - d, o = MB();
+    const items = [];
+    for (const e of entries) {
+      if (e.date.slice(0, 7) !== m) continue;
+      let v = scope ? (e.bucket === scope ? effect(e).spend : 0) : (e.bucket === 'family' && !o.family ? 0 : effect(e).spend) + (o.invest ? effect(e).invest : 0);
+      if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || v >= limit * 0.2 });
+    }
+    const S = items.reduce((s, x) => s + x.v, 0), fixed = items.filter(x => x.fixed).reduce((s, x) => s + x.v, 0);
+    const ups = billsAll().filter(b => {
+      if (!billOpen(billState(b, m))) return false;
+      const inv = b.type === 'investment';
+      return scope ? !inv && b.bucket === scope : inv ? o.invest : !(b.bucket === 'family' && !o.family);
+    }).map(b => ({ b, day: Math.max(d, Number(billDue(b, m).slice(8))), v: b.amount }));
+    const U = ups.reduce((s, x) => s + x.v, 0), rate = Math.max(0, S - fixed) / d;
+    let overDay = 0;
+    for (let k = d + 1; k <= D && !overDay; k++) if (S + rate * (k - d) + ups.filter(x => x.day <= k).reduce((s, x) => s + x.v, 0) > limit) overDay = k;
+    const keepTo = left > 0 ? Math.floor((limit - S - U) / left) : 0;
+    const r = { S, U, L: limit, rate, overDay, keepTo, left, items, ups, d, D, m };
+    const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+    if (S > limit) return Object.assign(r, { state: 'bad', tag: 'Over budget', short: `Over by ${money(S - limit)}`, line: `You’re ${money(S - limit)} over this budget.${U ? ` ${money(U)} of bills still to come.` : ''}` });
+    if (S + U > limit) return Object.assign(r, { state: 'warn', tag: 'Bills take you over', short: `Bills take you over by ${money(S + U - limit)}`, line: `Bills still to come (${money(U)}) take you ${money(S + U - limit)} over, even with no other spending.` });
+    if (d < 5) return Object.assign(r, { state: 'mute', tag: 'Too early to tell', short: '', line: `It’s only the ${ord(d)}. Sterling starts reading your pace from the 5th, so one big day doesn’t set off alarms.` });
+    if (!left) return Object.assign(r, { state: 'ok', tag: 'Made it', short: `${money(limit - S)} left`, line: `Last day of the month and you’re ${money(limit - S)} under. Nice.` });
+    if (overDay) return Object.assign(r, { state: 'warn', tag: `Over by the ${ord(overDay)}`, short: `At this rate, over by the ${ord(overDay)}`, line: `At this rate you’ll go over around the <b>${ord(overDay)}</b>. Keep to <b>${money(keepTo)} a day</b> to stay in budget${U ? ` (that’s after ${money(U)} of bills still to come)` : ''}.` });
+    return Object.assign(r, { state: 'ok', tag: 'On track', short: `On track · ${money(keepTo)} a day free`, line: `On track. About <b>${money(keepTo)} a day</b> is free to spend${U ? ', after the bills still to come' : ''}.` });
+  }
+  const PACE_IC = { ok: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>', mute: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>', warn: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>' };
+  const paceBox = p => p ? `<div class="paceline ${p.state === 'mute' ? '' : p.state}">${PACE_IC[p.state] || PACE_IC.warn}<span>${p.line}</span></div>` : '';
+  const paceTag = p => p ? `<span class="tag ${p.state}">${esc(p.tag)}</span>` : '';
+  // the half circle: spent, then bills still to come (faint), and a tick where an even pace would be today
+  function gaugeHtml(p) {
+    const cx = 130, cy = 132, r = 108, sw = 16;
+    const P = t => { const a = Math.PI * (1 - t); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
+    const arc = (t0, t1, col, extra) => { if (t1 - t0 < 0.003) return ''; const [x0, y0] = P(t0), [x1, y1] = P(Math.min(t1, 0.9999)); return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${col}" stroke-width="${sw}" fill="none" stroke-linecap="round" ${extra || ''}/>`; };
+    const s = Math.min(1, p.S / p.L), u = Math.min(1 - s, p.U / p.L);
+    const col = p.state === 'bad' ? 'var(--bad)' : p.state === 'warn' ? 'var(--warn)' : '#E6E8EB';
+    const a = Math.PI * (1 - p.d / p.D);
+    const tick = `<line x1="${(cx + (r - 14) * Math.cos(a)).toFixed(1)}" y1="${(cy - (r - 14) * Math.sin(a)).toFixed(1)}" x2="${(cx + (r + 14) * Math.cos(a)).toFixed(1)}" y2="${(cy - (r + 14) * Math.sin(a)).toFixed(1)}" stroke="#9CC3E8" stroke-width="2" stroke-linecap="round"/>`;
+    const left = p.L - p.S;
+    return `<div class="gwrap"><svg viewBox="0 0 260 142" role="img" aria-label="${esc(money(p.S))} of ${esc(money(p.L))} used">${arc(0, 1, '#24272B')}${arc(s, s + u, col, 'stroke-opacity=".3"')}${arc(0, s, col)}${tick}</svg>
+      <div class="gmid"><div class="cap">${left >= 0 ? 'Left to spend' : 'Over budget'}</div><div class="num" style="font-size:30px;font-weight:500;margin-top:2px;color:${left >= 0 ? 'var(--bright)' : 'var(--bad)'}">${money(Math.abs(left))}</div></div></div>
+      <div class="gends"><span>Spent<b>${money(p.S)}</b></span>${p.U ? `<span style="text-align:center">Bills to come<b>${money(p.U)}</b></span>` : ''}<span style="text-align:right">Budget<b>${money(p.L)}</b></span></div>
+      <div class="row small muted" style="gap:12px;justify-content:center;margin-top:8px;flex-wrap:wrap"><span class="row" style="gap:5px"><span class="dot" style="background:${col}"></span>Spent</span>${p.U ? `<span class="row" style="gap:5px"><span class="dot" style="background:${col};opacity:.35"></span>Bills to come</span>` : ''}<span class="row" style="gap:5px"><span style="width:2px;height:10px;background:#9CC3E8;display:inline-block"></span>Even pace today</span></div>`;
+  }
+  // spending so far this month, the pace from here, and the budget line
+  function paceChart(p) {
+    const W = 330, H = 150, pl = 6, pr = 6, pt = 12, pb = 20, D = p.D, d = p.d;
+    const cum = []; let c = 0; for (let k = 1; k <= d; k++) { c += p.items.filter(x => x.day === k).reduce((s, x) => s + x.v, 0); cum.push([k, c]); }
+    const proj = [[d, c]]; let pc = c; for (let k = d + 1; k <= D; k++) { pc += p.rate + p.ups.filter(x => x.day === k).reduce((s, x) => s + x.v, 0); proj.push([k, pc]); }
+    const max = Math.max(p.L, pc, c, 1) * 1.08;
+    const X = k => pl + (D > 1 ? (k - 1) / (D - 1) : 0) * (W - pl - pr), Y = v => pt + (1 - v / max) * (H - pt - pb);
+    const path = pts => pts.map(([k, v], i) => (i ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+    const pcol = pc > p.L ? 'var(--warn)' : 'var(--good)';
+    const dots = p.ups.filter(x => x.day > d).map(x => { const q = proj.find(y => y[0] === x.day); return q ? `<circle cx="${X(x.day).toFixed(1)}" cy="${Y(q[1]).toFixed(1)}" r="3.5" fill="#15171A" stroke="${pcol}" stroke-width="1.6"/>` : ''; }).join('');
+    const mon = MONTHS[Number(p.m.slice(5)) - 1].slice(0, 3);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Spending this month and where it’s heading">
+      <line x1="${pl}" x2="${W - pr}" y1="${Y(p.L).toFixed(1)}" y2="${Y(p.L).toFixed(1)}" stroke="#5E636A" stroke-dasharray="4 4"/>
+      <text x="${pl + 2}" y="${(Y(p.L) - 5).toFixed(1)}" fill="#9AA0A6" font-size="10">Budget ${esc(money(p.L))}</text>
+      <line x1="${X(d).toFixed(1)}" x2="${X(d).toFixed(1)}" y1="${pt}" y2="${H - pb}" stroke="#2A2D32"/>
+      ${d < D ? `<path d="${path(proj)}" stroke="${pcol}" stroke-width="2" fill="none" stroke-dasharray="5 5"/>` : ''}
+      <path d="${path(cum)} L${X(d).toFixed(1)} ${H - pb} L${X(1).toFixed(1)} ${H - pb}Z" fill="rgba(230,232,235,.07)"/>
+      <path d="${path(cum)}" stroke="#E6E8EB" stroke-width="2.2" fill="none"/>
+      ${dots}<circle cx="${X(d).toFixed(1)}" cy="${Y(c).toFixed(1)}" r="4" fill="#E6E8EB"/>
+      <text x="${X(1)}" y="${H - 5}" fill="#9AA0A6" font-size="10">1 ${mon}</text><text x="${X(d).toFixed(1)}" y="${H - 5}" text-anchor="${d > D - 3 ? 'end' : d < 4 ? 'start' : 'middle'}" fill="#CFE3F7" font-size="10">Today</text>${d < D - 4 ? `<text x="${W - pr}" y="${H - 5}" text-anchor="end" fill="#9AA0A6" font-size="10">${D} ${mon}</text>` : ''}</svg>
+      <div class="row small muted" style="gap:12px;margin-top:6px;flex-wrap:wrap"><span class="row" style="gap:5px"><span style="width:14px;height:2px;background:#E6E8EB;display:inline-block"></span>So far</span>${d < D ? `<span class="row" style="gap:5px"><span style="width:14px;border-top:2px dashed ${pcol};display:inline-block"></span>At this rate</span>` : ''}${dots ? `<span class="row" style="gap:5px"><span style="width:8px;height:8px;border-radius:4px;border:1.6px solid ${pcol};display:inline-block"></span>A bill</span>` : ''}</div>`;
+  }
+
+  /* ---------- Stats → Budgets ---------- */
+  function viewBudgets() {
+    const m = todayYmd().slice(0, 7), o = MB(), bud = settings.budgets || {}, byB = spendByBucket(e => e.date.slice(0, 7) === m);
+    const withB = BUCKETS.filter(b => Number(bud[b.id]) > 0), rest = BUCKETS.filter(b => !(Number(bud[b.id]) > 0) && b.id !== 'misc');
+    const p = paceFor(null, o.amount);
+    const monthCard = p ? `<div class="card" id="budMonth" style="padding:16px">
+        <div class="between"><span style="font-weight:600;font-size:14px">${esc(MONTHS[Number(m.slice(5)) - 1])} budget</span><button class="slink" data-act="monthbud" style="min-height:30px">Change</button></div>
+        ${gaugeHtml(p)}<div style="margin-top:12px">${paceBox(p)}</div></div>
+      <div class="card"><div class="between" style="margin-bottom:10px"><span style="font-weight:600;font-size:14px">Where ${esc(MONTHS[Number(m.slice(5)) - 1])} is heading</span><span class="small muted">${p.left} day${p.left === 1 ? '' : 's'} left</span></div>${paceChart(p)}</div>`
+      : `<div class="card" id="budMonth" style="padding:16px"><div style="font-weight:600;color:var(--bright)">Set a monthly budget</div><div class="small muted" style="margin-top:4px;line-height:1.5">Sterling then shows what’s left, and whether you’ll make it to the end of the month at the rate you’re going.</div><button class="btn" data-act="monthbud" style="margin-top:12px;min-height:46px;font-size:14px">Set a monthly budget</button></div>`;
+    const cards = withB.map(b => {
+      const lim = Number(bud[b.id]), q = paceFor(b.id, lim), spent = byB[b.id] ? byB[b.id].total : 0, pct = Math.min(100, Math.max(0, spent) / lim * 100);
+      const col = spent > lim ? 'var(--bad)' : spent >= lim * 0.9 ? 'var(--warn)' : b.color;
+      return `<button class="card" data-act="sbucket" data-b="${esc(b.id)}" style="text-align:left;width:100%;color:inherit;padding:14px">
+        <div class="between"><span class="row" style="gap:10px;font-weight:600">${bicon(b.id, b.color, 18)}${esc(b.label)}</span>${q && q.state !== 'mute' ? paceTag(q) : ''}</div>
+        <div class="between small" style="margin-top:10px"><span class="num" style="font-size:14px">${money(spent)} <span class="muted">of ${money(lim)}</span></span><span class="muted">${spent > lim ? `<span style="color:var(--bad)">${money(spent - lim)} over</span>` : money(lim - spent) + ' left'}</span></div>
+        <div class="bar" style="margin-top:8px"><i style="width:${pct}%;background:${col}"></i></div>
+        ${q && q.state === 'warn' ? `<div class="small" style="margin-top:8px;color:#F2DDB0">${q.overDay ? `Keep to ${money(q.keepTo)} a day to stay in budget` : esc(q.short)}</div>` : ''}</button>`;
+    }).join('');
+    const restRows = rest.map(b => `<div class="item"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><div class="grow"><div class="t">${esc(b.label)}</div><div class="s">${byB[b.id] && byB[b.id].total > 0 ? money(byB[b.id].total) + ' spent' : 'Nothing yet'}${b.id === 'travel' ? ' · no forecast for trips' : ''}</div></div><button class="addlim" data-act="limit" data-b="${esc(b.id)}" aria-label="Set a monthly budget for ${esc(b.label)}">+ Set budget</button></div>`).join('');
+    return `${monthCard}
+      ${withB.length || rest.length ? '<h2 style="margin-top:4px">Buckets</h2>' : ''}${cards}
+      ${restRows ? `<div class="cap" style="margin-top:4px">No budget yet</div><div class="list">${restRows}</div>` : ''}
+      <div class="small muted" style="line-height:1.5;text-align:center;padding:0 8px">Bills you’ve logged and big one-offs (like rent) count once, not towards your daily pace. Bills still to come show faintly until you log them.</div>`;
+  }
+
+  function billsHomeCard() {
+    const due = billsDueNow(); if (!due.length) return '';
+    return `<div class="list" id="billsDue">${due.slice(0, 3).map(b => { const bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket); return `<div class="item" style="align-items:flex-start;background:#1C1912"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
+      <div class="grow"><div class="t">${esc(b.name)} · <span class="num">${billAmt(b)}</span></div><div class="s">${billWhen(b)}${b.about ? ' · check the amount' : ''}</div>
+      <div class="row" style="gap:8px;margin-top:8px"><button class="duebtn" style="margin:0" data-act="${b.about ? 'billopen' : 'billlog'}" data-id="${esc(b.id)}">Log it</button><button class="pill" data-act="billskip" data-id="${esc(b.id)}" style="min-height:36px;padding:0 12px;font-size:13px">Not this month</button></div></div></div>`; }).join('')}${due.length > 3 ? `<button class="item" data-act="gobills"><span class="grow small muted">${due.length - 3} more due</span>${ICON.chev}</button>` : ''}</div>`;
+  }
+  /* ---------- Stats → Bills ---------- */
+  function billRow(b) {
+    const s = billState(b), due = s === 'today' || s === 'late', bi = bucketInfo(b.type === 'investment' ? 'investments' : b.bucket);
+    return `<div class="item billrow" data-act="billopen" data-id="${esc(b.id)}" role="button" tabindex="0" style="cursor:pointer${due ? ';background:#1C1912' : ''}"><div class="badge" style="background:${alpha(bi.color, .14)}">${bicon(b.type === 'investment' ? 'investments' : b.bucket, bi.color, 18)}</div>
+      <div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(BILL_EVERY[b.every || 1])}${b.auto ? ' · logs itself' : ''}${b.type === 'investment' ? ' · not spending' : ''}</div></div>
+      <div style="text-align:right;flex-shrink:0"><div class="num">${billAmt(b)}</div><div class="when">${billWhen(b)}</div></div>${due ? `<button class="duebtn" data-act="billlog" data-id="${esc(b.id)}">Log it</button>` : ''}</div>`;
+  }
+  function viewBills() {
+    const m = todayYmd().slice(0, 7), all = billsAll().slice();
+    const seg = ui.billSeg === 'paid' ? 'paid' : 'up';
+    const thisM = all.filter(b => billDue(b, m)).sort((a, b) => billDue(a, m).localeCompare(billDue(b, m)));
+    const up = thisM.filter(b => billOpen(billState(b, m))), paid = thisM.filter(b => !billOpen(billState(b, m)));
+    const later = all.filter(b => !billDue(b, m)).sort((a, b) => String(billNext(a)).localeCompare(String(billNext(b))));
+    const toPay = up.filter(b => b.type !== 'investment').reduce((s, b) => s + b.amount, 0);
+    const list = seg === 'paid' ? paid : up;
+    const spots = seg === 'up' ? spottedBills() : [];
+    return `<div class="seg" id="billSeg"><button class="${seg === 'up' ? 'on' : ''}" data-act="billseg" data-s="up">Upcoming${up.length ? ' · ' + up.length : ''}</button><button class="${seg === 'paid' ? 'on' : ''}" data-act="billseg" data-s="paid">Logged${paid.length ? ' · ' + paid.length : ''}</button></div>
+      ${!all.length ? `<div class="card" style="padding:16px"><div style="font-weight:600;color:var(--bright)">Bills you pay again and again</div><div class="small muted" style="margin-top:4px;line-height:1.5">Rent, broadband, Netflix, an SIP, insurance. Add them once and Sterling reminds you on the day, so you only tap <b>Log it</b>. You can also just say it: “Netflix 649 every month”.</div></div>`
+        : `<div class="between"><span class="cap">${esc(monthLabel(m))}</span><span class="small muted num">${seg === 'up' && toPay ? money(toPay) + ' to pay' : ''}</span></div>
+      ${list.length ? `<div class="list" id="billList">${list.map(billRow).join('')}</div>` : `<div class="card empty">${seg === 'paid' ? 'Nothing logged yet this month.' : thisM.length ? 'All of this month’s bills are logged. Nice.' : 'No bills due this month.'}</div>`}
+      ${seg === 'up' && later.length ? `<div class="cap" style="margin-top:4px">Later</div><div class="list">${later.map(billRow).join('')}</div>` : ''}`}
+      <button class="btn ghost" data-act="billadd" style="display:flex;align-items:center;justify-content:center;gap:8px">+ Add a bill</button>
+      ${spots.length ? `<div class="card" id="billSpots" style="padding:14px"><div style="font-weight:600;font-size:14px">Sterling spotted these repeating</div><div class="small muted" style="margin-top:4px;line-height:1.5">Same amount, about the same day, three months running. Add them so they show up here before they’re due.</div>
+        <div class="list" style="margin-top:10px">${spots.map((s, i) => `<div class="item"><div class="grow"><div class="t">${esc(s.name)} · ${money(s.amount)}</div><div class="s">Around the ${s.day}${[0, 'st', 'nd', 'rd'][s.day % 10 > 3 || (s.day > 10 && s.day < 14) ? 0 : s.day % 10] || 'th'} · ${s.months} months</div></div><button class="addlim" data-act="billspot" data-i="${i}">+ Add</button><button class="link" data-act="billnospot" data-i="${i}" aria-label="Not a bill" style="min-height:30px;color:var(--muted)">✕</button></div>`).join('')}</div></div>` : ''}
+      <div class="small muted" style="line-height:1.5;text-align:center;padding:0 6px">Nothing is logged on its own unless you choose that for a bill. On the day, Home asks “Log it?”.</div>`;
+  }
+  let billDraft = null;
+  function openBill(id, seed) {
+    const b = id ? billsAll().find(x => x.id === id) : null;
+    billDraft = b ? Object.assign({}, b) : Object.assign({ id: '', name: '', amount: '', bucket: 'personal', sub: null, type: 'expense', day: Number(todayYmd().slice(8)), every: 1, auto: false, about: false }, seed || {});
+    const v = billDraft, s = b ? billState(b) : '';
+    const bks = BUCKETS.filter(x => x.id !== 'investments');
+    const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+    showSheet(`<div class="grab"></div>
+      <div class="between"><h1 style="font-size:17px">${b ? esc(b.name) : 'Add a bill'}</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
+      <div class="small muted" style="margin-top:-4px">${b ? billWhen(b) : 'Something you pay again and again, like rent, a subscription, an EMI or an SIP.'}</div>
+      <div class="list" id="billForm">
+        <div class="field"><label for="bl_name">Name</label><input id="bl_name" value="${esc(v.name)}" placeholder="Netflix" autocapitalize="words" maxlength="60"></div>
+        <div class="field"><label for="bl_amt">Amount</label><input id="bl_amt" inputmode="decimal" value="${v.amount ? esc(Math.round(v.amount).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" placeholder="${esc(curSym(HOME()).trim())}649"></div>
+        <div class="field"><label for="bl_type">Counts as</label><select id="bl_type"><option value="expense" ${v.type !== 'investment' ? 'selected' : ''}>Spending</option><option value="investment" ${v.type === 'investment' ? 'selected' : ''}>Investment (SIP, RD)</option></select></div>
+        <div class="field" id="bl_bucketRow" style="${v.type === 'investment' ? 'display:none' : ''}"><label for="bl_bucket">Bucket</label><select id="bl_bucket">${bks.map(x => `<option value="${esc(x.id)}" ${x.id === v.bucket ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
+        <div class="field"><label for="bl_every">Repeats</label><select id="bl_every">${Object.entries(BILL_EVERY).map(([k, l]) => `<option value="${k}" ${Number(k) === (v.every || 1) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="bl_day">Due on the</label><select id="bl_day">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === v.day ? 'selected' : ''}>${i + 1 === 31 ? 'last day' : ord(i + 1)}</option>`).join('')}</select></div>
+        <div class="field"><label for="bl_about">Amount changes</label><button class="switch" id="bl_about" role="switch" aria-checked="${!!v.about}" data-act="billabout"><span></span></button></div>
+      </div>
+      <div class="cap">On the day</div>
+      <div class="list" role="radiogroup"><button class="radio ${!v.auto ? 'on' : ''}" role="radio" aria-checked="${!v.auto}" data-act="billmode" data-a="0"><span class="o"></span><span><span style="display:block;font-weight:600">Ask me to log it</span><span class="small muted" style="display:block;margin-top:2px">Recommended. Home shows “Log it?” on the day, so the amount is always right.</span></span></button>
+        <button class="radio ${v.auto ? 'on' : ''}" role="radio" aria-checked="${!!v.auto}" data-act="billmode" data-a="1"><span class="o"></span><span><span style="display:block;font-weight:600">Log it for me</span><span class="small muted" style="display:block;margin-top:2px">For fixed amounts. Sterling adds it on the day and tells you.</span></span></button></div>
+      ${b && billOpen(s) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="billlog" data-id="${esc(b.id)}" style="min-height:46px;font-size:14px">Log it now</button><button class="btn ghost" data-act="billskip" data-id="${esc(b.id)}">Skip this month</button></div>` : ''}
+      <button class="btn ${b && billOpen(s) ? 'ghost' : ''}" data-act="billsave">${b ? 'Save changes' : 'Add bill'}</button>
+      ${b ? `<button class="btn ghost" data-act="billdel" data-id="${esc(b.id)}" style="color:var(--bad)">Delete this bill</button>` : ''}`);
+  }
+  function saveBillDraft() {
+    const v = billDraft; if (!v) return;
+    const name = ($('#bl_name').value || '').trim().slice(0, 60), amt = parseFloat(($('#bl_amt').value || '').replace(/[^\d.]/g, ''));
+    if (!name) { fieldError('#bl_name', 'Give it a name'); return; }
+    if (!(amt > 0)) { fieldError('#bl_amt', 'Add the amount'); return; }
+    const type = $('#bl_type').value === 'investment' ? 'investment' : 'expense';
+    const nb = { id: v.id || 'b' + uid().slice(-10), name, amount: Math.round(amt * 100) / 100, type, bucket: type === 'investment' ? 'investments' : ($('#bl_bucket').value || 'misc'), sub: v.bucket === $('#bl_bucket').value ? v.sub || null : null,
+      day: Math.min(31, Math.max(1, Number($('#bl_day').value) || 1)), every: [1, 3, 12].includes(Number($('#bl_every').value)) ? Number($('#bl_every').value) : 1, auto: !!v.auto, about: $('#bl_about').getAttribute('aria-checked') === 'true', at: v.at || Date.now() };
+    if (type === 'expense' && !nb.sub) { const g = window.XT.parseText(name, parseCtx ? parseCtx() : {}); if (g && g.bucket === nb.bucket && g.sub) nb.sub = g.sub; }
+    // when it starts: this month if its day hasn't passed (or it's monthly), else the next time round
+    const m = todayYmd().slice(0, 7); nb.start = v.start || (nb.every === 1 || nb.day >= Number(todayYmd().slice(8)) ? m : shiftMonth(m, 1));
+    const list = billsAll().filter(x => x.id !== nb.id).concat([nb]);
+    saveBills(list); closePicker(); billDraft = null; render();
+    toast(v.id ? 'Saved' : `Added ${name}. Sterling will ask on the day.`);
+    return nb;
+  }
+
   /* ================= travel mode ================= */
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { return ''; } };
   function tripSpend(id) { let n = 0; for (const e of entries) if (e.trip === id) n += effect(e).spend; return n; }
@@ -977,8 +1414,13 @@
     const label = yearMode ? y : monthLabel(m);
     const canNext = yearMode ? ui.statsYear < new Date().getFullYear() : m < todayYmd().slice(0, 7);
 
+    const sTab = statsTab();
+    const head = `<div class="between"><h1>Stats</h1><div class="row" style="gap:8px">${sTab === 'spend' ? `<div class="seg" style="width:150px"><button class="${!yearMode ? 'on' : ''}" data-act="speriod" data-p="month">Month</button><button class="${yearMode ? 'on' : ''}" data-act="speriod" data-p="year">Year</button></div>` : ''}${gearBtn()}</div></div>
+      <div class="seg stabs" id="statsTabs" role="tablist">${[['spend', 'Spending'], ['budget', 'Budgets'], ['bills', 'Bills']].map(([k, l]) => `<button role="tab" aria-selected="${sTab === k}" class="${sTab === k ? 'on' : ''}" data-act="statstab" data-t="${k}">${l}${k === 'bills' && billsDueNow().length ? `<span class="tabdot" aria-label="${billsDueNow().length} due"></span>` : ''}</button>`).join('')}</div>`;
+    if (sTab === 'budget') return `<div class="col" style="gap:14px">${head}${viewBudgets()}</div>`;
+    if (sTab === 'bills') return `<div class="col" style="gap:14px">${head}${viewBills()}</div>`;
     return `<div class="col" style="gap:14px">
-      <div class="between"><h1>Stats</h1><div class="seg" style="width:160px"><button class="${!yearMode ? 'on' : ''}" data-act="speriod" data-p="month">Month</button><button class="${yearMode ? 'on' : ''}" data-act="speriod" data-p="year">Year</button></div></div>
+      ${head}
       ${monthPill(yearMode ? 'year' : 'month', yearMode ? 'statsy' : 'stats', String(label), canNext)}
       <div class="card" style="display:flex;gap:16px;align-items:center">
         <div class="donut" style="background:${donutBg}" role="img" aria-label="Spending by bucket"><div><div class="small muted" style="font-size:11px">Spent</div><div class="num" style="font-size:17px;font-weight:500">${esc(curSym(HOME()).trim())}${kfmt(t.spend)}</div></div></div>
@@ -1287,7 +1729,7 @@
         <div class="num" style="font-size:16px;color:${theyOwe ? 'var(--warn)' : 'var(--text)'}">${money(Math.abs(p.net))}</div></button>`;
     };
     return `<div class="col" style="gap:14px">
-      <h1>People</h1>
+      <div class="between"><h1>People</h1>${gearBtn()}</div>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
         <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
         <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
@@ -1710,6 +2152,8 @@
     Object.assign(d, { rate: rateFor(d.currency) || null, warnBucket: !d.confident && (d.bucket === 'misc' || d.bucket === 'income'), warnPerson: LOAN_TYPES.includes(d.type) && !d.person, warnAmount: d.amount == null, fromQuick: true });
     if (d.flowAsk || d.flowSet) d.warnBucket = flowWarn(d); // 1.19: the note's answer decides the bucket
     if (d.math) d.mathOf = d.amount;
+    const bw = (d.type === 'expense' || d.type === 'investment') && !d.flowAsk && !d.flowSet && !d.fromScan ? billWords(text) : null; // 1.21
+    if (bw) { d.billAsk = Object.assign(bw, { on: true }); const tt = stripBillWords(d.title); if (tt) d.title = tt; }
     wantRate(d);
     return d;
   }
@@ -2176,7 +2620,7 @@
     const ask1 = d.ask ? `<div class="askbox" role="group" aria-label="What did you mean?"><div class="q">What did you mean?</div><div class="row" style="gap:8px"><button class="askopt on" data-act="askkeep" aria-pressed="true" style="flex:1;min-width:0"><b>${askAmt(d.amount)}</b><span>${esc(d.math && d.mathOf === d.amount && (!myTitle || myTitle.toLowerCase() === String(d.ask.title || '').toLowerCase()) ? d.math : myTitle || d.math || '')}</span></button><button class="askopt" data-act="asktheirs" aria-pressed="false" style="flex:1;min-width:0"><b>${askAmt(d.ask.amount)}</b><span>${esc(d.ask.title || 'Just ' + askAmt(d.ask.amount))}</span></button></div></div>` : '';
     const rp = d.repeat, rpWhen = rp ? sinceLabel(rp.e.date) : '';
     const rep1 = rp ? `<div class="askbox" role="group" aria-label="${rp.same ? 'Saved before' : 'Looks like a repeat'}"><div class="q">${rp.same ? 'You saved this photo before' : 'Looks like a repeat'}</div><div class="small" style="color:#E9DDBF;line-height:1.5">${rp.same ? `It’s saved as ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')}, ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.` : `You logged ${entryMoney(rp.e)} · ${esc(rp.e.title || 'Bill')} ${/^(today|yesterday)$/.test(rpWhen) ? rpWhen : 'on ' + esc(rpWhen)}.`}</div><div class="row" style="gap:8px"><button class="askopt on" data-act="scanskip" style="flex:1;text-align:center"><b>Don’t save it</b></button><button class="askopt" data-act="scannew" style="flex:1;text-align:center"><b>${rp.same ? 'Save it again' : 'It’s a new one'}</b></button></div></div>` : '';
-    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}${flowBox(d, -1)}
+    qp.innerHTML = `<div class="card" style="padding:16px">${rep1}${whereAsk([d])}${ask1}${moneyAsk([d])}${flowBox(d, -1)}${billAskBox(d, -1)}
       <button data-act="quickedit" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Edit details">
         <div class="between"><div class="num" style="font-size:30px;font-weight:500;color:var(--bright)">${amt}</div><span class="typeword" style="color:${st[1]}"><i style="background:${st[1]}"></i>${st[0]}</span></div>
         ${mathLine(d)}${rateLine}
@@ -2235,7 +2679,7 @@
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings') ? esc(statusOf(d)[0]) : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
           <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
-          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
+          <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}${d.billAsk && billAskBox(d, i) ? `<div class="mflow">${billAskBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
     }).join('');
     const lead = on.find(d => d.away) || {};
     qp.innerHTML = `<div class="card manycard">${askBox(list)}${whereAsk(list)}${moneyAsk(list)}
@@ -2301,12 +2745,13 @@
       const bad = draftProblem(d);
       if (bad) { editMany(quickMany.indexOf(d)); fieldError(bad[0], bad[1]); return; }
     }
-    const made = []; const firsts = [];
+    const made = []; const firsts = []; madeBills = [];
     for (const d of list) { const r = draftEntries(d, null); made.push(...r.out); firsts.push(r.e); }
+    const newBills = madeBills.slice();
     list.forEach((d, i) => { if (d.scanHash && firsts[i]) rememberScan(d.scanHash, firsts[i].id); });
     const fromScan = list.some(d => d.fromScan);
     for (const x of made) upsert(x);
-    setUndo(() => { made.forEach(x => removeEntry(x.id)); });
+    setUndo(() => { made.forEach(x => removeEntry(x.id)); dropBills(newBills); });
     const total = firsts.reduce((a, e) => a + e.amount, 0);
     const go = (quickDraft && quickDraft.awayGo) || null; const lead = list.find(d => d.away);
     const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
@@ -2375,6 +2820,7 @@
     fields += `<div class="field"><label for="f_date">Date</label><span class="datewrap"><span id="f_dateLbl">${esc(niceDay(d.date))}</span><span class="muted">${ICON.cal}</span><input id="f_date" type="date" value="${esc(d.date)}" max="${todayYmd()}" aria-label="Date"></span></div>`;
     fields += `<div class="field"><label>Title</label><input id="f_title" placeholder="${esc(d.sub || bucketInfo(d.bucket).label || 'Title')}" value="${esc(d.title || '')}"></div>`;
     fields += `<div class="field stack"><label>Note</label><textarea id="f_note" rows="2" placeholder="Optional details">${esc(d.note || '')}</textarea></div>`;
+    if (d.billAsk && !editingId && (d.type === 'expense' || d.type === 'investment')) fields += `<div class="field"><label>Add to my bills<span class="small muted" style="display:block;margin-top:2px">${d.billAsk.every === 1 ? 'Every month' : d.billAsk.every === 3 ? 'Every 3 months' : 'Every year'}</span></label><button class="switch" id="f_billask" role="switch" aria-checked="${!!d.billAsk.on}" data-act="billask" data-i="-2" data-v="${d.billAsk.on ? '0' : '1'}"><span></span></button></div>`;
     let split = '';
     if (d.type === 'expense' && (!editingId || d.splitN)) {
       split = d.splitN ? splitEditor(d) : d.split
@@ -2496,6 +2942,8 @@
     else if (d.flowSet && ((d.flowSet === 'savings' && e.type === 'investment') || (d.flowSet === 'account' && e.type === 'transfer'))) e.flowKind = d.flowSet;
     else if (old && old.flowKind && (e.type === 'transfer' || e.type === 'expense' || (e.type === 'investment' && old.flowKind === 'savings'))) e.flowKind = old.flowKind;
     else if ((d.flowSet || d.flow) && e.type === 'expense' && !e.flowKind) e.flowKind = 'kept';
+    if (old && old.billId) e.billId = old.billId; // 1.21: still this month's payment of that bill
+    if (!editId && d.billAsk) billFromDraft(d, e);
     let out = [e];
     // editing a group split: its old who-owes-whom entries are replaced by the new ones (repayments stay)
     const oldLinked = old && old.splitN && old.group ? entries.filter(x => x.group === old.group && x.id !== old.id && (x.type === 'lent' || x.type === 'borrowed')) : [];
@@ -2519,13 +2967,14 @@
     const d = draft; const isNew = !editingId;
     if (d.inMany) { manyBack(); return; } // a row of a list is saved with the list
     const bad = draftProblem(d); if (bad) { fieldError(bad[0], bad[1]); return; }
-    const { out, e, oldLinked } = draftEntries(d, editingId);
+    madeBills = [];
+    const { out, e, oldLinked } = draftEntries(d, editingId); const newBills = madeBills.slice();
     if (isNew && d.scanHash) rememberScan(d.scanHash, e.id);
     const before = out.map(x => { const o = entries.find(y => y.id === x.id); return o ? JSON.parse(JSON.stringify(o)) : null; });
     const gone = oldLinked.map(x => JSON.parse(JSON.stringify(x)));
     for (const x of gone) removeEntry(x.id);
     for (const x of out) upsert(x);
-    setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); });
+    setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); dropBills(newBills); });
     const wasQuick = d.fromQuick && !editingId; const wasQuickPre = wasQuick;
     const sid = wasQuick ? siriCur : null; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
@@ -2534,7 +2983,7 @@
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
     if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary, undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
-    toast(editingId ? 'Updated' : out.length > 1 ? 'Saved' + owesLine : 'Saved', true);
+    toast(editingId ? 'Updated' : (out.length > 1 ? 'Saved' + owesLine : 'Saved') + (newBills.length ? ' · added to your bills' : ''), true);
     draft = null; editingId = null; parsedCat = null;
     if (away) afterAway(away, [e.id], d.awayGo);
   }
@@ -3154,6 +3603,13 @@
   // 1.19 first; what 1.18 brought shows too if you skipped it
   // 1.19.1 shows 1.19's lines again with its own, and thanks Aryan again
   // 1.20 first; 1.19.1's and 1.19's lines still show if you skipped them
+  const WHATS_NEW_121 = [
+    ['⌂', 'A tidier Home', 'Earned, owed and your net balance at a glance. Anything that needs you sits right below.'],
+    ['◔', 'Budgets that look ahead', 'See where the month is heading, not just where it’s been.'],
+    ['↻', 'Bills, remembered', 'Say “Netflix 649 every month” once. Sterling reminds you, and one tap logs it.'],
+    ['⇩', 'Any dates, as a PDF', 'Pick any dates in Activity, then export a tidy PDF summary or a spreadsheet.'],
+    ['‹', 'Swipe back', 'Swipe in from the left edge to go back. Settings is on every tab now.']
+  ];
   const WHATS_NEW_120 = [
     ['◉', 'Say it to Siri, save it in Sterling', '“Hey Siri, Sterling, Swiggy 450.” It’s waiting for you, already sorted, next time you open Sterling. Set it up in Settings → Siri.'],
     ['✈', 'Japan, Thailand, Dubai and 12 more', 'Sterling now knows the local rides, food and shops in 15 more countries, so your trip spending sorts itself.']
@@ -3179,8 +3635,10 @@
     layer = { kind: 'whatsnew', plan: !!p };
     $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
       <div class="between"><span style="width:44px"></span><h1 style="font-size:17px">What's new</h1>${p ? '<span style="width:44px"></span>' : `<button class="iconbtn" data-act="wnok" aria-label="Close">${ICON.x}</button>`}</div>
-      ${settings.seen118 && settings.seen1191 ? '' : `<div class="card" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
-      <div class="list">${(settings.seen120 ? [] : WHATS_NEW_120).concat(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW).map(([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`).join('')}</div>
+      ${settings.seen118 && settings.seen1191 && settings.seen121 ? '' : `<div class="card" id="wnThanks" style="padding:14px 16px;background:#111A24;border-color:#2C3E52;color:#CFE3F7;font-size:14px;line-height:1.5">Thank you, <b style="color:#fff">Aryan</b>, for trying Sterling early and helping make it better.</div>`}
+      ${(() => { const row = ([i, t, d]) => `<div class="field" style="align-items:${d ? 'flex-start' : 'center'};gap:12px"><span style="width:26px;text-align:center;font-size:17px;color:#9CC3E8">${i}</span><span style="flex:1"><span style="display:block;color:var(--bright)">${t}</span>${d ? `<span class="small muted" style="display:block;margin-top:2px;line-height:1.45">${d}</span>` : ''}</span></div>`;
+        const now = settings.seen121 ? [] : WHATS_NEW_121, missed = (settings.seen120 ? [] : WHATS_NEW_120).concat(settings.seen1191 ? (settings.seen119 ? [] : WHATS_NEW_119) : WHATS_NEW_1191.concat(WHATS_NEW_119)).concat(settings.seen118 ? [] : WHATS_NEW);
+        return (now.length ? `<div class="list">${now.map(row).join('')}</div>` : '') + (missed.length ? `${now.length ? '<div class="cap" id="wnMissed" style="margin-bottom:-6px">Also new since you last opened Sterling</div>' : ''}<div class="list">${missed.map(row).join('')}</div>` : ''); })()}
       ${gemInSheet() ? `<div class="card" id="wnGem" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div>
         <div class="small muted" style="margin-top:4px;line-height:1.5">Your Gemini key lives in your Google Sheet. Move it to this phone and Gemini answers up to 3 seconds sooner. It takes a minute:</div>
         <div class="small" style="margin-top:8px;line-height:1.6">1. Open AI Studio and copy your key (or create a new one).<br>2. Paste it in Settings → Gemini.<br>No need to disconnect anything first.</div>
@@ -3265,7 +3723,7 @@
     </div>`;
   }
   function maybeWhatsNew() {
-    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191 && settings.seen120) || !settings.setupDone || layer) return;
+    if ((settings.seen117 && settings.seen118 && settings.seen119 && settings.seen1191 && settings.seen120 && settings.seen121) || !settings.setupDone || layer) return;
     openWhatsNew();
   }
 
@@ -3360,7 +3818,7 @@
     settings.incomeSources = s.sources.slice();
     const list = s.plan === 'starter' ? window.XT.STARTER_BUCKETS(s.family).filter(b => b.id === 'misc' || !(s.skip || []).includes(b.id)) : [{ id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }];
     window.XT.setBuckets(list);
-    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen119past = true; saveBuckets();
+    settings.backupMode = s.safety; settings.setupDone = true; settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen119past = true; saveBuckets();
     setup = null; closeLayer(); render();
     if (s.safety === 'sheet') { openSheetGuide('setup'); return; }
     toast('You’re set. Tap the mic to log your first one.');
@@ -3438,7 +3896,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '' }; // 1.19.2: the sheet keeps your home's clock, even on a trip
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, bills: billsAll(), billSkips: settings.billSkips || {}, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '' }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {
@@ -3467,9 +3925,21 @@
     if (c.budgets && typeof c.budgets === 'object') settings.budgets = Object.assign({}, c.budgets);
     settings.monthBudget = c.monthBudget && Number(c.monthBudget.amount) > 0 ? { amount: Number(c.monthBudget.amount), family: !!c.monthBudget.family, invest: !!c.monthBudget.invest } : (settings.monthBudget ? Object.assign({}, settings.monthBudget, { amount: 0 }) : null);
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
+    takeBills(c);
     settings.setupAt = Number(c.setupAt) || 0;
     mergeTrips(c.trips);
     persist();
+  }
+  // 1.21: bills (and skipped months) come with the rest of your setup, kept to plain values
+  function cleanBills(list) {
+    if (!Array.isArray(list)) return null;
+    return list.filter(b => b && b.id && b.name && Number(b.amount) > 0).slice(0, 80).map(b => ({ id: String(b.id).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24), name: String(b.name).slice(0, 60), amount: Math.round(Number(b.amount) * 100) / 100,
+      type: b.type === 'investment' ? 'investment' : 'expense', bucket: String(b.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: b.sub ? String(b.sub).slice(0, 40) : null,
+      day: Math.min(31, Math.max(1, Math.round(Number(b.day)) || 1)), every: [1, 3, 12].includes(Number(b.every)) ? Number(b.every) : 1, start: /^\d{4}-\d{2}$/.test(b.start || '') ? b.start : todayYmd().slice(0, 7), auto: !!b.auto, about: !!b.about, at: Number(b.at) || 0 })).filter(b => b.id);
+  }
+  function takeBills(c) {
+    const bl = cleanBills(c.bills); if (bl) settings.bills = bl;
+    if (c.billSkips && typeof c.billSkips === 'object') { const o = {}; for (const [k, v] of Object.entries(c.billSkips)) if (Array.isArray(v)) o[String(k).slice(0, 24)] = v.filter(x => /^\d{4}-\d{2}$/.test(x)).slice(-24); settings.billSkips = o; }
   }
   // trips ended on the other phone (with who went and the group) show up here too
   function mergeTrips(list) {
@@ -3492,6 +3962,7 @@
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
     if (Array.isArray(c.trips)) settings.trips = c.trips;
     if (c.trip && c.trip.id) settings.trip = c.trip;
+    takeBills(c);
     if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
     settings.restoredFromSheet = true; settings.setupDone = true; persist(); refreshRate().then(offerRateFix);
   }
@@ -3502,7 +3973,7 @@
       trip: t(e.trip, 40), bucket: String(e.bucket || 'misc').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) || 'misc', sub: t(e.sub, 40), person: t(e.person, 60), title: t(e.title, 80) || '', note: t(e.note, 400) || '', raw: t(e.raw, 300) || '',
       createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(), group: t(e.group, 60), splitTotal: typeof e.splitTotal === 'number' ? e.splitTotal : null,
       splitN: Number.isInteger(e.splitN) && e.splitN >= 2 && e.splitN <= 30 ? e.splitN : null, paidBy: t(e.paidBy, 60), splitOrig: typeof e.splitOrig === 'number' ? e.splitOrig : null,
-      flowKind: /^(bill|emi|cash|wallet|savings|account|kept)$/.test(e.flowKind || '') ? e.flowKind : null };
+      flowKind: /^(bill|emi|cash|wallet|savings|account|kept)$/.test(e.flowKind || '') ? e.flowKind : null, ...(e.billId ? { billId: String(e.billId).replace(/[^A-Za-z0-9_]/g, '').slice(0, 24) } : {}) };
   }
   // compare two copies of an entry, ignoring when they were first saved
   const entryKey = e => { const c = cleanEntry(e); delete c.createdAt; return JSON.stringify(c); };
@@ -3666,7 +4137,7 @@
 
   /* ================= backup ================= */
   async function shareOrDownload(name, text, type) {
-    const blob = new Blob([text], { type });
+    const blob = text instanceof Blob ? text : new Blob([text], { type });
     try {
       const file = new File([blob], name, { type });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
@@ -3888,11 +4359,11 @@ Don't add any other actions, questions, fields or headers.`;
     }
     const a = el.dataset.act;
     switch (a) {
-      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
-      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
-      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; persist(); closeLayer(); render(); break;
+      case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
+      case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
+      case 'wnok': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; persist(); closeLayer(); render(); break;
       case 'wnskip': { const c = $('#wnScript'); if (c) c.remove(); break; } // still offered in Settings → Backup, any time
-      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
+      case 'wngem': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; persist(); closeLayer(); render(); openSettings('gemini'); break;
       case 'travelmove': { const p = travelPlan(); if (!p) break; applyTravelPlan(p); openSettings('buckets'); toast('Buckets updated'); break; }
       case 'travelundo': showSheet(`<div class="grab"></div><h1 style="font-size:18px">Go back to your old buckets?</h1><div class="small muted" style="line-height:1.5">Entries moved to Travel go back where they were, unless you've changed them since. Anything logged in Travel since moves to ${bucketById('personal') ? 'Personal' : 'your nearest bucket'}.</div><button class="btn" data-act="travelundo2">Go back</button><button class="btn ghost" data-act="closepicker">Cancel</button>`); break;
       case 'travelundo2': closePicker(); if (undoTravelPlan()) { openSettings('buckets'); toast('Your old buckets are back'); } break;
@@ -4040,6 +4511,49 @@ Don't add any other actions, questions, fields or headers.`;
       case 'actmode': ui.actMode = el.dataset.m; render(); break;
       case 'filter': ui.actFilter = el.dataset.f; render(); break;
       case 'day': ui.actDay = el.dataset.d && el.dataset.d !== ui.actDay ? el.dataset.d : null; render(); break;
+      case 'billask': { const i = Number(el.dataset.i); const d = i === -2 ? draft : i >= 0 ? quickMany && quickMany[i] : quickDraft; if (!d || !d.billAsk) break; d.billAsk.on = el.dataset.v === '1';
+        if (i === -2) { el.setAttribute('aria-checked', String(d.billAsk.on)); el.dataset.v = d.billAsk.on ? '0' : '1'; } else renderQuick(quickDraft); break; }
+      case 'actrange': openRange(); break;
+      case 'actrangex': ui.actRange = null; ui.actDay = null; render(); break;
+      case 'rangepick': { document.querySelectorAll('[data-act=rangepick]').forEach(x => { const on = x === el; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }); const c = $('#rangeCustom'); if (c) c.style.display = el.dataset.v === 'custom' ? '' : 'none'; break; }
+      case 'rangeok': {
+        const on = document.querySelector('[data-act=rangepick].on'), v = on ? on.dataset.v : 'month';
+        if (v === 'custom') { const f = ($('#rg_from') || {}).value, t = ($('#rg_to') || {}).value; if (!/^\d{4}-\d{2}-\d{2}$/.test(f || '') || !/^\d{4}-\d{2}-\d{2}$/.test(t || '')) { fieldError('#rg_from', 'Pick both dates'); break; } ui.actRange = { from: f, to: t }; }
+        else ui.actRange = v === 'month' ? null : v;
+        ui.actDay = null; closePicker(); render(); window.scrollTo(0, 0); break;
+      }
+      case 'export': openExport(); break;
+      case 'expcsv': closePicker(); exportCsv(); break;
+      case 'exppdf': { closePicker(); snack('Making your PDF…'); try { const ok = await exportPdf(); if (ok) hideSnack(); } catch (_) { snack('Couldn’t make the PDF. Try a shorter range.', 'warn'); } break; }
+      case 'statstab': ui.statsTab = el.dataset.t; try { localStorage.setItem('xt_statstab', ui.statsTab); } catch (_) {} render(); window.scrollTo(0, 0); break;
+      case 'gobudgets': case 'gobills': ui.statsTab = a === 'gobills' ? 'bills' : 'budget'; try { localStorage.setItem('xt_statstab', ui.statsTab); } catch (_) {} closePicker(); ui.view = 'stats'; render(); window.scrollTo(0, 0); break;
+      case 'billseg': ui.billSeg = el.dataset.s; render(); break;
+      case 'billadd': openBill(null); break;
+      case 'billopen': openBill(el.dataset.id); break;
+      case 'billspot': { const sp = spottedBills()[Number(el.dataset.i)]; if (sp) openBill(null, { name: sp.name, amount: sp.amount, bucket: sp.bucket, sub: sp.sub, day: Math.min(31, sp.day) }); break; }
+      case 'billnospot': { const sp = spottedBills()[Number(el.dataset.i)]; if (sp) { settings.billNo = (settings.billNo || []).concat([sp.key]).slice(-60); persist(); render(); } break; }
+      case 'billmode': { if (!billDraft) break; billDraft.auto = el.dataset.a === '1'; document.querySelectorAll('[data-act=billmode]').forEach(x => { const on = x === el; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }); break; }
+      case 'billabout': { const on = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', String(on)); if (billDraft) billDraft.about = on; break; }
+      case 'billsave': saveBillDraft(); break;
+      case 'billlog': {
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break;
+        const had = billEntry(b, todayYmd().slice(0, 7)); const e = logBill(b); closePicker(); billDraft = null;
+        if (!had) setUndo(() => removeEntry(e.id));
+        render(); toast(`Logged ${b.name}, ${money(e.amount)}`, !had); break;
+      }
+      case 'billskip': {
+        const b = billsAll().find(x => x.id === el.dataset.id); if (!b) break; const m = todayYmd().slice(0, 7);
+        const sk = settings.billSkips = Object.assign({}, settings.billSkips); sk[b.id] = [...new Set((sk[b.id] || []).concat([m]))].slice(-24);
+        saveBills(billsAll()); closePicker(); render();
+        setUndo(() => { settings.billSkips[b.id] = (settings.billSkips[b.id] || []).filter(x => x !== m); touchSetup(); });
+        toast(`Skipped ${b.name} for ${MONTHS[Number(m.slice(5)) - 1]}`, true); break;
+      }
+      case 'billdel': {
+        const list = billsAll(), b = list.find(x => x.id === el.dataset.id); if (!b) break;
+        saveBills(list.filter(x => x.id !== b.id)); closePicker(); billDraft = null; render();
+        setUndo(() => { settings.bills = billsAll().filter(x => x.id !== b.id).concat([b]); touchSetup(); });
+        toast(`Deleted ${b.name}. What you logged stays.`, true); break;
+      }
       case 'speriod': ui.statsPeriod = el.dataset.p; if (el.dataset.p === 'year') ui.statsYear = Number(ui.month.slice(0, 4)); render(); break;
       case 'sbucket': ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); break;
       case 'bopen': ui.statsPeriod = 'month'; ui.month = todayYmd().slice(0, 7); ui.bvSub = null; ui.bvTab = null; openBucketView(el.dataset.b); window.scrollTo(0, 0); break;
@@ -4185,7 +4699,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'guide_connect': { const ok = await connectSheet(($('#guideUrl') || {}).value, el, '#guideUrl'); if (ok) { if (layer && layer.from === 'setup') { closeLayer(); render(); } else openSettings(); } break; }
       case 'scripthelp': {
         const from = el.dataset.from || '';
-        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; if (!layer.plan) settings.seen117 = true; persist(); }
+        if (layer && layer.kind === 'whatsnew') { settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (!layer.plan) settings.seen117 = true; persist(); }
         if (layer && layer.kind === 'capture') { dropScans(); closeLayer(); }
         closePicker(); openScriptHelp(from); window.scrollTo(0, 0); break;
       }
@@ -4306,6 +4820,7 @@ Don't add any other actions, questions, fields or headers.`;
     if (t.dataset && t.dataset.rate) { const n = parseFloat(t.value); if (isFinite(n) && n > 0) { settings.rates = Object.assign({}, settings.rates, { [t.dataset.rate]: n }); if (t.dataset.rate === 'USD' && HOME() === 'INR') settings.usdRate = n; const tr = activeTrip(); if (tr && tr.currency === t.dataset.rate) tr.rateManual = true; persist(); } }
   });
   document.addEventListener('change', async ev => {
+    if (ev.target.id === 'bl_type') { const r = $('#bl_bucketRow'); if (r) r.style.display = ev.target.value === 'investment' ? 'none' : ''; }
     if (ev.target.id === 'f_date') { const l = $('#f_dateLbl'); if (l) l.textContent = niceDay(ev.target.value); }
     const t = ev.target;
     if (t.id === 'swFile' && t.files && t.files[0] && swx) {
@@ -4349,6 +4864,7 @@ Don't add any other actions, questions, fields or headers.`;
           settings.budgets = Object.assign({}, j.settings.budgets || {}, settings.budgets);
           const jm = j.settings.monthBudget; if (jm && Number(jm.amount) > 0 && !(MB().amount > 0)) settings.monthBudget = { amount: Number(jm.amount), family: !!jm.family, invest: !!jm.invest };
           for (const s of j.settings.incomeSources || []) if (!settings.incomeSources.includes(s)) settings.incomeSources.push(s);
+          { const have = new Set(billsAll().map(b => b.id)); const add = (cleanBills(j.settings.bills) || []).filter(b => !have.has(b.id)); if (add.length) { settings.bills = billsAll().concat(add); touchSetup(); } }
           if (!settings.sheetUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(j.settings.sheetUrl || '')) settings.sheetUrl = j.settings.sheetUrl;
         }
         if (layer && layer.kind === 'setup') {
@@ -4374,7 +4890,7 @@ Don't add any other actions, questions, fields or headers.`;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     openedAt = Date.now(); touchedAt = 0;
-    checkTz(); refreshRate().then(offerRateFix); sync(false);
+    checkTz(); refreshRate().then(offerRateFix); Promise.resolve(sync(false)).catch(() => {}).then(() => { try { if (autoBills() && !layer) render(); } catch (_) {} });
     const away = hiddenAt && Date.now() - hiddenAt > 60000;
     const busyEditing = layer && (layer.kind === 'review' || layer.kind === 'settings' || ['bucket', 'bdel', 'swx', 'trip', 'restore', 'setup', 'script', 'sheetguide'].includes(layer.kind) || (layer.kind === 'capture' && !!(quickDraft || quickMany || scanJobs.length || (($('#say') || {}).value || '').trim()))); // 1.19
     if (away && settings.quickLaunch && !busyEditing) { closeLayer(); render(); openCapture(''); }
@@ -4403,7 +4919,35 @@ Don't add any other actions, questions, fields or headers.`;
   /* swipe a row left to reveal Bucket / Delete */
   function closeSwipes(except) { document.querySelectorAll('.swipe.open').forEach(w => { if (w !== except) w.classList.remove('open'); }); }
   let sw = null;
+  /* 1.21: swipe in from the left edge to go back, like the back arrow (screens with one; never Speak or the review) */
+  let edge = null;
+  const edgeBack = () => { const ov = $('#layer .overlay'); if (!ov || !layer || layer.kind === 'capture' || layer.kind === 'review' || $('#pickerSheet') || selIds) return null; const b = ov.querySelector('.iconbtn[aria-label="Back"]'); return b ? { ov, b } : null; };
   document.addEventListener('touchstart', ev => {
+    edge = null; if (ev.touches.length !== 1) return;
+    const t = ev.touches[0]; if (t.clientX > 22) return;
+    const eb = edgeBack(); if (!eb) return;
+    edge = { ov: eb.ov, b: eb.b, x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, on: null };
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', ev => {
+    if (!edge) return; const t = ev.touches[0]; const dx = t.clientX - edge.x, dy = t.clientY - edge.y;
+    if (edge.on === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { edge.on = dx > Math.abs(dy); if (!edge.on) { edge = null; return; } edge.ov.classList.add('swiping'); }
+    if (!edge.on) return;
+    edge.dx = Math.max(0, dx); edge.ov.style.transform = `translateX(${edge.dx}px)`;
+    if (ev.cancelable) ev.preventDefault();
+  }, { passive: false, capture: true });
+  const edgeEnd = cancel => {
+    if (!edge) return; const e = edge; edge = null; if (!e.on) return;
+    const W = e.ov.offsetWidth || innerWidth, v = e.dx / Math.max(1, Date.now() - e.t);
+    e.ov.classList.remove('swiping'); e.ov.classList.add('swipeanim');
+    if (!cancel && (e.dx > W * 0.33 || (v > 0.5 && e.dx > 40))) {
+      e.ov.style.transform = `translateX(${W}px)`;
+      setTimeout(() => { e.b.click(); if (e.ov.isConnected) { e.ov.classList.remove('swipeanim'); e.ov.style.transform = ''; } }, 200);
+    } else { e.ov.style.transform = ''; setTimeout(() => e.ov.classList.remove('swipeanim'), 280); }
+  };
+  document.addEventListener('touchend', () => edgeEnd(false), { capture: true });
+  document.addEventListener('touchcancel', () => edgeEnd(true), { capture: true });
+  document.addEventListener('touchstart', ev => {
+    if (edge) return; // an edge swipe isn't a row swipe
     const w = ev.target.closest && ev.target.closest('.swipe');
     if (!w || ev.target.closest('.swacts')) { if (!w) closeSwipes(); return; }
     const t = ev.touches[0]; sw = { w, x: t.clientX, y: t.clientY, dx: 0, locked: null, base: w.classList.contains('open') ? -168 : 0 };
@@ -4452,7 +4996,10 @@ Don't add any other actions, questions, fields or headers.`;
   try { localStorage.removeItem('xt_miclog'); sessionStorage.removeItem('xt_resume'); } catch (_) {} // left over from the old built-in mic
   checkTz(); refreshRate().then(offerRateFix);
   // after the first sync, so a phone whose other phone already moved to Travel just sees what's new
-  Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { maybeWhatsNew(); siriLand(); }, 400));
+  // 1.21: What's new waits at most 1.5 s for a slow sheet; if something is open then, it shows when you're next on Home
+  let wnTried = false; const tryWN = () => { if (wnTried) return; wnTried = true; wnArmed = true; maybeWhatsNew(); };
+  setTimeout(tryWN, 1900);
+  Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { try { autoBills(); } catch (_) {} tryWN(); siriLand(); }, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
   if ('serviceWorker' in navigator) { let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || (layer && layer.kind === 'capture')) return; reloaded = true; location.reload(); }); }

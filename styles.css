@@ -295,3 +295,43 @@ body.selecting .snack{bottom:calc(84px + var(--safe-b))}
 .mflow{padding:0 10px 10px;border-bottom:1px solid var(--line2)}
 .mflow .askbox{margin:0}
 .mlist .mrow:has(+ .mflow){border-bottom:0}
+
+/* 1.21: the bottom bar floats, with the mic inside it */
+nav.tabs{left:12px;right:12px;bottom:calc(10px + var(--safe-b));max-width:520px;margin:0 auto;border:1px solid var(--line);border-radius:30px;padding:4px 0;background:rgba(21,23,26,.86);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+nav.tabs button{min-height:52px}
+nav.tabs .mic span{margin-top:0;width:50px;height:50px;box-shadow:none}
+.snack{bottom:calc(84px + var(--safe-b))}
+.gearbtn{flex-shrink:0}
+/* 1.21: swipe from the left edge to go back */
+#layer .overlay.swiping{transition:none;box-shadow:-14px 0 34px rgba(0,0,0,.55)}
+#layer .overlay.swipeanim{transition:transform .26s cubic-bezier(.2,.8,.2,1)}
+/* 1.21: Stats → Spending | Budgets | Bills */
+.stabs button{position:relative}
+.tabdot{position:absolute;top:7px;right:10px;width:7px;height:7px;border-radius:4px;background:var(--warn)}
+.paceline{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:12px;background:#1A1C20;border:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--text)}
+.paceline svg{flex-shrink:0;margin-top:2px;color:var(--muted)}
+.paceline.ok svg{color:var(--good)}
+.paceline.warn{background:#1C1912;border-color:#3A3122;color:#F2DDB0}.paceline.warn svg{color:var(--warn)}
+.paceline.bad{background:#1F1414;border-color:#432424;color:#F3C2C2}.paceline.bad svg{color:var(--bad)}
+.paceline b{color:var(--bright);font-weight:600}
+.tag{font-size:11px;font-weight:600;padding:3px 8px;border-radius:8px;background:#1F2A22;color:var(--good);white-space:nowrap}
+.tag.warn{background:#2A2418;color:var(--warn)}.tag.bad{background:#2C1A1A;color:var(--bad)}.tag.mute{background:#24272B;color:var(--muted)}
+.gwrap{position:relative;max-width:280px;margin:10px auto 0}
+.gwrap svg{width:100%;height:auto;display:block}
+.gmid{position:absolute;left:0;right:0;bottom:4px;text-align:center}
+.gends{display:flex;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:var(--muted)}
+.gends b{display:block;font-family:'Space Grotesk',sans-serif;font-weight:500;color:var(--text);font-size:14px;margin-top:2px}
+.billrow .when{font-size:12px;color:var(--muted);margin-top:2px}
+.duebtn{margin-left:10px;flex-shrink:0;min-height:36px;padding:0 12px;border-radius:10px;border:0;background:var(--plat);color:#0B0C0E;font-weight:600;font-size:13px}
+.sheet > *{flex-shrink:0}
+/* 1.21: Activity over a range of dates */
+.rangepill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;font-weight:600;font-size:14px}
+.rangepill svg{width:16px;height:16px}
+/* 1.21: Home's top card: Earned · Owed to you · Net balance */
+.htiles{display:grid;gap:8px;margin-top:12px}
+.htile{box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-start;background:#1A1C20;border:1px solid var(--line2);border-radius:13px;padding:9px 11px;min-width:0;text-align:left;color:inherit;font:inherit}
+button.htile{cursor:pointer;min-height:auto}
+.htile .l{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.htile .l svg{width:14px;height:14px}
+.htile .v{font-size:16px;margin-top:2px;color:var(--bright);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.htile .c{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.3}

@@ -32,7 +32,7 @@ try:
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
       S = {'setupDone': True, 'name': 'Test', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'seen117': True, 'seen118': True, 'seen119': True, 'seen119past': True, 'buckets': nb, 'trips': [], 'autoSync': False}
       if sheet: S.update({'sheetUrl': SHEET, 'aiOn': True, 'scriptV': 119, 'scriptSeen': True})
-      S.setdefault('seen1191', True); S.setdefault('seen120', True); S.update(extra or {})
+      S.setdefault('seen1191', True); S.setdefault('seen120', True); S.setdefault('seen121', True); S.update(extra or {})
       pg.evaluate("([s,k])=>{localStorage.clear();localStorage.xt_entries='[]';localStorage.xt_settings=JSON.stringify(s);if(k)localStorage.setItem('xt_gemkey','AIzaTEST-not-real-0000000000000000000')}", [S, key])
       pg.reload(); pg.wait_for_timeout(900); seen.clear()
       return c, pg, seen

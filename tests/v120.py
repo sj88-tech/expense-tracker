@@ -57,7 +57,7 @@ try:
       if init: c.add_init_script(init)
       pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(300)
       nb = pg.evaluate('XT.STARTER_BUCKETS([])')
-      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen119past': True,
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': True, 'seen119past': True,
             'buckets': nb, 'trips': [], 'sheetUrl': SHEET, 'scriptV': 120, 'scriptSeen': 1, 'ctxAt': int(NOW), 'lastSync': int(NOW), 'rates': {'JPY': 0.56, 'USD': 84}, 'ratesFor': 'INR', 'rateDate': time.strftime('%Y-%m-%d')}
       ST.update(extra or {})
       pg.evaluate("([s,l])=>{localStorage.clear();localStorage.xt_entries='[]';localStorage.xt_settings=JSON.stringify(s);if(l)localStorage.xt_siriwait=JSON.stringify(l)}", [ST, local])
