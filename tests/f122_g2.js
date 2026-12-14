@@ -131,5 +131,19 @@ for (const [t, who, amt] of [['rahul owes me 500', 'Rahul', 500], ['Priya owes m
   ck('B037 unchanged: "dinner 3000 and priya owes me 1200" is a 3000 bill with Priya owing 1200 (L099)', d.type === 'expense' && d.amount === 3000 && d.split && d.split.person === 'Priya' && d.split.share === 1200, brief(d));
 }
 
+/* ---------- B038 + B096: when someone else paid, the title is the thing, and "my share is N" makes their split ---------- */
+for (const [t, title, split] of [['rahul paid 500 for lunch', 'Lunch', 'none'], ['Rahul paid 1000 for the cab, split 3 ways', 'Cab', 'N3: payer Rahul'], ['Rahul paid 6000 for the taxi, split 3 ways', 'Taxi', 'N3: payer Rahul'], ['Priya paid 4500 for lunch split 3 ways', 'Lunch', 'N3: payer Priya'], ['paid 500 to rahul for the concert tickets', 'Concert tickets', 'none'], ['asha paid 3000 for dinner my share is 1500', 'Dinner', 'N2: payer Asha'], ['taxi 6000 paid by Rahul split 3 ways', 'Taxi', 'N3: payer Rahul'], ['Cab 640, Priya paid, my half is 320', 'Cab', 'N2: payer Priya']]) {
+  const d = P(t);
+  ck(`B038/B096 "${t}" = "${title}" ${split}`, d.title === title && sp(d) === split, [d.title, sp(d), d.amount]);
+}
+{
+  const d = P('Rahul paid 6000 for the taxi, split 3 ways'), es = XT.draftToEntries(d, 1, (() => { let n = 0; return () => 'id' + (n++); })());
+  ck('B096 the borrowed entry reads "Split: Taxi"', es.some(e => e.type === 'borrowed' && e.title === 'Split: Taxi' && e.person === 'Rahul'), es.map(e => [e.type, e.title, e.amount]));
+  const a = P('asha paid 3000 for dinner my share is 1500'), ea = XT.draftToEntries(a, 1, (() => { let n = 0; return () => 'id' + (n++); })());
+  ck('B038 "asha paid 3000 for dinner my share is 1500": your 1500 + borrowed 1500 from Asha', ea.some(e => e.type === 'expense' && e.amount === 1500) && ea.some(e => e.type === 'borrowed' && e.amount === 1500 && e.person === 'Asha'), ea.map(e => [e.type, e.amount, e.person]));
+  const m = P('my share was 12k');
+  ck('B038 unchanged: "my share was 12k" = 12,000 (L014)', m.amount === 12000 && !m.splitN, [m.amount, sp(m)]);
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

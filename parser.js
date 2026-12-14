@@ -1562,6 +1562,12 @@
       s = s.replace(new RegExp('(' + C_AMT + ')([^.;]{0,80}?\\bbut\\b[^.;]{0,60}?\\b(?:cut|cuts|deducted|deduct|kept|took|minus|less)\\b[^.;]{0,50}?\\b(?:so|toh|and)\\s+)(?=' + C_AMT + '\\s*(?:came|come|got|was|is|credited|received|in hand|reached|hit|landed))', 'gi'), (m, a, mid) => ' ' + mid);
       // "1,500 of the 2,000 I lent": the part, not the whole
       s = s.replace(new RegExp('(' + C_AMT + ')\\s+(?:out\\s+)?of\\s+(?:the|my|that|those|his|her)\\s+' + C_AMT, 'gi'), '$1');
+      // 1.22: "asha paid 3000 for dinner my share is 1500": someone else paid the bill and your part is a whole share of it, so it's a split they paid
+      s = s.replace(/\b([a-z]+)\s+paid\s+(?:rs\.?\s*|₹\s*|s\$\s*|\$\s*)?(\d[\d,]*(?:\.\d+)?)(\s*k)?\b([^.;]*?)\bmy (?:share|part|portion|hissa)\b(?:\s+(?:was|is|came to|comes to|=|:))?\s*(?:₹|rs\.?\s*|s\$|\$)?\s*(\d[\d,]*(?:\.\d+)?)(\s*k)?(?![\d.])(?:\s*(?:rs|rupees|bucks|dollars))?/i, (m, who, a, ak, mid, b, bk) => {
+        if (/^(i|we|maine|mene|humne|have|has|had|already|just|also|and|then|so|you|me|us)$/i.test(who) || /\bsplit\b/i.test(s)) return m;
+        const x = parseFloat(a.replace(/,/g, '')) * (ak ? 1e3 : 1), y = parseFloat(b.replace(/,/g, '')) * (bk ? 1e3 : 1), n = x / y;
+        return y > 0 && Math.abs(n - Math.round(n)) < 1e-9 && n >= 2 && n <= 30 ? who + ' paid ' + a + (ak || '') + mid + 'split ' + Math.round(n) + ' ways' : m;
+      });
       // "my share was 12k": that's yours; the bill's total isn't
       const SHARE = /\bmy (?:share|part|portion|hissa|cut)\b(?:\s+(?:was|is|came to|comes to|of it|=|:))?\s*$/i;
       if (/\bmy (?:share|part|portion|hissa|cut)\b(?:\s+(?:was|is|came to|comes to|of it|=|:))?\s*(?:₹|rs\.?\s*|s\$|\$)?\s*\d/i.test(s) && !/\bsplit\b/i.test(s))
@@ -2041,6 +2047,14 @@
         if (C.head.length && C.head.join(' ').toLowerCase() !== head.join(' ').toLowerCase() && ((H.place && !weak(C.head)) || weak(head))) {
           if (H.place && head.some(w => /^[A-Z]/.test(w)) && H.start > 0) placeW = head.join(' ');
           head = C.head;
+        }
+      }
+      // 1.22: "Rahul paid 6000 for the taxi", "paid 500 to rahul for the concert tickets": the title is what it was for, not who paid or was paid
+      if (head.length === 1 && forI > 0 && d.type === 'expense') {
+        const hi = low.indexOf(head[0].toLowerCase());
+        if (hi >= 0 && forI > hi && (/^(paid|pays|covered|bought|treated|got)$/.test(low[hi + 1] || '') || low[hi - 1] === 'to')) {
+          const F = headFrom(ws, low, FAM, forI + 1);
+          if (F.head.length && CATEGORY.some(k => detect(F.head.join(' ').toLowerCase()).has(k))) head = F.head;
         }
       }
       // a refund: where it came from ("got 500 back from amazon" is an Amazon refund; "50 cashback on the paytm recharge")
