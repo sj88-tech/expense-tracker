@@ -56,10 +56,11 @@
     const dots = (t.match(/\./g) || []).length, commas = (t.match(/,/g) || []).length;
     if (dots && commas) { const dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ','; t = t.split(dec === '.' ? ',' : '.').join('').replace(',', '.'); }
     else if (commas) t = commas === 1 && /,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
-    else if (dots > 1 || (/^\d{1,3}\.\d{3}$/.test(t) && (1.5).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]).charAt(1) === ',')) t = t.replace(/\./g, '');
+    else if (dots > 1 || (/^\d{1,3}\.\d{3}$/.test(t) && (1.5).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]).charAt(1) === ',')) t = t.replace(/\./g, '');
     return /^\d*\.?\d*$/.test(t) ? parseFloat(t) : NaN;
   };
   /* ---------- currencies ---------- */
+  // a money missing here is grouped in thousands (en-US), never in lakh (1.22)
   const CUR = {
     INR: ['₹', 'en-IN', 'Indian rupee'], SGD: ['S$', 'en-SG', 'Singapore dollar'], USD: ['$', 'en-US', 'US dollar'], EUR: ['€', 'en-IE', 'Euro'],
     GBP: ['£', 'en-GB', 'British pound'], AED: ['AED ', 'en-AE', 'UAE dirham'], THB: ['฿', 'th-TH', 'Thai baht'], MYR: ['RM', 'en-MY', 'Malaysian ringgit'],
@@ -81,15 +82,15 @@
     try { const p = new Intl.NumberFormat('en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find(x => x.type === 'currency'); if (p && p.value) return p.value.length > 1 && /[A-Z]{2}/.test(p.value) ? p.value + ' ' : p.value; } catch (_) {}
     return c + ' ';
   };
-  const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-IN'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
+  const fmtCur = (c, n) => { const v = Math.abs(Number(n) || 0); const dec = v < 100 && v % 1 ? 2 : 0; return (n < 0 ? '−' : '') + curSym(c) + v.toLocaleString((CUR[c] || [0, 'en-US'])[1], { maximumFractionDigits: dec, minimumFractionDigits: dec }); };
   // with paise when there are any (splits: ₹333.33); 1.22: never for a money without cents (no ¥3,333.33)
-  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005 || !curDec(HOME())) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const money2 = n => { const a = Math.abs(n); if (Math.abs(a - Math.round(a)) < 0.005 || !curDec(HOME())) return money(n); return (n < 0 ? '−' : '') + curSym(HOME()) + a.toLocaleString((CUR[HOME()] || [0, 'en-US'])[1], { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const dayTot = n => n > 0.004 ? '−' + money(n) : n < -0.004 ? '+' + money(-n) : ''; // 1.17.5: a day of refunds is money back
   // 1.22: a home money with cents shows them when there are any (S$4.50, $3.20); rupees stay whole, and yen, won, dong and rupiah have none
   const NODEC = new Set(['JPY', 'KRW', 'VND', 'IDR']), decOf = {};
   const curDec = c => c in decOf ? decOf[c] : (decOf[c] = NODEC.has(c) ? 0 : (() => { try { return Math.min(2, new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits); } catch (_) { return 2; } })());
-  const money = n => { const a = Math.abs(n), c = HOME(), dec = c !== 'INR' && curDec(c) && Math.abs(a - Math.round(a)) >= 0.005 ? curDec(c) : 0; return (n < 0 ? '−' : '') + curSym(c) + (dec ? a : Math.round(a)).toLocaleString((CUR[c] || [0, 'en-IN'])[1], { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
+  const money = n => { const a = Math.abs(n), c = HOME(), dec = c !== 'INR' && curDec(c) && Math.abs(a - Math.round(a)) >= 0.005 ? curDec(c) : 0; return (n < 0 ? '−' : '') + curSym(c) + (dec ? a : Math.round(a)).toLocaleString((CUR[c] || [0, 'en-US'])[1], { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
   // how much of your home currency one unit of `c` is worth
   function rateFor(c) {
     if (!c || c === HOME()) return 1;
@@ -405,7 +406,7 @@
     const amt = o.amount || 0;
     const sugg = [...new Set([last.counted > 0 ? roundUp(last.counted) : 0, roundUp(Math.max(cur.counted, last.counted) * 1.1)].filter(v => v > 0 && v !== amt))].slice(0, 3);
     const sw = (k, name, hint) => `<div class="item" style="padding:12px 14px"><span class="grow"><span style="display:block;font-size:15px">${name}</span><span class="small muted">${hint}</span></span><button class="switch" role="switch" aria-checked="${!!o[k]}" aria-label="Count ${name}" data-act="mbtog" data-k="${k}"><span></span></button></div>`;
-    const typed = $('#mb_amt') ? $('#mb_amt').value : (amt ? Math.round(amt).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]) : '');
+    const typed = $('#mb_amt') ? $('#mb_amt').value : (amt ? Math.round(amt).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]) : '');
     showSheet(`<div class="grab"></div>
       <div class="between"><h1 style="font-size:17px">Monthly budget</h1><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
       <div class="small muted" style="margin-top:-4px">One number for your whole month. Bucket budgets work on their own, inside it.</div>
@@ -462,7 +463,7 @@
       <div class="between"><div class="row" style="gap:8px"><span class="dot" style="background:${b.color};width:10px;height:10px;border-radius:5px"></span><h1 style="font-size:17px">${esc(b.label)}</h1></div><button class="iconbtn" style="border:0;background:none" data-act="closepicker" aria-label="Close">${ICON.x}</button></div>
       <div class="small muted" style="margin-top:-4px">Spent ${money(spent)} this month · ${last ? money(last) + ' last month' : 'nothing last month'}</div>
       <div class="cap" style="margin-top:4px">Monthly budget for ${esc(b.label)}</div>
-      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No budget" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" aria-label="Monthly budget for ${esc(b.label)}"></div>
+      <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="lim_amt" inputmode="numeric" placeholder="No budget" value="${lim ? esc(Math.round(lim).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1])) : ''}" aria-label="Monthly budget for ${esc(b.label)}"></div>
       <div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="limfill" data-v="${v}">${v === Math.round(last) ? 'Same as last month · ' : ''}${money(v)}</button>`).join('')}</div>
       <div class="small muted">Sterling warns you at 90% and when you go over. Budgets start fresh on the 1st.</div>
       <button class="btn" data-act="limsave" data-b="${esc(id)}">${lim ? 'Update budget' : 'Set budget'}</button>
@@ -2052,7 +2053,7 @@
     if (d.amount > 0) d.where = { trip: t.currency, place: t.place || t.country || '', pick: null };
   }
   function whereWait(d) { return !!(d && d.where && !d.where.pick); }
-  const plainAmt = v => Number(v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1], { maximumFractionDigits: 2 });
+  const plainAmt = v => Number(v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1], { maximumFractionDigits: 2 });
   function setWhere(d, pick) {
     if (!d || !d.where || (pick !== 'trip' && pick !== 'home')) return;
     const c = pick === 'trip' ? d.where.trip : HOME();
@@ -4410,11 +4411,11 @@ Don't add any other actions, questions, fields or headers.`;
       case 'limits': openAllLimits(); break;
       case 'monthbud': openMonthBudget(); break;
       case 'mbtog': if (mbDraft) { mbDraft[el.dataset.k] = !mbDraft[el.dataset.k]; openMonthBudget(true); } break;
-      case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
+      case 'mbfill': { const i = $('#mb_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]); break; }
       case 'mbsave': { const n = numIn((($('#mb_amt') || {}).value)); setMonthBudget(isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'mbrm': setMonthBudget(0); break;
       case 'recap': closeLayer(); openRecap(el.dataset.m); window.scrollTo(0, 0); break;
-      case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1]); break; }
+      case 'limfill': { const i = $('#lim_amt'); if (i) i.value = Number(el.dataset.v).toLocaleString((CUR[HOME()] || [0, 'en-US'])[1]); break; }
       case 'limsave': { const n = numIn((($('#lim_amt') || {}).value)); setLimit(el.dataset.b, isFinite(n) && n > 0 ? Math.round(n) : 0); break; }
       case 'limrm': setLimit(el.dataset.b, 0); break;
       case 'setsec': closePicker(); openSettings(el.dataset.s || ''); window.scrollTo(0, 0); break;

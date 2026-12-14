@@ -210,6 +210,12 @@ try:
       check(f'B061/B113 {home} home: Stats donut says {want}' + (f' and no {bad}' if bad else ''), want in dn and (not bad or bad not in dn), dn)
       c.close()
 
+    # B101: a home money Sterling has no table entry for (rand) is grouped in thousands, not lakh
+    c, pg = phone(home='ZAR', country='za', pack=None, tz='Africa/Johannesburg', ents=[ent('z1', 3, 1250000, 'household', 'Car')])
+    top = flatT(pg.inner_text('#topCard'))
+    check('B101 ZAR home: Spent this month R1,250,000, not R12,50,000', '1,250,000' in top and '12,50,000' not in top, top[:200])
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
