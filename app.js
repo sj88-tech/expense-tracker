@@ -1019,7 +1019,7 @@
   // a past (or current) trip: see its expenses, rename it, delete it
   function openTripSheet(id) { closePicker(); openTripView(id); }
   const WHO = { solo: 'Solo', friends: 'Friends', family: 'Family' };
-  const tripWho = t => t.who || (t.withFamily ? 'family' : 'solo');
+  const tripWho = t => ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'); // 1.22: only these three ever reach the page
   const tripName = t => t.name || t.place || t.country;
   // everyone you've logged with or travelled with
   function knownPeople() {
@@ -3960,11 +3960,12 @@
     if (!t || typeof t !== 'object' || !t.id || !YMD.test(t.start || '')) return null;
     const who = ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo');
     const o = { id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(),
-      start: t.start, end: YMD.test(t.end || '') ? t.end : (active ? null : t.start), who, withFamily: who === 'family', group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [],
+      start: t.start, end: YMD.test(t.end || '') ? t.end : (active || t.planned ? null : t.start), who, withFamily: who === 'family', group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [],
       countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !active && !!t.planned, askAfter: YMD.test(t.askAfter || '') ? t.askAfter : null };
     if (active) { o.sawAway = !!t.sawAway; o.rateManual = !!t.rateManual; }
     return o;
   }
+  const cleanTrips = list => list.map(t => cleanTrip(t, false)).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   function adoptRemote(j) {
     const c = j.ctx || {};
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
@@ -3976,8 +3977,8 @@
     if (c.usdRate) settings.usdRate = c.usdRate;
     if (c.home && /^[A-Z]{3}$/.test(c.home)) { settings.home = c.home; settings.homeCountry = c.homeCountry || settings.homeCountry; settings.homePack = c.homePack || settings.homePack; homeRates(); }
     if (c.redirects && typeof c.redirects === 'object') { settings.redirects = c.redirects; window.XT.setRedirects(c.redirects); }
-    if (Array.isArray(c.trips)) settings.trips = c.trips;
-    if (c.trip && c.trip.id) settings.trip = c.trip;
+    if (Array.isArray(c.trips)) settings.trips = cleanTrips(c.trips);
+    { const t = cleanTrip(c.trip, true); if (t) settings.trip = t; }
     takeBills(c);
     if (c.learn && typeof c.learn === 'object') learn = Object.assign(window.XT.cleanLearn(c.learn), learn);
     settings.restoredFromSheet = true; settings.setupDone = true; persist(); refreshRate().then(offerRateFix);
@@ -4901,7 +4902,7 @@ Don't add any other actions, questions, fields or headers.`;
           if (Array.isArray(o.buckets) && o.buckets.length) { window.XT.setBuckets(o.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
           if (o.home && /^[A-Z]{3}$/.test(o.home)) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; homeRates(); }
           if (o.redirects && typeof o.redirects === 'object') { settings.redirects = o.redirects; window.XT.setRedirects(o.redirects); }
-          if (Array.isArray(o.trips)) settings.trips = o.trips.slice(-50);
+          if (Array.isArray(o.trips)) settings.trips = cleanTrips(o.trips);
           // 1.22: the trip you were on when you backed up: current again if it hasn't ended, else with your past trips
           { const t = cleanTrip(o.trip, true);
             if (t && !activeTrip() && !(settings.tripsGone || []).includes(t.id) && !(settings.trips || []).some(x => x && x.id === t.id)) {

@@ -241,13 +241,13 @@ try:
       c.close()
 
     # ---------- B069: restoring a backup made during a trip brings the trip back ----------
+    def restore_file(bk, name):
+      path_ = os.path.join(TMP, name); json.dump(bk, open(path_, 'w', encoding='utf-8'))
+      c, pg = phone(None, seed=False)
+      pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800)
+      pg.set_input_files('#restore', path_); pg.wait_for_timeout(1500)
+      return c, pg
     if want('B069'):
-      def restore_file(bk, name):
-        path_ = os.path.join(TMP, name); json.dump(bk, open(path_, 'w', encoding='utf-8'))
-        c, pg = phone(None, seed=False)
-        pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800)
-        pg.set_input_files('#restore', path_); pg.wait_for_timeout(1500)
-        return c, pg
       sgp = {'id': 'tsg', 'name': 'Singapore · Oct 2026', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'start': '2026-10-02', 'end': '2026-10-06', 'who': 'solo', 'group': []}
       bkk = {'id': 'tbkk', 'name': 'Bangkok · Dec', 'country': 'Thailand', 'countryId': 'th', 'currency': 'THB', 'pack': 'th', 'place': 'Bangkok', 'start': DAYS(-5), 'end': DAYS(10), 'who': 'friends', 'withFamily': False, 'group': ['Rahul', 'Priya'], 'sawAway': True}
       tagged = [ent('b%d' % i, DAYS(-i).split('-')[2] and DAYS(-i), 400 + i, 'travel', 'Tuk tuk %d' % i, trip='tbkk') for i in range(1, 4)]
@@ -325,6 +325,42 @@ try:
       for _ in range(5): pg.click('#layer [data-act=su_next]'); pg.wait_for_timeout(250)
       st = S(pg); ids_ = [b['id'] for b in st.get('buckets') or []]
       check('B107 …back in setup, a Singapore user gets SGD, the new bucket layout and the seen flags', st.get('setupDone') and st.get('home') == 'SGD' and st.get('name') == 'Kabir' and 'travel' in ids_ and 'famtravel' not in ids_ and st.get('seen121'), (st.get('home'), st.get('name'), ids_, st.get('seen121')))
+      c.close()
+
+    # ---------- B118 + B119: trips from a backup file or the sheet are cleaned (no HTML in who, odd trips dropped) ----------
+    if want('B118'):
+      WHO = 'friends"><a class=xm href="https://example.invalid/login" style="display:block;background:#c00;color:#fff">Your Gemini key expired, tap to sign in again</a><b x="'
+      goa = {'id': 't_goa', 'name': 'Goa · Oct', 'country': 'India', 'currency': 'INR', 'start': DAYS(-60), 'end': DAYS(-55), 'who': WHO, 'group': []}
+      odd = [None, {'id': 't2', 'name': 'Goa', 'start': 20260101, 'end': 20260105}, 'x', {'name': 'no id', 'start': DAYS(-9)}]
+      def trip_ok(pg, where):
+        close_all(pg); tab(pg, 'stats')
+        has = pg.evaluate("()=>{const b=document.querySelector('#app [data-act=tripopen][data-id=t_goa]');if(b)b.click();return !!b}"); pg.wait_for_timeout(400)
+        check(f'B118 {where}: the Goa trip opens', has and 'Goa' in pg.inner_text('#layer'), pg.inner_text('#app')[:200])
+        check(f'B118 {where}: no link or HTML from who on the page', pg.evaluate("document.querySelectorAll('.xm, a[href*=\"example.invalid\"]').length") == 0 and 'Gemini key expired' not in pg.inner_text('body'))
+        st = S(pg); w = [t.get('who') for t in st.get('trips') or [] if t]
+        check(f'B118 {where}: stored who is one of solo/friends/family', w and all(x in ('solo', 'friends', 'family') for x in w), w)
+      bk = {'app': 'sterling', 'version': '1.21', 'entries': [ent('g1', DAYS(-58), 900, 'travel', 'Beach shack', trip='t_goa')],
+            'settings': {'home': 'INR', 'homeCountry': 'in', 'buckets': None, 'trips': odd + [goa]}, 'learn': {}}
+      c, pg = restore_file(bk, 'b118_backup.json'); pg.reload(); pg.wait_for_timeout(900)
+      check('B119 a backup with a null trip and a numeric start: Sterling still opens after a reload', len(pg.inner_text('#app')) > 200, pg.inner_text('#app')[:200])
+      st = S(pg)
+      check('B119 …the odd trips are dropped, Goa kept', [t.get('id') for t in st.get('trips') or []] == ['t_goa'], st.get('trips'))
+      trip_ok(pg, 'backup file')
+      settings_sec(pg, 'money')
+      check('B119 …and Settings › Money & travel draws', len(pg.inner_text('#layer')) > 800, len(pg.inner_text('#layer')))
+      c.close()
+      # from the sheet: ctx.trips and ctx.trip
+      sh = sheet_sgd(); sh.rows = {'g1': dict(bk['entries'][0], currency='SGD')}
+      sh.ctx['trips'] = odd + [goa]; sh.ctx['trip'] = {'id': 'tnow', 'name': '<img src=x>Now', 'country': 'Thailand', 'currency': 'THB', 'start': DAYS(-2), 'who': WHO, 'planned': 'yes'}
+      c, pg = fresh_restore(sh)
+      pg.click('#layer [data-act=do_restore]'); wait_for(pg, "JSON.parse(localStorage.xt_settings||'{}').setupDone===true", 8000); pg.wait_for_timeout(500)
+      pg.reload(); pg.wait_for_timeout(900)
+      check('B119 sheet: Sterling still opens after a reload', len(pg.inner_text('#app')) > 200, pg.inner_text('#app')[:200])
+      st = S(pg)
+      check('B119 sheet: odd trips dropped, Goa kept', [t.get('id') for t in st.get('trips') or []] == ['t_goa'], st.get('trips'))
+      check('B118 sheet: the current trip is kept, cleaned', (st.get('trip') or {}).get('id') == 'tnow' and st['trip'].get('who') == 'solo' and st['trip'].get('planned') is False, st.get('trip'))
+      check('B118 sheet: no injected image', pg.evaluate("document.querySelectorAll('img[src=\"x\"]').length") == 0)
+      trip_ok(pg, 'sheet')
       c.close()
 
     check('no page errors', not errs, errs)
