@@ -34,5 +34,18 @@ const pick = d => ({ type: d.type, amount: d.amount, currency: d.currency, date:
   check('B031 "3 euros 50 rupees" is not joined into 3.50', d.amount !== 3.5, pick(d));
 }
 
+/* ---------- B033: order numbers, PNRs, trip ids, meter, shop and sector numbers are not the amount ---------- */
+{
+  const cases = [['train 1200 pnr 4512378', 1200], ['swiggy 389 order number 4521', 389], ['uber 240 trip id 99812', 240], ['electricity 1840 meter 5523', 1840],
+    ['pizza 650 from shop no 1250', 650], ['cab 450 to sector 1830', 450], ['zomato order id 774512 dinner 560', 560], ['flight 8400 booking ref 552301', 8400]];
+  for (const [t, a] of cases) { const d = P(t); check('B033 "' + t + '": ' + a + ', no wide digits in the title', d.amount === a && !/[\uFF10-\uFF19]/.test(d.title), pick(d)); }
+  let d = P('meter 5523');
+  check('B033 "meter 5523" alone is still read', d.amount === 5523, pick(d));
+  d = P('auto meter 120 plus 20 tip');
+  check('B033 "auto meter 120 plus 20 tip": a taxi or auto meter is the fare, 140', d.amount === 140, pick(d));
+  d = P('bus 23 fare 40');
+  check('B033 "bus 23 fare 40" still 40 "Bus fare" (L013)', d.amount === 40 && d.title === 'Bus fare', pick(d));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

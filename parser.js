@@ -1486,6 +1486,8 @@
       });
       const many = (s.match(/\d+(?:[.,]\d+)*/g) || []).length > 1;
       if (many) s = s.replace(/\b(platform|gate|terminal|seat|room|flat|block|tower|ward|bed|counter|pnr|day)(\s+(?:no\.?\s*|number\s+)?)(\d{1,4})\b(?!\s*(?:k\b|rs\b|rupees|dollars|bucks|sgd|inr|baht|%|[.,]\d))/gi, (m, w, sp, n) => /^day$/i.test(w) && Number(n) > 31 ? m : w + sp + wide(n))
+        // 1.22: "pnr 4512378", "order number 4521", "trip id 99812", "meter 5523", "shop no 1250", "sector 1830" name a thing, not what was paid (an auto or taxi meter shows the fare)
+        .replace(/\b(pnr|order\s+(?:no\.?|number|id|#)|(?:trip|booking|ride|ticket|transaction|txn)\s+(?:id|no\.?|number|ref)|meter(?:\s+(?:no\.?|number|reading))?|(?:shop|house|flat|plot|door)\s+(?:no\.?|number)|sector)(\s*#?\s*)(\d{1,12})\b(?!\s*(?:k\b|rs\b|rupees|dollars|bucks|sgd|inr|baht|%|[.,]\d))/gi, (m, w, sp, n, off, all) => /^meter$/i.test(w) && /\b(auto|autos|taxi|cab|rickshaw|tuk|uber|ola|ride|fare)\b/i.test(all) ? m : w + sp + wide(n))
         .replace(/\b((?:took|take|taking|caught|catch)\s+(?:the\s+)?bus\s+(?:no\.?\s*)?)(\d{1,3})\b(?![.,]\d)/gi, (m, w, n) => cents || Number(n) >= 100 ? w + wide(n) : m)
         .replace(/\b(the|a|my)\s+((?:19|20)\d{2})\s+(planner|calendar|diary|model|edition|collection|season|batch|series|version|range|lineup)\b/gi, (m, w, y, n) => w + ' ' + wide(y) + ' ' + n)
         .replace(/\b(in|since|year|class of|batch of)\s+((?:19|20)\d{2})\b(?!\s*(?:rs\b|rupees|dollars|bucks|k\b))/gi, (m, w, y) => w + ' ' + wide(y));
