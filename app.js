@@ -858,7 +858,7 @@
       if (amts.some(a => Math.abs(a - mid) > mid * 0.1) || list.length > months.length + 1) continue;
       const days = list.map(e => Number(e.date.slice(8))); if (Math.max(...days) - Math.min(...days) > 5) continue;
       const last = list.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
-      out.push({ key: k, name: last.title, amount: Math.round(mid), bucket: last.bucket, sub: last.sub, day: Math.round(days.reduce((s, x) => s + x, 0) / days.length), months: months.length });
+      out.push({ key: k, name: last.title, amount: round2(mid), bucket: last.bucket, sub: last.sub, day: Math.round(days.reduce((s, x) => s + x, 0) / days.length), months: months.length });
     }
     return out.sort((a, b) => b.amount - a.amount).slice(0, 3);
   }
@@ -1003,7 +1003,7 @@
       <div class="small muted" style="margin-top:-4px">${b ? billWhen(b) : 'Something you pay again and again, like rent, a subscription, an EMI or an SIP.'}</div>
       <div class="list" id="billForm">
         <div class="field"><label for="bl_name">Name</label><input id="bl_name" value="${esc(v.name)}" placeholder="Netflix" autocapitalize="words" maxlength="60"></div>
-        <div class="field"><label for="bl_amt">Amount</label><input id="bl_amt" inputmode="decimal" value="${v.amount ? esc(Math.round(v.amount).toLocaleString((CUR[HOME()] || [0, 'en-IN'])[1])) : ''}" placeholder="${esc(curSym(HOME()).trim())}649"></div>
+        <div class="field"><label for="bl_amt">Amount</label><input id="bl_amt" inputmode="decimal" value="${v.amount ? esc(plainAmt(v.amount)) : ''}" placeholder="${esc(curSym(HOME()).trim())}649"></div>
         <div class="field"><label for="bl_type">Counts as</label><select id="bl_type"><option value="expense" ${v.type !== 'investment' ? 'selected' : ''}>Spending</option><option value="investment" ${v.type === 'investment' ? 'selected' : ''}>Investment (SIP, RD)</option></select></div>
         <div class="field" id="bl_bucketRow" style="${v.type === 'investment' ? 'display:none' : ''}"><label for="bl_bucket">Bucket</label><select id="bl_bucket">${bks.map(x => `<option value="${esc(x.id)}" ${x.id === v.bucket ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="bl_every">Repeats</label><select id="bl_every">${Object.entries(BILL_EVERY).map(([k, l]) => `<option value="${k}" ${Number(k) === (v.every || 1) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>

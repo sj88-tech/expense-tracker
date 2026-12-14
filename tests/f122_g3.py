@@ -158,6 +158,18 @@ try:
     check('B015 the trip\'s Settle up lists only Priya', 'Rahul owes you' not in st and 'Priya owes you' in st, st)
     c.close()
 
+    # B017 / B081: opening a bill and saving it keeps its cents (S$12.99 stays 12.99, ₹649.50 stays 649.5)
+    for home, country, tz, amt in [('SGD', 'sg', 'Asia/Singapore', 12.99), ('INR', 'in', 'Asia/Kolkata', 649.5), ('USD', 'us', 'America/New_York', 11.99), ('IDR', 'id', 'Asia/Jakarta', 1250000)]:
+      c, pg = phone(home=home, country=country, pack=country, tz=tz, extra={'bills': [bill('bsp', 'Spotify', amt, 'personal', 20)]})
+      tab(pg, 'stats'); pg.click('[data-act=statstab][data-t=bills]'); pg.wait_for_timeout(300)
+      pg.locator('.billrow[data-act=billopen]').first.click(); pg.wait_for_timeout(300)
+      shown = pg.input_value('#bl_amt')
+      pg.select_option('#bl_day', '21') if pg.locator('select#bl_day').count() else None
+      pg.click('[data-act=billsave]'); pg.wait_for_timeout(300)
+      got = [x['amount'] for x in setv(pg)['bills']]
+      check(f'B017/B081 {home} bill {amt}: the box shows it with its cents and saving keeps {amt}', got == [amt], [shown, got])
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
