@@ -73,5 +73,15 @@ for (const [t, ty] of [['sent mom 5000', 'expense'], ['gave dad 5000', 'expense'
   ck('R4 note "got 2000 from mom and 500" = two incomes', got === 'income 2000|income 500', got);
 }
 
+/* ---------- B036: more ways of saying a loan was paid back ---------- */
+for (const [t, ty, who, amt] of [['returned priya 1000', 'repaid_by_me', 'Priya', 1000], ['transferred 1000 back to priya', 'repaid_by_me', 'Priya', 1000], ['2000 back from asha', 'repaid_to_me', 'Asha', 2000], ['received 500 from rahul', 'repaid_to_me', 'Rahul', 500], ['rahul gave me 500', 'repaid_to_me', 'Rahul', 500], ['rahul sent me 500', 'repaid_to_me', 'Rahul', 500], ['rahul paid 300 of the 500 he owes me', 'repaid_to_me', 'Rahul', 300], ['rahul ko 500 lautaye', 'repaid_by_me', 'Rahul', 500], ['rahul ke 500 wapas kar diye', 'repaid_by_me', 'Rahul', 500], ['rahul se 500 liye', 'borrowed', 'Rahul', 500]]) {
+  const d = P(t);
+  ck(`B036 "${t}" = ${ty} ${who} ${amt}`, d.type === ty && d.person === who && d.amount === amt && d.bucket === 'loans', brief(d));
+}
+for (const [t, ty] of [['returned the shirt 1299', 'expense'], ['transferred 1000 back to my account', 'transfer'], ['rahul ne 500 lautaye', 'repaid_to_me'], ['Priya paid me back 2000', 'repaid_to_me'], ['took 500 from rahul', 'borrowed'], ['received 500 from amazon', 'expense'], ['northwind paid me 50000', 'income']]) {
+  const d = P(t);
+  ck(`B036 unchanged: "${t}" = ${ty}`, d.type === ty, brief(d));
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;

@@ -230,7 +230,7 @@
   // "the cab back", "auto back home", "on the way back": a trip back, not money coming back
   const TRIP_BACK = /\b(?:cab|cabs|taxi|taxis|auto|autos|rickshaw|uber|ola|rapido|grab|gojek|lyft|ride|rides|bus|train|metro|flight|flights|drive|walk|way|came|come|coming|went|go|going|trip|journey|ferry|boat|tuk ?tuk|ticket|tickets|fare)\s+(?:(?:rs\.?|₹|s\$|\$)?\s*\d[\d,.]*\s*(?:rs|rupees|bucks|dollars)?\s+)?back\b|\bback\s+(?:home|to (?:the )?(?:office|work|home|hotel|room|flat|apartment|airport|station|city|town|hostel|pg))\b/gi;
   const noTripBack = t => String(t || '').replace(TRIP_BACK, ' ');
-  function detectType(t, incomeSources) {
+  function detectType(t, incomeSources, people) {
     const t0 = String(t || '').replace(/\s+/g, ' ');
     t = noTripBack(t).replace(/\s+/g, ' ').trim();
     // money back from a shop or a cancelled order: "the money came back to the wallet", "returned the kurta, 1,499 back to my card"
@@ -248,6 +248,20 @@
     const NOTWHO = '(?!(?:the|a|an|it|that|this|money|cash|amount|loan|some|back|to)\\b)';
     if (new RegExp('^(?:[a-z]+\\s+)?(?:paid|gave|sent|returned|transferred)\\s+(?:me|us)\\s+(?:(?:my|our|the)\\s+)?' + BAMT + 'back\\b').test(t)) return 'repaid_to_me';
     if (new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+(?:(?:his|her|their|the)\\s+)?' + BAMT + 'back\\b').test(t) || new RegExp(LEAD + '(?:paid|gave|sent|returned|transferred)\\s+(?!me\\b|us\\b)' + NOTWHO + '[a-z]+\\s+back\\s+' + BAMT.replace(/\\s\*$/, '') + '(?!\\S)').test(t)) return 'repaid_by_me';
+    // 1.22: with someone you know: "returned priya 1000", "received 500 from rahul", "2000 back from asha", "rahul sent me 500",
+    // "rahul paid 300 of the 500 he owes me" are loans paid back; "rahul se 500 liye" is borrowing (as "took 500 from rahul")
+    const kp = (people || []).map(p => String(p || '').toLowerCase().trim()).filter(p => p.length > 1 && !/^(?:mummy|mumma|mommy|mom|mum|mother|maa|papa|dad|daddy|father|bhai|bhaiya|brother|sister|didi)$/.test(p) && !(incomeSources || []).some(s => String(s).toLowerCase() === p));
+    if (kp.length) {
+      const KP = '(?:' + kp.sort((a, b) => b.length - a.length).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b';
+      if (new RegExp(LEAD + '(?:returned|repaid)\\s+' + KP + '(?!.*\\bto\\s+(?:me|us)\\b)').test(t)) return 'repaid_by_me';
+      if (new RegExp('^(?:(?:today|yesterday|kal|aaj|just|also|finally|so|ok|okay|and|then)\\s+)*' + KP + '\\s+(?:(?:just|also|finally|has|have|had|already)\\s+)*(?:gave|sent|transferred|paid|returned)\\s+(?:me|us)\\b').test(t) || new RegExp('\\b(?:got|get|received|recieved|receive)\\b.*\\bfrom\\s+' + KP).test(t) || new RegExp('\\bback\\s+from\\s+' + KP).test(t) || new RegExp('^' + KP + '\\s+(?:paid|gave|sent|returned|transferred)\\b.*\\b(?:he|she|they)\\s+(?:still\\s+)?owes?\\s+(?:me|us)\\b').test(t)) return 'repaid_to_me';
+      if (new RegExp('^' + KP + '\\s+se\\b.*\\b(?:liye|liya|le liye|le liya|lie)\\b').test(t) && !/\b(?:udhaar|wapas|vapas)\b/.test(t)) return 'borrowed';
+    }
+    // "rahul ko 500 lautaye", "rahul ke 500 wapas kar diye": you paid back
+    if (/\b(?:ko|ke)\b.*\b(?:lautaye|lautaya|lautayi|lauta diye|lauta diya|lauta di)\b/.test(t) && !/\bne\b/.test(t)) return 'repaid_by_me';
+    if (/\bke\b.*\b(?:wapas|vapas)\b.*\b(?:kiye|kiya|diye|diya|de diye|kar diye|kar diya)\b/.test(t) && !/\bne\b/.test(t)) return 'repaid_by_me';
+    // "transferred 1000 back to priya" (not back to your own account)
+    if (/\b(?:transferred|transfered)\b.*\bback to\b(?!\s+(?:me|us|my|the|our|savings|account|wallet|card|bank)\b)/.test(t)) return 'repaid_by_me';
     // repayments
     const tMe =t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
     if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(tMe) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\b(?:paid|gave|sent|returned) back\s+(?!me\b|us\b)[a-z]+/.test(t) && /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\s+)*(?:i\b|we\b|paid back|gave back|sent back|returned back)/.test(t) || /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|so|then|kal|aaj)\s+)*(?:paid|gave|sent|returned) back\b.*\bto\s+(?!me\b|us\b)[a-z]+/.test(t) || /\b(returned|repaid)\b.*\bto\b(?!\s+(?:me|us)\b)/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t) || /^repaid\b/.test(t))
@@ -1359,7 +1373,7 @@
     if (!skip.some(x => !x)) return [one];
     // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
     const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|yesterday|today|tonight|kal|aaj|earlier|so|ok|okay|maine|mene|humne|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
-    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(bareSeg(parts[i].seg) ? String(parts[i].text || '').toLowerCase() : String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || '')) && !(one.type === 'income' && d.bucket && d.bucket !== 'misc' && d.confident !== false && !d.choices)) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
+    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(bareSeg(parts[i].seg) ? String(parts[i].text || '').toLowerCase() : String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || [], ctx.people || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || '')) && !(one.type === 'income' && d.bucket && d.bucket !== 'misc' && d.confident !== false && !d.choices)) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
     // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
     // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
@@ -1755,7 +1769,7 @@
     const t = ' ' + String(raw || '').toLowerCase().replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim() + ' ';
     const tt = t.trim();
 
-    let type = detectType(tt, sources);
+    let type = detectType(tt, sources, people);
     // income in "dollars" is US dollars even while travelling somewhere with its own dollar
     let { amount, currency } = parseAmount(tt, { currency: ctx.currency, dollar: type === 'income' ? 'USD' : ctx.dollar });
     if (type === 'income' && (detect(tt).has('insurance') || /\btaco bell\b/.test(tt))) type = 'expense';
