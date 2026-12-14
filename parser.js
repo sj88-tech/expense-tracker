@@ -104,6 +104,12 @@
       if (/\blast\b/.test(wd[0]) && diff === 0) diff = 7;
       return shift(diff);
     }
+    const MON = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
+    const md = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON + ')[a-z]*\\b')) || t.match(new RegExp('\\b(' + MON + ')[a-z]* (?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b'));
+    if (md) { // 1.19: a month said with the day
+      const a1 = /^\d/.test(md[1]), day = Number(a1 ? md[1] : md[2]), mon = MON.split('|').indexOf((a1 ? md[2] : md[1]).slice(0, 3));
+      if (day >= 1 && day <= 31 && mon >= 0) { let d = new Date(base.getFullYear(), mon, day); if (d > base) d = new Date(base.getFullYear() - 1, mon, day); if (d.getDate() === day) return d; }
+    }
     const dm = t.match(/\bon (?:the )?(\d{1,2})(?:st|nd|rd|th)\b/);
     if (dm) {
       const day = Number(dm[1]);
@@ -118,8 +124,8 @@
 
   /* ---------- amounts ---------- */
   const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-  const BIG = { thousand: 1e3, k: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
-  const SUFFIX = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100 };
+  const BIG = { million: 1e6, thousand: 1e3, k: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
+  const SUFFIX = { million: 1e6, k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100 };
 
   function wordNumbers(t) {
     const toks = t.split(/[^a-z]+/).filter(Boolean);
@@ -147,7 +153,7 @@
     ['MYR', /\b(myr|ringgit)\b|\brm\s?\d/], ['IDR', /\b(idr|rupiah)\b/], ['PHP', /₱|\bpesos?\b|\bphp\s?\d|\d\s?php\b/], ['VND', /₫|\bvnd\b|\d\s?dong\b/], // "php course", "Dong Phuong": only next to a number
     ['AED', /\b(aed|dirhams?)\b/], ['LKR', /\b(lkr|sri lankan rupees?)\b/], ['NPR', /\b(npr|nepali rupees?)\b/], ['KRW', /₩|\bkrw\b/],
     ['CNY', /\b(cny|rmb|yuan)\b/], ['CHF', /\b(chf|swiss francs?)\b/],
-    ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?=\s|\d|$)/]
+    ['INR', /₹|\b(inr|rs\.?|rupees?|rupaye|rupay|rupaiye)(?![a-z])/]
   ];
   // The currency a sentence names, or null. "dollars" alone means the local dollar when travelling (e.g. SGD), else US dollars.
   function detectCurrency(t, dollar) {
@@ -165,7 +171,7 @@
     // dictation sometimes splits a number: "four ₹50" / "four rupees 50" for 450, "two ₹99" for 299
     const DIG = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
     clean = clean.replace(/\b(one|two|three|four|five|six|seven|eight|nine)\s*(₹|rs\.?|rupees?)\s*(\d{2})\b/g, (m, w, cur, n) => '₹' + DIG[w] + n);
-    const re = /(₹|\brs\.?|\binr|\$|€|£|¥|฿|₱|₫|₩|\brm)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|crores?|hundred)?\b/g;
+    const re = /(₹|\brs\.?|\binr|\$|€|£|¥|฿|₱|₫|₩|\brm)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|million|lakhs?|lacs?|crores?|hundred)?\b/g;
     let m, best = null, marked = null;
     while ((m = re.exec(clean))) {
       let v = parseFloat(m[2]);
@@ -228,9 +234,9 @@
     if (/\b(refund(ed)?|cashback|cash back)\b/.test(t)) return 'refund';
     // repayments
     const tMe = t.replace(/\b(?:pay|pays|paid|give|gives|gave|return|returns|returned|send|sends|sent|transfer|transfers)\s+(?:me|us)\s+back\b/g, ' ');
-    if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(tMe) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\bpaid back\s+(?!me\b)[a-z]+/.test(t) && /^(i\b|paid back)/.test(t) || /\b(returned|repaid)\b.*\bto\b/.test(t) || /^repaid\b/.test(t))
+    if (/\b(i|we)\s+(paid|gave|returned|repaid|sent)\b.*\bback\b/.test(tMe) || /\b(paid|gave|returned|sent)\b.*\bback to\b/.test(t) || /\b(?:paid|gave|sent|returned) back\s+(?!me\b|us\b)[a-z]+/.test(t) && /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|okay|so|then|and|kal|aaj|have|has|had)\s+)*(?:i\b|we\b|paid back|gave back|sent back|returned back)/.test(t) || /^(?:(?:i|we|finally|today|yesterday|just|already|also|ok|so|then|kal|aaj)\s+)*(?:paid|gave|sent|returned) back\b.*\bto\s+(?!me\b|us\b)[a-z]+/.test(t) || /\b(returned|repaid)\b.*\bto\b(?!\s+(?:me|us)\b)/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t) || /^repaid\b/.test(t))
       return 'repaid_by_me';
-    if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b)/.test(t)) return 'repaid_to_me';
+    if (/^(?!i\b|we\b)[a-z]+ (returned|repaid)\b(?!.*\bto\b(?!\s+(?:me|us)\b))/.test(t) && !/\b(amazon|flipkart|myntra|ajio|meesho|nykaa|swiggy|zomato|blinkit|zepto|bigbasket|instamart|dmart|store|shop|mall|seller|shoes|order)\b/.test(t)) return 'repaid_to_me';
     if (/\b[a-z]+ ne\b.*\b(wapas|vapas|vaapas|lautaye|lauta|return)\b/.test(t)) return 'repaid_to_me';
     if (/\b(wapas|vapas)\b.*\b(kiye|kiya|diye|diya|de diye)\b/.test(t) && /\bko\b/.test(t)) return 'repaid_by_me';
     if (/\budhaar\b/.test(t) && /\bliye|liya\b/.test(t)) return 'borrowed';
@@ -240,6 +246,7 @@
     if (/\b(got|get|received|recieved)\b.*\bback\b/.test(t) || /\b(paid|gave|returned|repaid|sent)\s+(me\s+)?back\b/.test(t) || /\breturned (me|my)\b/.test(t) || /\brepaid me\b/.test(t) || /\bpaid me back\b/.test(t))
       return 'repaid_to_me';
     if (/\b(?:i|we) (?:still )?owe\b/.test(t)) return 'borrowed';
+    if (/\bborrowed\b.*\bfrom (?:me|us)\b/.test(t)) return 'lent'; // 1.19: someone borrowed from you
     if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook (?:₹|rs\.?\s*)?(?:\d[\d,]*k?|money|cash|some money|a few)\b.* from\b/.test(t) && !/\bfrom (?:the )?(atm|bank|account)\b/.test(t))
       return 'borrowed';
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
@@ -250,9 +257,10 @@
     if (/\b(?:fees?|tuition|payment|rent)\s+from\s+(?:my\s+|the\s+)?(?:\d+\s+)?(?:students?|clients?|tenants?|customers?|kids|batch)\b/.test(t)) return 'income';
     if (/\b(?:tenants?|kirayedar)\b/.test(t) && /\b(?:rent|kiraya)\b/.test(t) && /\b(?:paid|gave|sent|transferred|diya|diye|bheja|bheje|came|received|got)\b/.test(t)) return 'income';
     if (/\b(?:bonus|incentive|stipend|pension|arrears)\b/.test(t) && /\b(?:came|come|credited|received|got|mila|mili|aaya|aayi|hit|landed)\b/.test(t)) return 'income';
+    if (/\b(maid|cook|driver|staff|helper|nanny|guard|bai|didi)\b/.test(t) && /\b(salary|salaries|pay|paid|wages?)\b/.test(t)) return 'expense'; // 1.19: "maid salary 3000" is what you pay
     if (srcRe && srcRe.test(t) && !/\bfor\s+(taco|qualtivate)\b/.test(t)) return 'income';
     if (/\b(maid|cook|driver|staff|help|helper|nanny|guard)\b/.test(t)) return 'expense';
-    if (/\b(salary|invoice (?:got )?(?:paid|cleared|settled)|got paid|credited|earned|income|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
+    if (/\b(salary|invoice (?:got )?(?:paid|cleared|settled)|got paid|credited|earned|income(?! tax)|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
     return 'expense';
   }
 
@@ -262,7 +270,7 @@
      A leading * marks a brand/shop name: those also match small typos ("zomatoe"). */
   const LEX = {
     med: {
-      g: 'medicine|medicines|meds|medication|medical|doctor|doctors|dr|hospital|pharmacy|chemist|drugstore|prescription|test|tests|test report|test reports|lab|labs|lab test|blood test|blood work|bloodwork|diagnostic|diagnostics|diagnostic centre|diagnostic center|pathology|pathlab|scan|scans|mri|ct scan|x ray|xray|x-ray|ultrasound|sonography|ecg|ekg|echo test|checkup|check up|check-up|health checkup|clinic|physio|physiotherapy|surgery|operation|consultation|consult|tablet|tablets|pills|capsules|syrup|injection|vaccine|vaccination|shot|ambulance|icu|admission|biopsy|dialysis|chemo|specialist|cardiologist|dermatologist|gynae|gynaecologist|gynecologist|orthopedic|orthopaedic|neurologist|ent specialist|pediatrician|paediatrician|nurse|nursing|inhaler|insulin|bandage|first aid|antibiotics|painkiller|painkillers|thermometer|bp machine|glucometer|hearing aid|dentist|dental|root canal|eye test|eye checkup|eye check up|optician|*apollo|*fortis|*practo',
+      g: 'eye drops|ear drops|nasal drops|nose drops|cough syrup|medicine|medicines|meds|medication|medical|doctor|doctors|dr|hospital|pharmacy|chemist|drugstore|prescription|test|tests|test report|test reports|lab|labs|lab test|blood test|blood work|bloodwork|diagnostic|diagnostics|diagnostic centre|diagnostic center|pathology|pathlab|scan|scans|mri|ct scan|x ray|xray|x-ray|ultrasound|sonography|ecg|ekg|echo test|checkup|check up|check-up|health checkup|clinic|physio|physiotherapy|surgery|operation|consultation|consult|tablet|tablets|pills|capsules|syrup|injection|vaccine|vaccination|shot|ambulance|icu|admission|biopsy|dialysis|chemo|specialist|cardiologist|dermatologist|gynae|gynaecologist|gynecologist|orthopedic|orthopaedic|neurologist|ent specialist|pediatrician|paediatrician|nurse|nursing|inhaler|insulin|bandage|first aid|antibiotics|painkiller|painkillers|thermometer|bp machine|glucometer|hearing aid|dentist|dental|root canal|eye test|eye checkup|eye check up|optician|*apollo|*fortis|*practo',
       in: 'dawai|dawaai|dawa|dava|davai|*1mg|tata 1mg|*pharmeasy|*netmeds|*medplus|*lal pathlabs|lal path|dr lal|*thyrocare|*metropolis|srl diagnostics|*redcliffe|*healthians|*manipal|*medanta|aiims|max hospital|*narayana|ayurvedic|homeopathy|homeopathic|vaid|apollo pharmacy|wellness forever|truemeds|*orange health|*tata health|jan aushadhi|mri centre',
       sg: 'polyclinic|gp|*guardian|*unity pharmacy|*raffles medical|*parkway|mount elizabeth|*gleneagles|tan tock seng|sgh|nuh|ttsh|ktph|doctor anywhere|healthhub|*fullerton health|*minmed|*mylife clinic|*jaga-me'
     },
@@ -283,12 +291,12 @@
     internet: { g: 'internet', in: '', sg: '' },
     electricity: { g: 'electricity|electric bill|power bill|light bill|electricity bill|utilities|utility bill', in: 'bijli|*bescom|*msedcl|tata power|*adani electricity|*bses|*tneb|*cesc|*torrent power|*uppcl', sg: 'sp services|sp group|*geneco|*senoko|*keppel electric' },
     grocery: {
-      g: 'grocery|groceries|grocer|supermarket|toilet roll|toilet rolls|tissue roll|tissue rolls|kitchen roll|kitchen rolls|paper towel|paper towels|curry cut|curry cuts|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|curd|apples|bananas|oranges|grapes|tomatoes|onions|potatoes|carrots|cucumbers|lemons|lentils|pulses|oats|yogurt|yoghurt|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
+      g: 'soap bar|soap bars|bar soap|grocery|groceries|grocer|supermarket|toilet roll|toilet rolls|tissue roll|tissue rolls|kitchen roll|kitchen rolls|paper towel|paper towels|curry cut|curry cuts|vegetables|veggies|vegetable|fruits|fruit|milk|eggs|bread|rice|flour|cooking oil|curd|apples|bananas|oranges|grapes|tomatoes|onions|potatoes|carrots|cucumbers|lemons|lentils|pulses|oats|yogurt|yoghurt|provisions|household supplies|detergent|toilet paper|tissues|cereal|butter|cheese|paneer|chicken breast|meat|fish market|*costco|*walmart|*tesco|*aldi|*lidl|*whole foods|*trader joe|*amazon fresh',
       in: '*blinkit|*zepto|*instamart|swiggy instamart|*bigbasket|big basket|*dmart|d mart|d-mart|*jiomart|reliance fresh|reliance smart|more supermarket|*spencers|nature\'s basket|natures basket|kirana|sabzi|sabji|doodh|anda|atta|dal|ration|kela|kele|chawal|cheeni|namak|makhan|pyaz|pyaaz|tamatar|ghee|bb daily|*country delight|*milkbasket|flipkart minutes|*star bazaar|*ratnadeep',
       sg: '*fairprice|ntuc fairprice|ntuc|cold storage|*giant|*sheng siong|*redmart|don don donki|*donki|*mustafa|prime supermarket|wet market|*finest|*little farms'
     },
     food: {
-      g: 'food|lunch|dinner|breakfast|brunch|supper|snack|snacks|coffee|tea|latte|cappuccino|espresso|cold brew|juice|smoothie|cafe|café|coffee shop|restaurant|restaurants|eatery|diner|bistro|bakery|cake|pastry|pastries|dessert|desserts|ice cream|icecream|gelato|pizza|burger|burgers|sandwich|wrap|pasta|noodles|ramen|sushi|fries|steak|salad|soup|takeaway|take away|takeout|buffet|eat|ate|eating|eating out|meal|meals|street food|boba|bubble tea|milk tea|donut|doughnut|bagel|croissant|waffle|waffles|pancakes|shawarma|kebab|kebabs|tacos|burrito|dim sum|dumplings|omelette|omelettes|omelet|omelets|curry|curries|pie|pies|tart|tarts|egg tart|milkshake|milkshakes|milk shake|sundae|brownie|brownies|muffin|muffins|cheesecake|crepe|crepes|risotto|lasagna|quesadilla|congee|fried rice|egg fried rice|chicken fried rice|veg fried rice|chicken rice|mixed rice|rice bowl|bbq|barbecue|hotpot|hot pot|food court|canteen|cafeteria|tiffin|chai|*starbucks|*mcdonalds|*mcdonald\'s|*kfc|*subway|*dominos|*domino\'s|*pizza hut|*burger king|*costa|*dunkin|*tim hortons|*chipotle|*krispy kreme|*baskin robbins|*taco bell|*nandos|*nando\'s|*paul|*pret',
+      g: 'cold drink|cold drinks|soft drink|soft drinks|chocolate bar|chocolate bars|protein bar|protein bars|granola bar|food|lunch|dinner|breakfast|brunch|supper|snack|snacks|coffee|tea|latte|cappuccino|espresso|cold brew|juice|smoothie|cafe|café|coffee shop|restaurant|restaurants|eatery|diner|bistro|bakery|cake|pastry|pastries|dessert|desserts|ice cream|icecream|gelato|pizza|burger|burgers|sandwich|wrap|pasta|noodles|ramen|sushi|fries|steak|salad|soup|takeaway|take away|takeout|buffet|eat|ate|eating|eating out|meal|meals|street food|boba|bubble tea|milk tea|donut|doughnut|bagel|croissant|waffle|waffles|pancakes|shawarma|kebab|kebabs|tacos|burrito|dim sum|dumplings|omelette|omelettes|omelet|omelets|curry|curries|pie|pies|tart|tarts|egg tart|milkshake|milkshakes|milk shake|sundae|brownie|brownies|muffin|muffins|cheesecake|crepe|crepes|risotto|lasagna|quesadilla|congee|fried rice|egg fried rice|chicken fried rice|veg fried rice|chicken rice|mixed rice|rice bowl|bbq|barbecue|hotpot|hot pot|food court|canteen|cafeteria|tiffin|chai|*starbucks|*mcdonalds|*mcdonald\'s|*kfc|*subway|*dominos|*domino\'s|*pizza hut|*burger king|*costa|*dunkin|*tim hortons|*chipotle|*krispy kreme|*baskin robbins|*taco bell|*nandos|*nando\'s|*paul|*pret',
       in: 'samosa|vada pav|pav bhaji|dosa|idli|tikka|bhurji|pulao|pulav|manchurian|chowmein|chow mein|frankie|pakora|pakoras|pakoda|pakodas|bhajji|bhajiya|naan|kulcha|halwa|kheer|cutlet|cutlets|tikki|butter chicken|dal makhani|curd rice|lemon rice|jeera rice|ghee rice|coconut rice|tomato rice|tamarind rice|sambar rice|rasam rice|dal rice|dal chawal|rajma chawal|rajma rice|kadhi chawal|kadhi rice|chole chawal|chole rice|thali|paratha|parantha|chaat|pani puri|golgappa|momos|momo|maggi|biryani|kulfi|jalebi|lassi|dhaba|chole bhature|kathi roll|rolls|khana|nashta|mithai|sweets|*chaayos|chai point|*haldiram|*haldirams|barbeque nation|*third wave|*blue tokai|cafe coffee day|ccd|*faasos|*behrouz|wow momo|*burger singh|*bikanervala|*social|*theobroma|*naturals ice cream|*keventers',
       sg: 'kopi|teh|kaya toast|hawker|hawker centre|hawker center|kopitiam|chicken rice|laksa|nasi lemak|char kway teow|bak kut teh|prata|roti prata|satay|economy rice|cai fan|mala|yong tau foo|hokkien mee|fish soup|carrot cake|zi char|*toast box|*ya kun|*old chang kee|*bengawan solo|*jollibee|*mr bean|*koi|*liho|*gong cha|*chagee|*din tai fung|*jumbo seafood|*paradise dynasty|*crystal jade'
     },
@@ -345,7 +353,7 @@
   const NOT_INGREDIENT = new Set('grocery groceries grocer supermarket provisions kirana ration'.split(' '));
   let REGIONS = ['in'];
   function setRegions(list) { if (Array.isArray(list) && list.length) { REGIONS = [...new Set(list.map(x => String(x).toLowerCase()))]; DET_CACHE.k = null; } }
-  const norm = s => ' ' + String(s || '').toLowerCase().replace(/[’`]/g, "'").replace(/'/g, '').replace(/[-.]/g, ' ').replace(/[^a-z0-9&+₹$ ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const norm = s => ' ' + String(s || '').toLowerCase().replace(/[’`]/g, "'").replace(/'/g, '').replace(/[-.]/g, ' ').replace(/[^a-z0-9&+₹$ ]/g, ' ').replace(/\bgrab(?:bed)? (a|an|some|the|my) (?!grab|cab|car|ride|taxi|bike)/g, 'got $1 ').replace(/\s+/g, ' ').trim() + ' ';
   const stem = w => w.length > 4 && /ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w;
   const INDEXES = {};
   function lexIndex() {
@@ -409,9 +417,9 @@
     }
     toks.forEach((w, i) => {
       if (used[i]) return;
-      const hit = ix.single.get(w) || ix.single.get(stemmed[i]);
+      const hit = ix.single.get(w) || (/^(canvas|notions|figures|calendars)$/.test(w) ? null : ix.single.get(stemmed[i])); // 1.19: canvas shoes aren't Canva
       if (hit) { hit.forEach(c => add(c, i)); return; }
-      if (w.length >= 5 && !/^\d/.test(w)) for (const [b, c] of ix.fuzzy) if (near(w, b, w.length >= 8 ? 2 : 1)) { add(c, i); break; }
+      if (w.length >= 5 && !/^\d/.test(w)) for (const [b, c] of ix.fuzzy) if (!(w.startsWith(b) && /^(s|es|r|ar|er|ed|ing|ly)$/.test(w.slice(b.length))) && near(w, b, w.length >= 9 ? 2 : 1)) { add(c, i); break; } // 1.19: "canvas" isn't Canva, "calendar" isn't Calendly
     });
     DET_CACHE.k = k; DET_CACHE.v = found;
     return found;
@@ -534,6 +542,8 @@
   function isHomey(text, bucket, homePack, tripPack) {
     const t = String(text || '').toLowerCase();
     if (/\b(roaming|esim|e sim|tourist sim|travel sim|international sim)\b/.test(t)) return false;
+    // 1.19: rent, laundry, a SIM or a top-up said with a trip word is trip spending ("scooter rent", "laundry at the hotel", "pocket wifi")
+    if (/\b(hotel|hostel|airbnb|villa|resort|guesthouse|ryokan|scooter|bike|moped|car rental|rental car|rent a|airport|tourist|pocket wifi|local sim|ez ?link|octopus|suica|pasmo|oyster|opal|metro card|travel card|rabbit card|touch n go)\b/.test(t)) return false;
     if (['family', 'mommed', 'dadmed', 'business'].includes(bucket)) return true;
     const det = detect(t); if (HOMEY.some(k => det.has(k))) return true;
     return !!(homePack && homePack !== tripPack && packHit(t, homePack));
@@ -711,10 +721,13 @@
     out.push(['uk', 'gb', 'UK'], ['usa', 'us', 'USA'], ['uae', 'ae', 'UAE'], ['korea', 'kr', 'South Korea'], ['viet nam', 'vn', 'Vietnam']);
     PLACES = out.sort((a, b) => b[0].length - a[0].length);
   }
+  // cities whose names are also everyday words or people's names: only a place when said like one ("in Nice", "Milan trip")
+  const PLACE_AMBIG = /^(nice|ella|milan|florence|medina|nara|kandy|galle|paro)$/;
   function findPlace(tt) {
     if (!PLACES) return null;
     const t = ' ' + tt.replace(NOT_PLACE, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
     for (const [w, id, label] of PLACES) if (t.includes(' ' + w + ' ')) {
+      if (PLACE_AMBIG.test(w) && !new RegExp('\\b(?:in|at|from|to|visit|visiting|around|near|reached|landed|left)\\s+(?:the\\s+)?' + w + '\\b|\\b' + w + '\\s+(?:trip|airport|station|hotel|beach)\\b').test(t)) continue; // 1.19: "a nice lunch", "lunch with Ella"
       const info = COUNTRY_INFO[id]; if (!info) continue;
       return { id, country: info.name, cur: info.cur, place: label.toLowerCase() === info.name.toLowerCase() ? null : label };
     }
@@ -748,6 +761,8 @@
   const M_DOLLAR = { s: 'SGD', sg: 'SGD', us: 'USD', a: 'AUD', au: 'AUD', c: 'CAD', ca: 'CAD', hk: 'HKD', nz: 'NZD' };
   const M_PRE = { rs: 'INR', inr: 'INR', sgd: 'SGD', usd: 'USD', aud: 'AUD', cad: 'CAD', hkd: 'HKD', nzd: 'NZD', eur: 'EUR', gbp: 'GBP', jpy: 'JPY', thb: 'THB', myr: 'MYR', rm: 'MYR', idr: 'IDR', php: 'PHP', vnd: 'VND', aed: 'AED', lkr: 'LKR', npr: 'NPR', krw: 'KRW', cny: 'CNY', rmb: 'CNY', chf: 'CHF' };
   const M_SUF = Object.assign({ rupee: 'INR', rupees: 'INR', rupaye: 'INR', rupay: 'INR', rupaiye: 'INR', bucks: '$', dollar: '$', dollars: '$', euro: 'EUR', euros: 'EUR', pounds: 'GBP', quid: 'GBP', yen: 'JPY', baht: 'THB', ringgit: 'MYR', rupiah: 'IDR', pesos: 'PHP', dirham: 'AED', dirhams: 'AED', yuan: 'CNY' }, M_PRE);
+  const M_CUR2 = { 'singapore dollar': 'SGD', 'sing dollar': 'SGD', 'us dollar': 'USD', 'american dollar': 'USD', 'australian dollar': 'AUD', 'aussie dollar': 'AUD', 'canadian dollar': 'CAD', 'hong kong dollar': 'HKD', 'new zealand dollar': 'NZD', 'sri lankan rupee': 'LKR', 'nepali rupee': 'NPR', 'nepalese rupee': 'NPR', 'swiss franc': 'CHF', 'indian rupee': 'INR', 'thai baht': 'THB', 'japanese yen': 'JPY', 'malaysian ringgit': 'MYR', 'indonesian rupiah': 'IDR', 'uae dirham': 'AED' };
+  const mCur2 = (T, j) => { for (const n of [3, 2]) { const ws = T.slice(j, j + n); if (ws.length === n && ws.every(x => x && x.k === 'w')) { const c = M_CUR2[ws.map(x => x.v).join(' ').replace(/s$/, '')]; if (c) return [c, n]; } } return null; };
   const M_SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100, million: 1e6 };
   const M_NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   const M_MONTH = /^(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)$/;
@@ -794,6 +809,7 @@
       if (isW(T[j], /./) && M_SCALE[T[j].v] !== undefined) { a.v *= M_SCALE[T[j].v]; a.scale = M_SCALE[T[j].v]; a.sw = T[j].v; a.e = T[j].e; a.sp = T[j].sp; j++; }
       if (isS(T[j], '%') || isW(T[j], /^(percent|pct)$/)) { a.pct = true; a.e = T[j].e; a.sp = T[j].sp; j++; }
       else if (isW(T[j], 'per') && isW(T[j + 1], 'cent')) { a.pct = true; a.e = T[j + 1].e; a.sp = T[j + 1].sp; j += 2; }
+      else if (mCur2(T, j)) { const [code, n2] = mCur2(T, j), z = T[j + n2 - 1]; if (!a.cur) { a.cur = code; a.mk = raw.slice(T[j].s, z.e); a.mkPre = false; } a.e = z.e; a.sp = z.sp; j += n2; } // 1.19: "5 Singapore dollars"
       else if (((isW(T[j], /./) && M_SUF[T[j].v]) || (isS(T[j]) && M_SYM[T[j].v])) && !(T[j + 1] && T[j + 1].k === 'n' && (T[j].k === 's' || M_PRE[T[j].v]))) {
         const code = T[j].k === 's' ? M_SYM[T[j].v] : M_SUF[T[j].v];
         if (!a.cur) { a.cur = code; a.mk = raw.slice(T[j].s, T[j].e); a.mkPre = false; }
@@ -1130,7 +1146,10 @@
     // what comes after the last amount is shared when the earlier ones have nothing after them ("coffee 300 and cake 200 at Costa")
     const K = segs.length - 1, last = segs[K];
     let tailFrom = -1;
-    if (segs.slice(0, K).every(sg => !seq.slice(sg.u.j1 + 1, sg.b + 1).some(t => t.k === 'w'))) {
+    // 1.19: a full stop between entries ends the sentence: "Rent 25000. Dinner 3000 in Bangkok." keeps Bangkok with the dinner
+    const sentence = cuts.some(c => /[.!?](?:\s|$)/.test(raw.slice(seq[c[0]].s, seq[c[1] - 1].e + 1)));
+    if (sentence) { /* nothing is shared across sentences */ }
+    else if (segs.slice(0, K).every(sg => !seq.slice(sg.u.j1 + 1, sg.b + 1).some(t => t.k === 'w'))) {
       // ...when it starts with "at / for / on / yesterday..." or ends like "costa mein"; "300 and 50 tip": the tip is the second one's
       const tw = seq.slice(last.u.j1 + 1, last.b + 1).filter(t => t.k === 'w');
       // "at Costa", "yesterday" fit every amount; "for medicines" only when the others say nothing ("300 and 200 for lunch", not "gave mom 2000 and 500 for medicines")
@@ -1138,7 +1157,7 @@
       const endW = tw.length ? tw[tw.length - 1].v : '';
       if (tw.length && !/[,;]/.test(raw.slice(tw[0].s, last.e)) && !tw.some(t => /^(bhej|bheja|bheje|diye|diya|liya|kiya|gave|paid|spent|bought|sent|transferred)$/.test(t.v)) && (M_SHARE.test(tw[0].v) || /^(mein|me|pe|par)$/.test(endW) || (bare && (/^(for|on|to|with|ka|ki|ke)$/.test(tw[0].v) || /^(se|ko|liye)$/.test(endW))))) tailFrom = last.u.j1 + 1;
     }
-    else { for (let k = last.u.j1 + 2; k <= last.b; k++) if (isW(seq[k], /^(back|wapas|vapas)$/)) break; else if (isW(seq[k], M_SHARE) || (isW(seq[k], 'on') && isW(seq[k + 1], /^(mon|tues|wednes|thurs|fri|satur|sun)day$/))) { tailFrom = k; break; } }
+    else { for (let k = last.u.j1 + 2; k <= last.b; k++) if (isW(seq[k], /^(back|wapas|vapas)$/)) break; else if (isW(seq[k], /^(yesterday|today|tonight|kal|aaj|last|this)$/) || (isW(seq[k], 'on') && isW(seq[k + 1], /^(mon|tues|wednes|thurs|fri|satur|sun)day$/))) { tailFrom = k; break; } }
     const tail = tailFrom >= 0 ? raw.slice(seq[tailFrom].s, last.e).trim() : '';
     if (!words && !segs.every((sg, i) => own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b) || (i === K && K >= 2 && /\b(total|totals|in all|altogether|overall|kul)\b/i.test(raw.slice(sg.s, sg.e))))) return null; // "300, 200" alone: not sure
     const markOf = u => {
@@ -1153,8 +1172,10 @@
       const uTxt = raw.slice(sg.u.s, sg.u.e);
       let unit = uTxt;
       if (!sg.u.cur) { // "INR 300 and 200": the 200 is INR too
-        const near = units.slice(0, i).reverse().concat(units.slice(i + 1)).map(markOf).find(Boolean);
-        if (near) unit = near.mkPre ? near.mk + (/[a-z.]$/i.test(near.mk) ? ' ' : '') + uTxt : uTxt + ' ' + near.mk;
+        const nu = units.slice(0, i).reverse().concat(units.slice(i + 1)).find(u => markOf(u)), near = nu && markOf(nu);
+        // 1.19: an entry with its own words takes the other's money only when the amounts are alike ("taxi 20 dollars and lunch 15", not "rent 25000 and coffee 5 dollars")
+        const alike = !nu || !(nu.v > 0) || !(sg.u.v > 0) || (sg.u.v <= nu.v * 5 && nu.v <= sg.u.v * 5);
+        if (near && (alike || !own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b))) unit = near.mkPre ? near.mk + (/[a-z.]$/i.test(near.mk) ? ' ' : '') + uTxt : uTxt + ' ' + near.mk;
       }
       let txt;
       const hasOwn = own(sg.a, i === K && tailFrom >= 0 ? tailFrom - 1 : sg.b);
@@ -1230,7 +1251,7 @@
     let parts = null;
     try { parts = splitParts(normSay(raw, ctx)); } catch (_) { parts = null; }
     if (!parts || parts.length < 2 || parts.length > 12) return [one];
-    const notMine = sg => /^\s*(?:my|our|mine)\b/i.test(sg) || /^\s*(?:i|we)\s+(?:only\s+|just\s+|also\s+)?(?:paid|pay|spent|gave|put in)\s+(?:(?:rs\.?|₹|inr|\$|s\$)\s*)?[\d,.]+\s*(?:k|rs|rupees|bucks|dollars)?\s*(?:of it|for it|of that|for that|for mine|as my share|only)?\s*[.!]*\s*$/i.test(sg) || /^\s*(?:i|we)\s+(?:still\s+|also\s+|just\s+)*(?:owe|owed|have|has|had\s+\d|need|needs|will|would|want|wanted|am|was|were|received|earned|lent|borrowed|must|should|can|could|think|guess|'ll|'m|'d)\b/i.test(sg);
+    const notMine = sg => /^\s*(?:mine\b|(?:my|our)\s+(?:share|part|portion|hissa|half|cut|bit|contribution)\b)/i.test(sg) || /^\s*(?:i|we)\s+(?:only\s+|just\s+|also\s+)?(?:paid|pay|spent|gave|put in)\s+(?:(?:rs\.?|₹|inr|\$|s\$)\s*)?[\d,.]+\s*(?:k|rs|rupees|bucks|dollars)?\s*(?:of it|for it|of that|for that|for mine|as my share|only)?\s*[.!]*\s*$/i.test(sg) || /^\s*(?:i|we)\s+(?:still\s+|also\s+|just\s+)*(?:owe|owed|have|has|had\s+\d|need|needs|will|would|want|wanted|am|was|were|received|earned|lent|borrowed|must|should|can|could|think|guess|'ll|'m|'d)\b/i.test(sg);
     if (parts.some((p, i) => i > 0 && notMine(p.seg)) || parts.some(p => /\b(share|half)\b/i.test(p.text))) return [one];
     // "groceries 1200, and 300 of that was for mom": a piece of an amount already said, not more spending
     const ofThat = parts.some((p, i) => i > 0 && /\b(?:(?:out )?of (?:that|it|this|which|them|those|these)|out of which|(?:us|is) ?(?:me|mein|mai|mei) se)\b/i.test(p.seg));
@@ -1242,7 +1263,7 @@
       if (fx && fx[0].trim() && !/^(?:also|and|plus|another|one more|aur|bhi|forgot|forget|missed|i forgot|left out)\b/i.test(sg.slice(fx[0].length))) {
         const who = pv.person || null;
         if (who && !d.person && /\b(?:he|she|they|him|her|them|usne|unhone)\b/i.test(sg)) out[i] = parseText(parts[i].text.replace(/\b(?:he|she|they|him|her|them|usne|unhone)\b/i, who), ctx);
-        parts.splice(i - 1, 1); out.splice(i - 1, 1); continue;
+        parts.splice(i - 1, 1); out.splice(i - 1, 1); i--; continue;
       }
       // "Paid USD 49 for the course, card got charged 4,180 rupees": the same payment, in the money it came to
       if (d.currency && pv.currency && d.currency !== pv.currency && pv.amount > 0 && d.amount > 0 && /\b(?:card|bank|account|it|that|i|we)\s+(?:got\s+|was\s+|been\s+|has been\s+|is\s+)?(?:charged|debited|deducted|billed)\b|\b(?:charged|debited|deducted|billed)\s+(?:on|to|from)\s+(?:my|the)\s+(?:card|account|bank)\b|^\W*(?:which|that)\s+(?:is|was|came to|comes to|works out to)\b|\b(?:came to|comes to|works out to|converted to)\b/i.test(sg)) {
@@ -1259,35 +1280,46 @@
       const t = String(p.seg || ''), v = p.v;
       const kept = out.filter((d, k) => k < i && !skip[k]), sum = kept.reduce((a, d) => a + (d.amount || 0), 0);
       let r = null;
-      if (i === parts.length - 1 && /\b(total|totals|in all|altogether|all together|overall|kul|milake|mila ke)\b/i.test(t)) r = 'total';
+      if (i === parts.length - 1 && /\b(total|totals|in all|altogether|all together|overall|kul|milake|mila ke)\b/i.test(t) && (Math.abs(v - parts.slice(0, i).reduce((a, q) => a + (q.v || 0), 0)) <= Math.max(1, v * 0.03) || /\b(?:total|totals|kul|overall)\b[^\d]{0,24}\d/i.test(t))) r = 'total'; // 1.19: "dinner 800 in all" with lunch 450 is more spending
       else if (i > 0 && /\b(?:effectively|in effect|net|in the end)\b/i.test(t)) r = 'total';
       // "Swiggy 389 plus 30 tip so 419", "...so yeah, 3,250 at the rooftop place": said again, not spent again
       else if (i > 0 && kept.length && /^[\s,.;]*(?:(?:and|aur)\s+)?(?:so(?: yeah| ya| basically)?|that's|thats|that is|which is|=|toh|matlab|basically|anyway|i\.e\.?)(?![a-z])/i.test(((/^\s*(?:(?:and|aur)\s+)?(?:so(?: yeah| ya| basically)?|that's|thats|that is|which is|toh|matlab|basically|anyway)\s*$/i.test(String(parts[i - 1].seg || '').replace(/^[\s\S]*[,;.\d]/, '')) ? String(parts[i - 1].seg || '').replace(/^[\s\S]*[,;.\d]/, '') : '') + ' ' + String(p.sep || '') + ' ' + t).trim()) && (Math.abs(v - sum) < 0.01 || Math.abs(v - kept[kept.length - 1].amount) < 0.01)) r = 'total';
       else if (!SPENT_ANY.test(t) && (/\b(left|remaining|balance|bal|bacha|bache|bachi|baki|baaki)\b/i.test(t) || /\b(?:still )?in (?:my |the |his |her )?(?:wallet|purse|pocket|account|bank|cash|hand)\b/i.test(t))) r = 'balance';
       // cash taken out, a budget or a plan, something not bought: not money spent
       else if (/\b(?:took out|take out|withdrew|withdrawn|withdrawal|from the atm|atm se)\b/i.test(t)) r = 'cash';
-      else if (/\b(?:budget|the plan|plan was|planned|max|maximum|limit)\b/i.test(t) && !/\b(?:spent|paid|bought|became|came to|cost)\b/i.test(t)) r = 'budget';
-      else if (/\b(?:tomorrow|have to|has to|need to|needs to|will (?:pay|give|send|buy)|going to|gonna|dunga|dungi|denge|karna hai|karwana hai|dena hai|lena hai)\b/i.test(t) && !/\b(?:paid|spent|bought|gave|sent|diye|diya|liya|kiya)\b/i.test(t)) r = 'plan';
+      else if (/\b(?:budget|plan was|planned|planning|max(?:imum)?(?: of| budget| limit| spend)|maximum|limit)\b/i.test(t) && !/\b(?:spent|paid|bought|became|came to|cost)\b/i.test(t)) r = 'budget';
+      else if (/\b(?:tomorrow(?!'s| ka| ki| ke)|have to|has to|need to|needs to|will (?:pay|give|send|buy)|going to|gonna|dunga|dungi|denge|karna hai|karwana hai|dena hai|lena hai)\b/i.test(t) && !/\b(?:paid|spent|bought|gave|sent|diye|diya|liya|kiya)\b/i.test(t)) r = 'plan';
       else if (/\b(?:out of stock|sold out|not available|unavailable|didn'?t buy|did not buy)\b/i.test(t)) r = 'skip';
       skip.push(r);
     });
     if (!skip.some(x => !x)) return [one];
     // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
-    const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
+    const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|yesterday|today|tonight|kal|aaj|earlier|so|ok|okay|maine|mene|humne|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
     if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
     // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
     // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
     const sameAway = d => !!(d.away && one.away && d.away.id === one.away.id);
     const owners = out.map((d, i) => sameAway(d) ? i : -1).filter(i => i >= 0);
+    // 1.19: a place said up front ("In Bangkok:", "Trip to Japan:", "Day 2 in Tokyo,") is the whole note's; a place said with one entry is that entry's.
+    // A place said at the end is shared only when splitParts copied the tail onto every entry ("coffee 300 and cake 200 in Bangkok").
+    const LEAD_OK = /^(the|a|an|on|in|at|from|to|our|my|we|i|re|m|s|ll|are|were|was|am|is|while|when|back|still|now|here|there|so|ok|okay|and|of|during|this|that|day|days|night|week|trip|trips|holiday|holidays|vacation|tour|visit|honeymoon|first|second|third|last|today|yesterday|tonight|morning|evening|afternoon|kal|aaj|family|work|business|office|offsite)$/;
     const placeFirst = i => {
-      const t = String(parts[i].text || '').toLowerCase(), k = t.search(/\d/);
-      const w = (k >= 0 ? t.slice(0, k) : t).replace(/^\s*(?:(?:we|i)\s*(?:'re|'m|am|are|was|were)?\s+)?(?:(?:while |when |back )?(?:in|at|from)\s+)?/, '').split(/[^a-z]+/).filter(Boolean);
-      for (let j = 1; j <= Math.min(4, w.length); j++) { const f = findPlace(w.slice(0, j).join(' ')); if (f && f.id === one.away.id) return !(j > 1 && findPlace(w.slice(1, j).join(' '))); }
+      const t = String(parts[i].text || '').toLowerCase().replace(/[’‘]/g, "'");
+      const tok = t.match(/[a-z]+|\d[\d,.]*|[:\-–—]/g) || [];
+      let end = tok.findIndex((x, k) => /^\d/.test(x) && !(k && /^(day|days|night|week|no)$/.test(tok[k - 1])));
+      if (end < 0) end = tok.length;
+      const w = tok.slice(0, end);
+      for (let s0 = 0; s0 < w.length; s0++) for (let L = 1; L <= 3 && s0 + L <= w.length; L++) {
+        const f = findPlace(w.slice(s0, s0 + L).join(' '));
+        if (!f || f.id !== one.away.id || (L > 1 && findPlace(w.slice(s0 + 1, s0 + L).join(' ')))) continue;
+        if (!w.slice(0, s0).every(x => LEAD_OK.test(x) || /^\d/.test(x))) return false;
+        const after = w.slice(s0 + L);
+        return after.some(x => /^[:\-–—]$/.test(x)) || after.some(x => /^[a-z]/.test(x) && !LEAD_OK.test(x));
+      }
       return false;
     };
-    const placeLast = i => { const t = String(parts[i].text || '').toLowerCase(), m = /\d[\d,.]*(?!.*\d)/.exec(t); const f = m ? findPlace(t.slice(m.index + m[0].length)) : null; return !!(f && f.id === one.away.id); };
-    const shareAway = !!one.away && (!owners.length || (owners.length === 1 && ((owners[0] === 0 && placeFirst(0)) || (owners[0] === out.length - 1 && placeLast(owners[0])))));
+    const shareAway = !!one.away && (!owners.length || (owners.length === 1 && owners[0] === 0 && out.length > 1 && placeFirst(0)));
     out.forEach((d, i) => {
       d.raw = rawT; d.part = { i, n: out.length, text: parts[i].text }; if (skip[i]) d.part.skip = skip[i];
       if (!String(parts[i].text).match(DATE_RE)) d.date = one.date;
@@ -1358,7 +1390,7 @@
         if (!(w[k + 2] && (isNum(k + 2) || H_TIMES[L(k + 2)] !== undefined || H_PLUS[L(k + 2)] !== undefined))) break;
         j = k + 2;
       }
-      if (any && last >= 100 && !tail(end) && H_NUM[L(end + 2)] !== undefined && H_NUM[L(end + 2)] < 100 && !isMul(end + 4)) { total += H_NUM[L(end + 2)]; end += 2; }
+      if (any && last >= 100 && !tail(end) && H_NUM[L(end + 2)] !== undefined && H_NUM[L(end + 2)] < 100 && !isMul(end + 4) && !/^(baar|bar|times|log|logon|cup|cups|plate|plates|kilo|kg|dozen|packet|packets|bottle|bottles)$/.test(L(end + 4))) { total += H_NUM[L(end + 2)]; end += 2; }
       if (any) { out.push(numTxt(total) + tail(end)); i = end + 1; continue; }
       out.push(w[i]); i++;
     }
@@ -1392,12 +1424,12 @@
   const wide = d => String(d).replace(/\d/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0));
   const unwide = x => String(x).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
   function normSay(raw, ctx) {
-    const s0 = String(raw == null ? '' : raw);
+    const s0 = String(raw == null ? '' : raw).replace(/[’‘]/g, "'");
     try {
       let s = s0.replace(/[०-९]/g, c => String('०१२३४५६७८९'.indexOf(c))).replace(/[\u0900-\u097F]+/g, w => DEV_W[w] || w);
       // money as dictation writes it: "99 rupees 50 paise", "5 dollars 50 cents", "1.5L", "Rs. 750/-", "ate hundred", "125-0000", "recharge 4 299"
       s = s.replace(/\b(\d+)\s*(rupees?|rs\.?|dollars?|bucks|ringgit|euros?|pounds?)\s+(?:and\s+)?(\d{1,2})\s*(?:paise|paisa|cents?|sen|pence)\b/gi, (m, a, u, b) => a + '.' + b.padStart(2, '0') + ' ' + u)
-        .replace(/\b(\d+(?:\.\d+)?)\s?L\b/g, (m, a) => numTxt(parseFloat(a) * 1e5))
+        .replace(/\b(\d+(?:\.\d+)?)\s?L\b/g, (m, a, off, all) => /\b(milk|doodh|water|oil|juice|coke|pepsi|sprite|soda|cola|bottle|bottles|can|cans|tin|pack|petrol|diesel|fuel|paint|ghee|curd|dahi|beer|wine)\b/i.test(all) || /\d/.test(all.slice(0, off) + all.slice(off + m.length)) ? m : numTxt(parseFloat(a) * 1e5))
         .replace(/\b(\d+(?:\.\d+)?)\s?(?:cr|crs)\b\.?/gi, (m, a) => numTxt(parseFloat(a) * 1e7))
         .replace(/(\d)\s*\/-/g, '$1')
         .replace(/\bate (hundred|thousand)\b/gi, 'eight $1')
@@ -1438,7 +1470,7 @@
       if (/\bmy (?:share|part|portion|hissa|cut)\b(?:\s+(?:was|is|came to|comes to|of it|=|:))?\s*(?:₹|rs\.?\s*|s\$|\$)?\s*\d/i.test(s) && !/\bsplit\b/i.test(s))
         s = s.replace(new RegExp(C_AMT, 'gi'), (m, off, all) => SHARE.test(all.slice(0, off)) ? m : ' ');
       // a range: "roughly 1,200 to 1,300", "anywhere between 60 and 80" is the middle
-      s = s.replace(/\b(between|roughly|around|about|approx(?:imately)?|maybe|like)\s+((?:rs\.?|₹|s\$|\$)\s*)?(\d[\d,]*)\s*(?:to|-|and|or)\s*(?:rs\.?|₹|s\$|\$)?\s*(\d[\d,]*)(?![\d.])/gi, (m, w, c, a, b) => { const x = Number(a.replace(/,/g, '')), y = Number(b.replace(/,/g, '')); return y > x && y <= x * 1.6 && x >= 10 ? (/^between$/i.test(w) ? '' : w + ' ') + (c || '') + numTxt((x + y) / 2) : m; });
+      s = s.replace(/\b(between|roughly|around|about|approx(?:imately)?|maybe|like)\s+((?:rs\.?|₹|s\$|\$)\s*)?(\d[\d,]*)\s*(to|-|and|or)\s*(?:rs\.?|₹|s\$|\$)?\s*(\d[\d,]*)(?![\d.])/gi, (m, w, c, a, j, b) => { const x = Number(a.replace(/,/g, '')), y = Number(b.replace(/,/g, '')); if (/^and$/i.test(j) && !/^between$/i.test(w)) return m; return y > x && y <= x * 1.6 && x >= 10 ? (/^between$/i.test(w) ? '' : w + ' ') + (c || '') + numTxt((x + y) / 2) : m; });
       // Singapore "68++" is before service charge and GST: the final amount said after it stands; alone, it's worked out
       s = s.replace(/(?:(?:s\$|\$)\s*)?(\d[\d,]*(?:\.\d+)?)\s*\+\+/g, (m, a, off, all) => /\d/.test(all.slice(off + m.length)) ? ' ' : (cur === 'SGD' ? numTxt(parseFloat(a.replace(/,/g, '')) * 1.1 * 1.09) : a));
       // "RM250, about 75 Sing dollars": the second is only what it comes to in another currency
@@ -1526,7 +1558,7 @@
       || tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:between|among(?:st)?)\\s+' + NW + '(?:\\s+(?:people|of us))?\\b'))
       || tt.match(new RegExp('\\b' + NW + '\\s+ways\\b'));
     const namesM = tt.match(/\bsplit(?: it| the bill| equally)*\s+(?:with|between|among(?:st)?)\s+([a-z]+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)[a-z]+)+)/);
-    const NOTNAME = /^(i|we|me|already|have|has|just|was|is|are|amount|bill|total|she|he|they|who|you|everyone|all|each|someone|people|us|it|that|this|ways|way)$/;
+    const NOTNAME = /^(i|we|me|already|have|has|just|was|is|are|maine|mene|humne|then|actually|earlier|finally|kal|aaj|only|ok|okay|so|also|today|yesterday|tonight|and|but|first|later|amount|bill|total|she|he|they|who|you|everyone|all|each|someone|people|us|it|that|this|ways|way)$/;
     const payerM = tt.match(/\bpaid by ([a-z]+)\b/) || tt.match(/(?:^|[,.;]\s*|\band\s+)([a-z]+) paid\b/);
     const twoOfUs = /\bsplit(?: it| the bill| equally)*\s+(?:with me|between (?:us|the two of us|both of us)|50[- ]?50|half and half)\b|\bmy half\b|\b(?:aadha[ -]aadha|half[ -]half|fifty[ -]fifty)\b/.test(tt);
     const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !/\bsplit(?: it)?(?: with| between)?\s+[a-z]+/.test(tt.replace(/\bsplit\s+(?:it\s+)?(?:\d|ways?)/, ''));
@@ -1641,8 +1673,8 @@
 
   /* ---------- clean title + note ---------- */
   const TR = { sip: 'SIP', sips: 'SIPs', emi: 'EMI', upi: 'UPI', mummy: 'Mom', mumma: 'Mom', mummyji: 'Mom', mom: 'Mom', mommy: 'Mom', maa: 'Mom', ma: 'Mom', mother: 'Mom', papa: 'Dad', dad: 'Dad', daddy: 'Dad', pappa: 'Dad', father: 'Dad', bhai: 'Krishna', bhaiya: 'Krishna', brother: 'Krishna', dawai: 'medicines', dawaai: 'medicines', dawa: 'medicines', khana: 'food', sabzi: 'vegetables', sabji: 'vegetables', doodh: 'milk', kiraya: 'rent', bijli: 'electricity', kapde: 'clothes', chai: 'chai' };
-  const AMT_RE = /(?:₹|rs\.?|inr|\$|usd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
-  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)?(?: of)?(?: \w+)?|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
+  const AMT_RE = /(?:₹|\brs\.?|\binr|\$|\busd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?(?![.,]\d)\s*(?:k|lakhs?|thousand|hundred|million)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
+  const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
   const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
   const VERBS = new Set('invested invest transferred transfer paid pay spent spend bought buy got get ordered order took take gave give sent send booked book purchased purchase renewed renew recharged recharge topped had did made'.split(' '));
   const CONNECT = new Set('for to from with at in on during via by split'.split(' '));
@@ -1652,10 +1684,10 @@
   // "S$30", "SGD 30", "30 sgd", "30 singapore dollars", "€30": the currency isn't part of the title
   const T_CODES = 'sgd|usd|aud|cad|hkd|nzd|eur|gbp|jpy|thb|myr|idr|php|vnd|aed|lkr|npr|krw|cny|rmb|chf|inr';
   const T_NAMES = '(?:singapore|sing|us|american|australian|canadian|hong kong|new zealand) dollars?|euros?|pounds? sterling|pounds|quid|yen|baht|ringgit|rupiah|pesos?|dong|dirhams?|(?:sri lankan|nepali) rupees?|yuan|swiss francs?';
-  const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
+  const T_PRE = new RegExp('\\b(?:' + T_CODES + '|rm)\\.?\\s*(?=[\\d$€£¥฿₱₫₩₹])', 'gi'), T_SUF = new RegExp('(\\d)(?:\\s*million)?\\s*(?:' + T_CODES + '|' + T_NAMES + ')\\b', 'gi');
   const noCur = s => s.replace(/\b(?:us|sg|s|au|a|ca|c|hk|nz)\$/gi, '$').replace(T_PRE, ' ').replace(T_SUF, '$1 ').replace(/[€£¥฿₱₫₩]/g, ' ');
   function strip(raw) {
-    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
+    return noCur(normSay(String(raw || ''))).replace(/[“”"]/g, '').replace(/\b(?:yesterday|today|tonight|last night|kal)'s\b/gi, ' ').replace(/\b\d+(?:\.\d+)?\s?(?:l|ltr|ltrs|litres?|liters?|ml)\b/gi, ' ').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine)\s*(?=₹|rs\b)/gi, ' ').replace(AMT_RE, ' ').replace(DNUMRUN, m => /hundred|thousand|lakh|crore|ty\b|teen\b/i.test(m) || /\s/.test(m.trim()) ? ' ' : m).replace(/\b(?:rupees|rupaye|bucks|dollars)\b/gi, ' ').replace(DATE_RE, ' ');
   }
   const tidy = s => s.replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?:\s*[,.!?])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
   function words(raw) {
