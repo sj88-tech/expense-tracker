@@ -757,6 +757,9 @@
     const ba = d && d.billAsk; if (!ba || d.off || d.ph || !(d.type === 'expense' || d.type === 'investment')) return '';
     const day = ba.day || Number(String(d.date || todayYmd()).slice(8)), have = billsAll().find(b => b.name.toLowerCase() === String(d.title || '').toLowerCase());
     const when = (ba.every === 1 ? 'every month' : ba.every === 3 ? 'every 3 months' : 'every year') + ' on the ' + (day >= 31 ? 'last day' : ordN(day));
+    // 1.22: that bill is already logged for this month: say so, rather than offer to mark it (saving adds a second entry)
+    const dm = String(d.date || todayYmd()).slice(0, 7);
+    if (have && billEntry(have, dm)) return `<div class="askbox billask" role="group" aria-label="Already logged">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${esc(have.name)} is already logged for ${MONTHS[Number(dm.slice(5)) - 1]}</div><div class="small muted" style="line-height:1.5">Saving this adds a second entry.</div></div>`;
     const opt = (v, b, sub) => `<button class="askopt${(ba.on ? '1' : '0') === v ? ' on' : ''}" data-act="billask" data-i="${i}" data-v="${v}" aria-pressed="${(ba.on ? '1' : '0') === v}"><b>${b}</b><span>${sub}</span></button>`;
     return `<div class="askbox billask" role="group" aria-label="Add it to your bills?">${name ? `<div class="small" style="color:#C9BFA6;margin-bottom:2px">${esc(name)}</div>` : ''}<div class="q">${have ? `This month’s ${esc(have.name)}?` : 'Add it to your bills?'}</div>
       ${have ? opt('1', 'Yes, it’s this month’s', 'Marked as logged in Stats → Bills') : opt('1', 'Yes, add it to my bills', `Sterling reminds you ${when}`)}${opt('0', 'Just log this one', 'Nothing else changes')}</div>`;
