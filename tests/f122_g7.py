@@ -192,6 +192,25 @@ try:
       check('B094 the flight booked before is still in the trip', [x for x in entv(pg) if x['id'] == 'fl1'][0].get('trip') == 't_kyo')
       c.close()
 
+    # ---------- B095: ending or deleting a trip in a time zone Sterling doesn't know keeps the home time ----------
+    if run('B095'):
+      us = {'id': 't_us', 'name': 'New York · trip', 'country': 'United States', 'countryId': 'us', 'currency': 'USD', 'place': 'New York', 'start': D(5), 'end': D(-1), 'who': 'solo', 'group': [], 'sawAway': True}
+      for how in ('end', 'delete'):
+        c, pg, S = phone(ents=[ent('u1', D(1), 4250, 'travel', 'Bagels', trip='t_us', currency='USD', origAmount=50, rate=85)], tz='America/New_York',
+                         extra={'trip': us, 'rates': RATES, 'ratesFor': 'INR', 'rateDate': T.isoformat()})
+        if how == 'end':
+          pg.click('#app [data-act=tripend]'); pg.wait_for_timeout(300)
+        else:
+          pg.click('#app [data-act=trip]'); pg.wait_for_timeout(300)
+          pg.click('#layer [data-act=tripdel]'); pg.wait_for_timeout(200); pg.click('[data-act=tripdokeep]'); pg.wait_for_timeout(300)
+        s = setv(pg)
+        check(f'B095 {how} a trip while still on New York time: home time stays India', not s.get('trip') and s.get('homeTz') == 'Asia/Kolkata', (s.get('trip'), s.get('homeTz')))
+        if how == 'delete':
+          pg.locator('[data-act=undo]:visible').first.click(); pg.wait_for_timeout(300)
+          s = setv(pg)
+          check('B095 Undo of the delete brings the trip back with the home time as it was', (s.get('trip') or {}).get('id') == 't_us' and s.get('homeTz') == 'Asia/Kolkata' and s.get('tzAsked') != 'America/New_York', (s.get('homeTz'), s.get('tzAsked')))
+        c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

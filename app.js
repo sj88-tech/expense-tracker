@@ -1143,7 +1143,7 @@
   function deleteTrip(id, withEntries) {
     const t = tripById(id); if (!t) return;
     const wasActive = activeTrip() && activeTrip().id === id;
-    const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null;
+    const prevTrips = (settings.trips || []).slice(); const prevActive = settings.trip ? JSON.parse(JSON.stringify(settings.trip)) : null; const prevTz = [settings.homeTz, settings.tzAsked];
     const tagged = entries.filter(e => e.trip === id).map(e => JSON.parse(JSON.stringify(e)));
     if (withEntries) for (const e of tagged) removeEntry(e.id);
     else for (const e of tagged) { const x = entries.find(y => y.id === e.id); if (x) { x.trip = null; enqueue({ op: 'upsert', id: x.id, entry: x }); } }
@@ -1155,7 +1155,7 @@
     const back = layer && layer.kind === 'tripview' ? layer.from : null;
     if (layer && layer.kind === 'settings') openSettings('money'); else if (back) { layer = back; refreshLayer(); } else if (layer) closeLayer();
     render(); sync(false);
-    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
+    setUndo(() => { settings.trips = prevTrips; settings.trip = prevActive; settings.tripsGone = prevGone; if (wasActive) [settings.homeTz, settings.tzAsked] = prevTz; for (const e of tagged) upsert(e); settings.ctxAt = 0; if (layer && layer.kind === 'settings') openSettings('money'); });
     undoSpot = { near: '.list:has(> [data-act=tripopen])' };
     toast(withEntries ? `Deleted the trip and ${tagged.length} expense${tagged.length === 1 ? '' : 's'}` : 'Trip deleted · expenses kept', true);
   }
@@ -1367,7 +1367,7 @@
 
   // notice when the phone's time zone changes (you landed somewhere) and when it comes back
   // back from a trip: this is home time, unless the phone is clearly still abroad
-  function homeTzHere() { const now = tz(); if (!now) return; const id = TZ_COUNTRY[now]; if (!id || id === (settings.homeCountry || 'in')) settings.homeTz = now; settings.tzAsked = now; }
+  function homeTzHere() { const now = tz(); if (!now) return; const id = TZ_COUNTRY[now]; if (!settings.homeTz || (id && id === (settings.homeCountry || 'in'))) settings.homeTz = now; settings.tzAsked = now; } // 1.22: a zone Sterling doesn't know never replaces the home time
   function checkTz() {
     const t = activeTrip(); const now = tz();
     if (!t) { if (now && !settings.homeTz) { settings.homeTz = now; persist(); } return; }
