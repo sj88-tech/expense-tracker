@@ -74,6 +74,7 @@ try:
 
     # 1. a 1.17 script
     check('a 1.17 script (no version): the app notes 0 and syncs as before', (J("__ledger.settings.scriptV") or 0) == 0 and len(ctxPosts()) >= 1, S['posts'][:2])
+    check('1.19.2: the settings sent carry your home time zone (for the laptop dashboard)', any((x.get('ctx') or {}).get('homeTz') in ('Asia/Kolkata', 'Asia/Calcutta') for x in ctxPosts()), [(x.get('ctx') or {}).get('homeTz') for x in ctxPosts()])
     check('…with no tabs sent (a 1.17 script would ignore them)', all('views' not in x for x in S['posts']), [list(x) for x in S['posts']])
     saved = json.dumps(S['ctx'], sort_keys=True)
     check('…your settings are on the sheet (people, words learned, budgets)', S['ctx'] and S['ctx'].get('learn', {}).get('vardhman') and S['ctx'].get('budgets', {}).get('personal') == 10000, S['ctx'])

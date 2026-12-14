@@ -142,7 +142,7 @@ try:
 
     # ================= two phones, one sheet =================
     for e in ENTRIES[:3]: sheet['rows'][e['id']] = dict(e)
-    base = {'setupDone': True, 'setupChecked': True, 'name': 'Swati', 'sheetUrl': URL, 'unbacked': [], 'ctxAt': 9e15}
+    base = {'setupDone': True, 'setupChecked': True, 'name': 'Asha', 'sheetUrl': URL, 'unbacked': [], 'ctxAt': 9e15}
     cA, A, errA = phone(); cB, B, errB = phone()
     for pgx in (A, B):
       pgx.goto('http://localhost:8765/'); pgx.evaluate(SEED, [ENTRIES[:3], dict(base)]); pgx.reload(); pgx.wait_for_timeout(600)

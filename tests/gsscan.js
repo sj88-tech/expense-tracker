@@ -12,7 +12,7 @@ global.UrlFetchApp = { fetch: (url, o) => {
 } };
 eval(fs.readFileSync('../google-sheet/Code.gs', 'utf8') + ';globalThis.doPost=doPost;');
 const P = b => JSON.parse(doPost({ postData: { contents: JSON.stringify(b) } }));
-const ctx = { today: '2026-12-12', home: 'INR', incomeSources: ['Taco'], buckets: [{ id: 'household', label: 'Household', subs: ['Grocery'] }, { id: 'misc', label: 'Misc', subs: [] }] };
+const ctx = { today: '2026-12-12', home: 'INR', incomeSources: ['Northwind'], buckets: [{ id: 'household', label: 'Household', subs: ['Grocery'] }, { id: 'misc', label: 'Misc', subs: [] }] };
 const img = { mime: 'image/jpeg', data: Buffer.from('fake jpeg').toString('base64') };
 
 check('no key -> nokey', P({ scan: img, ctx }).error === 'nokey');

@@ -4,7 +4,7 @@ const src=require('fs').readFileSync('../parser.js','utf8');
 const LEX=eval('('+src.slice(src.indexOf('const LEX = {')+12, src.indexOf('\n  };', src.indexOf('const LEX = {'))+4)+')');
 let n=0,f=0;const bad=[];
 for(const c in T){for(const r of ['g','in','sg'])for(let t of (LEX[c][r]||'').split('|')){if(!t)continue;t=t.replace('*','');n++;
- const d=X.parseText(t+' 450',{incomeSources:['Taco','Qualtivate']});const w=T[c];
+ const d=X.parseText(t+' 450',{incomeSources:['Northwind','Brightleaf']});const w=T[c];
  const ok=d.type==='expense'&&d.bucket===w[0]&&(!w[1]||d.sub===w[1]);
  if(!ok){f++;bad.push(`${c}:${t} -> ${d.type} ${d.bucket} ${d.sub||''}`)}}}
 console.log(bad.join('\n'));console.log(`sweep ${n-f}/${n}`);if(f)process.exitCode=1;

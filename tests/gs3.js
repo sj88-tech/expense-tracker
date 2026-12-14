@@ -8,13 +8,13 @@ global.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setP
 let n=0; global.Utilities={getUuid:()=>'abcd-'+(n++)+'-efgh-ijkl-mnop'};
 eval(fs.readFileSync('../google-sheet/Code.gs','utf8')+';globalThis.doPost=doPost;globalThis.doGet=doGet;');
 const P=b=>JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}));
-console.log(P({ops:[],ctx:{people:['Rahul'],incomeSources:['Taco','Qualtivate'],learn:{chaayos:{bucket:'personal',sub:'Food',at:1}},usdRate:84.5}}));
+console.log(P({ops:[],ctx:{people:['Rahul'],incomeSources:['Northwind','Brightleaf'],learn:{chaayos:{bucket:'personal',sub:'Food',at:1}},usdRate:84.5}}));
 // 1.18: Siri on the sheet: other currencies at your phone's rates (never 1:1), several amounts said with "and"
 let fail = 0; const ck = (name, ok, got) => { if (!ok) { fail++; console.log('FAIL', name, '| got', JSON.stringify(got)); } else console.log('ok  ', name); };
 const rowsJ = () => rows.slice(1).map(r => JSON.parse(r[17]));
 // an India-home phone that hasn't updated yet: no rates in its settings, only the dollar rate
-P({ ops: [], ctx: { people: ['Rahul'], incomeSources: ['Taco'], learn: {}, usdRate: 84.5 } });
-let r = P({ say: 'Taco paid 1,200 dollars' });
+P({ ops: [], ctx: { people: ['Rahul'], incomeSources: ['Northwind'], learn: {}, usdRate: 84.5 } });
+let r = P({ say: 'Northwind paid 1,200 dollars' });
 ck('India home, dollars: the usual dollar rate', r.ok && /₹1,01,400/.test(r.summary) && /\(\$1200\)/.test(r.summary), r);
 r = P({ say: '20 euros souvenir' });
 ck('India home, euros with no euro rate: Siri says so, nothing is counted 1:1', !r.ok && /EUR rate/.test(r.summary), r);

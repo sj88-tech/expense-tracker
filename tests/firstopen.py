@@ -30,17 +30,17 @@ try:
     pg.reload(); pg.wait_for_timeout(800)
     check('and after another reload', pg.is_visible(SETUP))
     st = pg.evaluate("JSON.parse(localStorage.xt_settings||'{}')")
-    check('no owner income sources by default', 'Taco' not in json.dumps(st) and 'Qualtivate' not in json.dumps(st))
+    check('only Salary as the income source by default', st.get('incomeSources') in (None, ['Salary']))
     check('no errors', not errs); c.close()
 
     # 2. a phone that 1.12–1.14 already sent past setup, with nothing logged: setup comes back
     c, pg, errs = fresh()
     pg.goto('http://localhost:8765/'); pg.wait_for_timeout(300)
-    pg.evaluate("()=>{localStorage.clear();localStorage.xt_settings=JSON.stringify({setupDone:true,v11:true,incomeSources:['Taco','Qualtivate'],buckets:XT.DEFAULT_BUCKETS,homeTz:'Asia/Kolkata'});localStorage.xt_entries='[]'}")
+    pg.evaluate("()=>{localStorage.clear();localStorage.xt_settings=JSON.stringify({setupDone:true,v11:true,incomeSources:['Northwind','Brightleaf'],buckets:XT.DEFAULT_BUCKETS,homeTz:'Asia/Kolkata'});localStorage.xt_entries='[]'}")
     pg.reload(); pg.wait_for_timeout(800)
     check('wrongly skipped phone gets setup', pg.is_visible(SETUP))
     st = pg.evaluate("JSON.parse(localStorage.xt_settings)")
-    check('its owner defaults are cleared', 'Taco' not in json.dumps(st))
+    check('its owner defaults are cleared', 'Northwind' not in json.dumps(st))
     c.close()
 
     # 3. that repair runs once: someone who later finishes setup without a name isn't sent back

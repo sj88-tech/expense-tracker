@@ -37,8 +37,8 @@ const G = q => JSON.parse(doGet({ parameter: q || {} }));
 const P = b => JSON.parse(doPost({ postData: { contents: JSON.stringify(b) } }));
 
 // 1. the version
-ck('a plain GET says this is a 1.19 script (v 119)', G().v === 119 && G().app === 'sterling', G());
-ck('…and so does pull', G({ pull: '1' }).v === 119, G({ pull: '1' }));
+ck('a plain GET says this is the 1.19.2 script (v 120)', G().v === 120 && G().app === 'sterling', G());
+ck('…and so does pull', G({ pull: '1' }).v === 120, G({ pull: '1' }));
 
 // 2. only a sync saves your settings
 let r = P({ ops: [], ctx: { people: ['Rahul'], learn: { chaayos: { bucket: 'personal', sub: 'Food', at: 1 } }, setupAt: 5, buckets: [{ id: 'personal', label: 'Personal', subs: ['Food'], color: '#E8B4A0' }] } });

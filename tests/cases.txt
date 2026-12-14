@@ -68,14 +68,14 @@ gave mummy 3000 | expense | family | Mom Allowance
 mom allowance 10000 | expense | family | Mom Allowance
 transferred dad 8000 | expense | family | Dad Allowance
 papa 2000 | expense | family | Dad Allowance
-Krishna allowance 3k | expense | family | Krishna Allowance
-gave bro 1500 | expense | family | Krishna Allowance
-sent Krishna 2000 for college | expense | family | Krishna Allowance
+Kabir allowance 3k | expense | family | Kabir Allowance
+gave bro 1500 | expense | family | Kabir Allowance
+sent Kabir 2000 for college | expense | family | Kabir Allowance
 health insurance premium 24000 | expense | family | Health Insurance
 paid health insurance for dad 18000 | expense | family | Health Insurance
 mediclaim renewal 21000 | expense | family | Health Insurance
 mummy ko 5000 diye | expense | family | Mom Allowance
-bhai ko 2000 diye | expense | family | Krishna Allowance
+bhai ko 2000 diye | expense | family | Kabir Allowance
 # --- Medical ---
 mom medicines 1200 | expense | mommed |
 mom's doctor appointment 900 | expense | mommed |
@@ -94,8 +94,8 @@ dinner on family trip 2600 | expense | famtravel | Food
 Airbnb for family trip to Manali 15000 | expense | famtravel | Accommodation
 souvenirs on our family trip 800 | expense | famtravel | Misc
 # --- Gifts ---
-gift for Maau 2500 | expense | gifts | Maau Maau
-birthday present for Maau 4000 | expense | gifts | Maau Maau
+gift for Tara 2500 | expense | gifts | Tara Gifts
+birthday present for Tara 4000 | expense | gifts | Tara Gifts
 birthday gift 1500 | expense | gifts | Others
 wedding gift for a friend 5000 | expense | gifts | Others
 # --- Business ---
@@ -111,11 +111,11 @@ coworking pass 4000 | expense | business | Co-working
 WeWork day pass 800 | expense | business | Co-working
 work internet 1200 | expense | business | Internet
 # --- Income ---
-Taco paid 1200 dollars | income | income | Taco
-Taco payment 85000 | income | income | Taco
-received 50000 from Qualtivate | income | income | Qualtivate
-Qualtivate invoice paid 40000 | income | income | Qualtivate
-one lakh twenty thousand from taco | income | income | Taco
+Northwind paid 1200 dollars | income | income | Northwind
+Northwind payment 85000 | income | income | Northwind
+received 50000 from Brightleaf | income | income | Brightleaf
+Brightleaf invoice paid 40000 | income | income | Brightleaf
+one lakh twenty thousand from northwind | income | income | Northwind
 salary credited 90000 | income | income | Other
 # --- Loans ---
 Lent Rahul 2000 | lent | loans | | Rahul
@@ -161,8 +161,8 @@ Ola outstation with family 4500 | expense | famtravel | Cab
 IRCTC tickets for parents 2400 | expense | famtravel | Train
 hotel booking for trip with mom 6000 | expense | famtravel | Accommodation
 gift for mom's birthday 3000 | expense | gifts | Others
-flowers for Maau 800 | expense | gifts | Maau Maau
-dinner with Maau 2200 | expense | personal | Food
+flowers for Tara 800 | expense | gifts | Tara Gifts
+dinner with Tara 2200 | expense | personal | Food
 Canva pro 499 | expense | business | Software & Tools
 printer ink 900 | expense | business | Equipment
 co-working rent 6000 | expense | business | Co-working

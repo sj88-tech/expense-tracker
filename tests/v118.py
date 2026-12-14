@@ -47,7 +47,7 @@ try:
     def seed(pg, ents, st):
       pg.goto(BASE); pg.wait_for_timeout(300); pg.evaluate(SEED, [ents, st]); pg.reload(); pg.wait_for_timeout(900)
     SG = lambda **k: dict({'setupDone': True, 'name': 'Arjun', 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg'}, **k)
-    IN = lambda **k: dict({'setupDone': True, 'name': 'Swati', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
+    IN = lambda **k: dict({'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
     import datetime
     TODAY = datetime.date.today(); T = TODAY.isoformat()
     D = lambda n: (TODAY + datetime.timedelta(days=n)).isoformat()
@@ -129,7 +129,7 @@ try:
     check('after x it doesn’t come back for those entries', 'wrong rate' not in pg.inner_text('#app'))
     check('no page errors (4)', not errs, errs); c.close()
 
-    # 5. India home (Swati): her rates stay; offline keeps the old USD rate
+    # 5. India home (Asha): her rates stay; offline keeps the old USD rate
     NET['er'] = NET['fr'] = False
     c, pg, errs = phone()
     seed(pg, [], IN(buckets=nb, seen117=True, seen118=True, rates={'USD': 85.5, 'SGD': 64.1}, usdRate=85.5, rateDate=D(-1)))

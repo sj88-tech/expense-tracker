@@ -1,7 +1,10 @@
 require('../parser.js');
 const fs = require('fs');
 const lines = fs.readFileSync('./cases.txt', 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('#'));
-const ctx = { today: new Date(2026, 11, 12), people: ['Rahul', 'Priya'], incomeSources: ['Taco', 'Qualtivate'], learn: {} };
+const ctx = { today: new Date(2026, 11, 12), people: ['Rahul', 'Priya'], incomeSources: ['Northwind', 'Brightleaf'], learn: {} };
+// a family layout like a pre-1.17 phone's, with made-up people: Kabir (a brother) and Tara (someone you buy gifts for)
+const TEST_BUCKETS = JSON.parse(JSON.stringify(XT.DEFAULT_BUCKETS)).map(b => b.id === 'family' ? Object.assign({}, b, { subs: ['Mom Allowance', 'Dad Allowance', 'Kabir Allowance', 'Health Insurance', 'Others'] }) : b.id === 'gifts' ? Object.assign({}, b, { subs: ['Tara Gifts', 'Others'] }) : b);
+XT.setBuckets(TEST_BUCKETS);
 let fail = 0;
 for (const l of lines) {
   const [t, type, bucket, sub, person] = l.split('|').map(x => (x || '').trim());
@@ -34,11 +37,11 @@ console.log(fail ? `${fail} failures` : 'all learning checks passed');
 // ---- her reinstall-starter buckets (Gifts has a "Family" sub, no medical buckets) ----
 // her phone still has the pre-1.15 starter layout ("Mom Allowance"...): it must keep sorting the same
 // (built by hand: the starter set itself has changed since, 1.17 has one Travel bucket)
-const OLD_STARTER = JSON.parse(JSON.stringify(XT.DEFAULT_BUCKETS)).filter(b => b.id !== 'mommed' && b.id !== 'dadmed').map(b => b.id === 'family' ? Object.assign({}, b, { subs: ['Mom Allowance', 'Dad Allowance', 'Krishna Allowance', 'Health Insurance', 'Others'] }) : b.id === 'famtravel' ? Object.assign({}, b, { label: 'Family Travel' }) : b.id === 'gifts' ? Object.assign({}, b, { subs: ['Family', 'Friends', 'Others'] }) : b);
+const OLD_STARTER = JSON.parse(JSON.stringify(XT.DEFAULT_BUCKETS)).filter(b => b.id !== 'mommed' && b.id !== 'dadmed').map(b => b.id === 'family' ? Object.assign({}, b, { subs: ['Mom Allowance', 'Dad Allowance', 'Kabir Allowance', 'Health Insurance', 'Others'] }) : b.id === 'famtravel' ? Object.assign({}, b, { label: 'Family Travel' }) : b.id === 'gifts' ? Object.assign({}, b, { subs: ['Family', 'Friends', 'Others'] }) : b);
 XT.setBuckets(OLD_STARTER);
 const S2 = [['paid for cab 450 rupees for a family trip to Ladakh', 'famtravel', 'Cab'], ['gift for mom 2000', 'gifts', 'Family'], ['birthday gift for a friend 1500', 'gifts', 'Friends'],
-  ['gift for Maau 900', 'gifts', 'Others'], ['Mom medicines 1200', 'family', 'Others'], ['dinner on family trip 2600', 'famtravel', 'Food'], ['sent Krishna 2000', 'family', 'Krishna Allowance'], ['Swiggy 450', 'personal', 'Food'],
-  ['dinner with Krishna 800', 'personal', 'Food'], ['Krishna birthday gift 1500', 'gifts', 'Family']];
+  ['gift for Tara 900', 'gifts', 'Others'], ['Mom medicines 1200', 'family', 'Others'], ['dinner on family trip 2600', 'famtravel', 'Food'], ['sent Kabir 2000', 'family', 'Kabir Allowance'], ['bhai ko 1500', 'family', 'Kabir Allowance'], ['Swiggy 450', 'personal', 'Food'],
+  ['dinner with Kabir 800', 'personal', 'Food'], ['Kabir birthday gift 1500', 'gifts', 'Family']];
 for (const [t, b, s] of S2) { const d = XT.parseText(t, ctx); if (d.bucket !== b || d.sub !== s) { fail++; console.log('FAIL starter (old layout):', t, '| got', d.bucket, d.sub); } }
 // 1.15 starter: one sub-bucket per person named in setup
 XT.setBuckets(XT.STARTER_BUCKETS(['Mom', 'Rohan', 'Priya Didi']));

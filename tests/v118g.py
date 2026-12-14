@@ -201,7 +201,7 @@ try:
     about = pg.inner_text('#about')
     lines = len((SCRIPT[:-1] if SCRIPT.endswith('\n') else SCRIPT).split('\n'))
     SV = int(re.search(r'var SCRIPT_V = (\d+)', open(os.path.join(APP, 'google-sheet', 'Code.gs'), encoding='utf-8').read()).group(1))
-    check('the update page: Copy the script, with the version and length', ok and about == f'Sterling 1.{SV - 100} · {lines:,} lines', about)
+    check('the update page: Copy the script, with the version and length', ok and about == f'Latest script · {lines:,} lines', about)
     check('…the three laptop steps and what happens after', all(x in pg.inner_text('main') for x in ['Extensions → Apps Script', 'paste (Ctrl+V or ⌘V)', 'New version', 'Not “New deployment”', 'Settings → Backup', '✓ Sheet script up to date']))
     shot(pg, 'page')
     pg.click('#copy'); pg.wait_for_timeout(300)

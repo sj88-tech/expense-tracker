@@ -25,7 +25,7 @@ try:
     print('preview:', pg.inner_text('#quickPreview').replace('\n',' / ')); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
     pg.keyboard.type('Swiggy ₹450'); pg.wait_for_timeout(900)
     print('preview2:', pg.inner_text('#quickPreview').replace('\n',' / ')); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
-    pg.keyboard.type('Taco paid 1200 dollars'); pg.wait_for_timeout(900)
+    pg.keyboard.type('Northwind paid 1200 dollars'); pg.wait_for_timeout(900)
     print('preview3:', pg.inner_text('#quickPreview').replace('\n',' / ')); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(300)
     pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(200)
     for e in pg.evaluate("__ledger.entries"): print(' entry', e['type'], e['amount'], e['currency'], e.get('origAmount'), e.get('rate'), e['bucket'], e.get('sub'), 'trip' if e.get('trip') else '')

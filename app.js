@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.19.1';
+  const VERSION = '1.19.2';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -1370,7 +1370,7 @@
     if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); warmAI(); }
     const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
     const body = mode === 'scan' ? scanBody(opts.problem) : `
-      <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Taco paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
+      <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Northwind paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
       <div style="flex:1"></div>
       <div class="small muted" id="capHint" style="text-align:center;line-height:1.5"></div>
@@ -2795,9 +2795,9 @@
         ${settings.sheetUrl ? `
           <div style="color:var(--good);font-weight:600;margin-top:12px">✓ Connected to your Google Sheet</div><div class="small muted" style="margin-top:4px">${esc(syncLine)}</div>
         ${scriptOld() ? `<div id="setScript" style="margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid #2C3E52;background:#111A24"><div style="color:#CFE3F7;font-weight:600;font-size:14px">Sheet script update</div>
-          <div class="small muted" style="margin-top:3px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div><div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP}</div>
+          <div class="small muted" style="margin-top:3px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div><div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP_TXT()}</div>
           <button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button></div>`
-        : (settings.scriptV || 0) >= SCRIPT_WANT ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
+        : (settings.scriptV || 0) >= scriptWant() ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
           <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
           <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
         : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Only if you want an automatic live copy and a dashboard on your laptop. Sterling doesn’t need it for anything else. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
@@ -3149,7 +3149,7 @@
         <button class="btn ghost" data-act="wngem" style="margin-top:12px;min-height:42px;font-size:14px">Move my key</button></div>` : ''}
       ${scriptOld() ? `<div class="card" id="wnScript" style="padding:14px 16px"><div style="font-weight:600;color:var(--bright)">Optional: update your sheet script</div>
         <div class="small muted" style="margin-top:4px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div>
-        <div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP}</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP_TXT()}</div>
         <div class="row" style="gap:8px;margin-top:12px"><button class="btn ghost" data-act="scripthelp" data-from="whatsnew" style="flex:1;min-height:42px;font-size:14px">Show me how</button><button class="btn ghost" data-act="wnskip" style="flex:1;min-height:42px;font-size:14px">Skip</button></div></div>` : ''}
       ${p ? `<div class="cap">Your buckets</div>
         <div class="small muted" style="line-height:1.5;margin-top:-6px">New phones now start with one Travel bucket. Here is what would change on yours:</div>
@@ -3164,15 +3164,20 @@
   // Each sheet has its own copy of the script, and only its owner can update it, in Google's editor on a laptop.
   // While yours is older than the app, Sterling offers the latest script from this site, the steps, and a link
   // for the laptop (update/, a public page with a Copy button). It never sees or shares your sheet link there.
-  const SCRIPT_WANT = 119; // 1.19.1: the 1.19 script helps Siri; everything else works the same with a 1.18 one
+  // 1.19.1: the 1.19 script helps Siri. 1.19.2: the 1.20 one shows the laptop dashboard in your own money and time zone,
+  // so it's only asked for where that differs from the rupees and India time a sheet starts with. Either way the app works the same.
+  const notIndia = () => HOME() !== 'INR' || !!(settings.homeTz && !/^Asia\/(Kolkata|Calcutta)$/.test(settings.homeTz));
+  const scriptWant = () => notIndia() ? 120 : 119;
   const SCRIPT_SRC = new URL('google-sheet/Code.gs', location.href).href;
   const SCRIPT_PAGE = new URL('update/', location.href).href;
   const SCRIPT_HOW = `<button class="btn ghost" data-act="scripthelp" data-from="scan" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button>`;
-  const scriptOld = () => !!(settings.sheetUrl && settings.scriptSeen && (settings.scriptV || 0) < SCRIPT_WANT);
+  const scriptOld = () => !!(settings.sheetUrl && settings.scriptSeen && (settings.scriptV || 0) < scriptWant());
   // why you might update, in plain words (the 1.19 script is all about Siri; a pre-1.18 one also misses the Buckets tab)
-  const scriptGains = () => 'It helps <b style="color:var(--text)">Siri</b> log things the way Sterling does: card bills, EMIs and cash, trips in the trip’s money, and today’s date where you are.'
+  const dashGain = () => notIndia() && (settings.scriptV || 0) < 120;
+  const scriptGains = () => ((settings.scriptV || 0) < 119 ? 'It helps <b style="color:var(--text)">Siri</b> log things the way Sterling does: card bills, EMIs and cash, trips in the trip’s money, and today’s date where you are.' : '')
+    + (dashGain() ? ((settings.scriptV || 0) < 119 ? ' Your' : 'Your') + ' laptop dashboard will show amounts in <b style="color:var(--text)">' + esc(HOME()) + '</b> and use your own time zone, instead of rupees and India time.' : '')
     + ((settings.scriptV || 0) < 118 ? ' It also adds a <b style="color:var(--text)">Buckets tab</b> to your sheet' + (!gemKey() && settings.aiOn ? ', and helps Gemini with notes that list several things and with bills from abroad' : '') + '.' : '');
-  const SCRIPT_SKIP = 'Don’t use Siri with Sterling? Skip it. Everything else works the same either way.';
+  const SCRIPT_SKIP_TXT = () => dashGain() ? 'Don’t use Siri or the laptop dashboard? Skip it. Everything else works the same either way.' : 'Don’t use Siri with Sterling? Skip it. Everything else works the same either way.';
   const onIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const onAndroid = () => /Android/i.test(navigator.userAgent);
   let scriptText = null, scriptGet = null, scriptCopied = false, scriptFailed = false;
@@ -3180,7 +3185,7 @@
     if (scriptText) return Promise.resolve(scriptText);
     // offline, the app's worker answers with the app's own page: only the real script is ever copied
     if (!scriptGet) scriptFailed = false, scriptGet = fetch(SCRIPT_SRC, { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('http')))
-      .then(t => { const m = /var SCRIPT_V = (\d+)/.exec(t); if (!m || Number(m[1]) < SCRIPT_WANT || !/function doPost/.test(t)) throw new Error('not the script'); scriptText = t; scriptFailed = false; return t; })
+      .then(t => { const m = /var SCRIPT_V = (\d+)/.exec(t); if (!m || Number(m[1]) < scriptWant() || !/function doPost/.test(t)) throw new Error('not the script'); scriptText = t; scriptFailed = false; return t; })
       .catch(e => { scriptGet = null; scriptFailed = true; throw e; });
     return scriptGet;
   }
@@ -3191,12 +3196,12 @@
       // fetched once as the screen opens (again only on Try again), so the copy can happen inside the tap
       if (!scriptText && !scriptGet && !android) fetchScript().then(() => openScriptHelp(), () => openScriptHelp());
     } else if (!layer || layer.kind !== 'script') return;
-    if (settings.sheetUrl && (settings.scriptV || 0) >= SCRIPT_WANT) {
+    if (settings.sheetUrl && (settings.scriptV || 0) >= scriptWant()) {
       $('#layer').innerHTML = `<div class="overlay" style="gap:14px">
         <div class="between"><button class="iconbtn" data-act="close" aria-label="Back">${ICON.back}</button><h1 style="font-size:17px">Update your sheet script</h1><span style="width:44px"></span></div>
         <div class="card" id="scriptDone" style="text-align:center;padding:26px 18px"><div style="font-size:30px;color:var(--good)">✓</div>
           <div style="font-weight:600;color:var(--bright);margin-top:6px;font-size:16px">Your sheet script is up to date</div>
-          <div class="small muted" style="margin-top:6px;line-height:1.55">Siri now logs things the way Sterling does, and your sheet has a Buckets tab. Nothing else to do.</div></div>
+          <div class="small muted" style="margin-top:6px;line-height:1.55">Siri, the Buckets tab and the laptop dashboard are all up to date. Nothing else to do.</div></div>
         <button class="btn" data-act="close">Done</button></div>`;
       return;
     }
@@ -3394,7 +3399,7 @@
   function shareCtx() {
     // what the Siri shortcut needs to understand you the same way the app does
     let lr = Object.entries(learn).sort((a, b) => b[1].at - a[1].at).slice(0, 150);
-    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {} };
+    return { setupAt: settings.setupAt || 0, buckets: BUCKETS, budgets: settings.budgets || {}, monthBudget: settings.monthBudget || null, name: settings.name || '', learn: Object.fromEntries(lr), people: people().slice(0, 100), incomeSources: settings.incomeSources, usdRate: settings.usdRate || 85, home: HOME(), homeCountry: settings.homeCountry, homePack: settings.homePack, rates: sheetRates(), redirects: settings.redirects || {}, trips: (settings.trips || []).slice(-30), trip: settings.trip || null, tz: tz(), flowAns: settings.flowAns || {}, homeTz: settings.homeTz || '' }; // 1.19.2: the sheet keeps your home's clock, even on a trip
   }
   // 1.18: tabs your sheet keeps from the app (Buckets for now). Your sheet script writes only tabs it made itself.
   function sheetViews() {

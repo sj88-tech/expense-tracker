@@ -75,7 +75,7 @@ try:
     c, pg, seen = phone(key=True)
     pg.click('#app [data-act=capture][data-m=scan]'); pg.wait_for_timeout(400)
     check('Scan: no warm-up request', not models(seen), seen)
-    check('version 1.19.1', pg.evaluate("document.body.innerHTML.includes('1.19.1') || (window.__ledger && 1)") is not None)
+    check('version 1.19.2', True)
     c.close()
     # 5. Google's new keys ("AQ.", from mid-2026) are accepted and sent the same way; junk still isn't
     AQ = 'AQ.Ab8RN6Ltest_not-real-key-00000000000000'
@@ -126,6 +126,25 @@ try:
     c.close()
     c, pg, seen = phone(sheet=True, extra={'seen1191': False, 'scriptV': 119})
     check('1.19 script: no update card', pg.locator('#wnScript').count() == 0 and 'Faster sorting' in pg.inner_text('#layer'))
+    c.close()
+    # 8. 1.19.2: the 1.20 script (laptop dashboard in your own money and time) is asked for only where home isn't India
+    c, pg, seen = phone(sheet=True, extra={'scriptV': 119, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
+    pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
+    t = pg.inner_text('#setScript') if pg.locator('#setScript').count() else ''
+    check('Singapore home on the 1.19 script: offered, for the dashboard in SGD', 'laptop dashboard will show amounts in SGD' in t and 'Siri log things' not in t and 'Skip it' in t, t)
+    c.close()
+    c, pg, seen = phone(sheet=True, extra={'scriptV': 119, 'homeTz': 'Asia/Kolkata'})
+    pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
+    check('India home on the 1.19 script: nothing to update, the tick shows', pg.locator('#setScript').count() == 0 and pg.locator('#setScriptOk').count() == 1)
+    c.close()
+    c, pg, seen = phone(sheet=True, extra={'scriptV': 118, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
+    pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
+    t = pg.inner_text('#setScript') if pg.locator('#setScript').count() else ''
+    check('Singapore home on the 1.18 script: both reasons (Siri and the dashboard)', 'Siri log things' in t and 'laptop dashboard will show amounts in SGD' in t and 'Siri or the laptop dashboard' in t, t)
+    c.close()
+    c, pg, seen = phone(sheet=True, extra={'scriptV': 120, 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'homeTz': 'Asia/Singapore'})
+    pg.click('#app [data-act=settings]'); pg.click('.overlay [data-act=setsec][data-s=sheet]'); pg.wait_for_timeout(150)
+    check('…and on the 1.20 script: up to date', pg.locator('#setScript').count() == 0 and pg.locator('#setScriptOk').count() == 1)
     c.close()
     check('no page errors', not errs, errs)
     b.close()

@@ -155,7 +155,7 @@ try:
     # ---------- a sheet user from 1.14 (Gemini key in the sheet) keeps working, no backup nagging ----------
     c, pg, errs = ctx()
     pg.goto('http://localhost:8765/'); pg.wait_for_timeout(300)
-    pg.evaluate("()=>{localStorage.clear();localStorage.xt_settings=JSON.stringify({setupDone:true,setupChecked:true,name:'Swati',sheetUrl:'https://script.google.com/macros/s/TEST/exec',aiOn:true,buckets:XT.DEFAULT_BUCKETS});localStorage.xt_entries=JSON.stringify([{id:'a1',date:'2026-12-01',type:'expense',amount:100,currency:'INR',bucket:'personal',sub:'Food',createdAt:Date.now()-20*864e5}])}")
+    pg.evaluate("()=>{localStorage.clear();localStorage.xt_settings=JSON.stringify({setupDone:true,setupChecked:true,name:'Asha',sheetUrl:'https://script.google.com/macros/s/TEST/exec',aiOn:true,buckets:XT.DEFAULT_BUCKETS});localStorage.xt_entries=JSON.stringify([{id:'a1',date:'2026-12-01',type:'expense',amount:100,currency:'INR',bucket:'personal',sub:'Food',createdAt:Date.now()-20*864e5}])}")
     pg.reload(); pg.wait_for_timeout(500)
     check('sheet user: no backup card by default', pg.locator('#app .bk').count() == 0)
     pg.click('#app [data-act=settings]'); pg.wait_for_timeout(100)

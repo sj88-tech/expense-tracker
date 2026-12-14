@@ -52,7 +52,7 @@ try:
       pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); return c, pg, errs
     def seed(pg, ents, st):
       pg.goto(BASE); pg.wait_for_timeout(300); pg.evaluate(SEED, [ents, st]); pg.reload(); pg.wait_for_timeout(900)
-    ST = lambda **k: dict({'setupDone': True, 'name': 'Swati', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
+    ST = lambda **k: dict({'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
 
     # ================= moving an older phone to one Travel bucket =================
     c, pg, errs = phone()
@@ -275,14 +275,14 @@ try:
 
     # ================= Splitwise import =================
     import tempfile
-    CSV = '''Date,Description,Category,Cost,Currency,Swati J.,Rahul M.,Priya K.
+    CSV = '''Date,Description,Category,Cost,Currency,Asha R.,Rahul M.,Priya K.
 
 2026-09-08,Cafe 1947 lunch,Dining out,1920.00,INR,1280.00,-640.00,-640.00
 2026-09-08,Hotel Snow Valley,Hotel,9000.00,INR,-3000.00,6000.00,-3000.00
 2026-09-09,Taxi to Solang,Taxi,1500.00,INR,1000.00,-500.00,-500.00
 2026-09-10,Paragliding,Sports,6000.00,INR,-2000.00,-2000.00,4000.00
 2026-09-10,"Dinner, Johnson's",Dining out,2400.00,INR,1600.00,-800.00,-800.00
-2026-09-11,Rahul M. paid Swati J.,Payment,500.00,INR,-500.00,500.00,0.00
+2026-09-11,Rahul M. paid Asha R.,Payment,500.00,INR,-500.00,500.00,0.00
 2026-09-11,Snacks,General,300.00,INR,0.00,150.00,-150.00
 
 2026-09-12,Total balance, , ,INR,-1620.00,2710.00,-1090.00

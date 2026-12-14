@@ -61,7 +61,7 @@ try:
       pg = c.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); return c, pg, errs
     def seed(pg, ents, st):
       pg.goto(BASE); pg.wait_for_timeout(300); pg.evaluate(SEED, [ents, st]); pg.reload(); pg.wait_for_timeout(900)
-    ST = lambda **k: dict({'setupDone': True, 'name': 'Swati', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
+    ST = lambda **k: dict({'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in'}, **k)
 
     import datetime
     TODAY = datetime.date.today().isoformat()

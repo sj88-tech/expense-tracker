@@ -1,7 +1,7 @@
 // Sums and several amounts in one note (1.18.0): "INR 300 + INR 200", "2 coffees at 150 each", "500 with 50 off",
 // "coffee 300 and cake 200 at Costa". Run from tests/: node math.js
 require('../parser.js');
-const IN = { today: new Date(2026, 11, 12), people: ['Rahul', 'Priya'], incomeSources: ['Taco', 'Qualtivate'], learn: {} };
+const IN = { today: new Date(2026, 11, 12), people: ['Rahul', 'Priya'], incomeSources: ['Northwind', 'Brightleaf'], learn: {} };
 const SG = Object.assign({}, IN, { homeCountry: 'sg', currency: 'SGD', dollar: 'SGD', homePack: 'sg' });
 let n = 0, fail = 0;
 const bad = (t, why, got) => { fail++; console.log('FAIL', t.padEnd(56), '|', why, '| got', got); };
@@ -347,7 +347,7 @@ one('amazon 1500 and 40 delivery charges returned', 1500, null);
 // add-ons only join an expense or a refund: tax on pay is taken out, a tip isn't lent
 one('salary 50000 and 5000 tax', 50000, null, { type: 'income' });
 one('salary 50000 with 5000 tax', 50000, null, { type: 'income' });
-one('Taco paid 1200 dollars and 100 tax', 1200, null, { type: 'income', cur: 'USD' });
+one('Northwind paid 1200 dollars and 100 tax', 1200, null, { type: 'income', cur: 'USD' });
 one('lent Rahul 500 and 50 tip', 500, null, { type: 'lent' });
 one('refund 500 and 90 gst', 590, '500 + 90', { type: 'refund' });
 

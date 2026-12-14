@@ -39,7 +39,7 @@ Every entry now syncs on its own. If you're offline, entries wait and sync later
 | "Lent Rahul 2,000" | Loan (not spending) |
 | "Got 1,500 back from Rahul" | Repayment (net zero) |
 | "Dinner 3000 split with Priya" | ₹1,500 spend + Priya owes you ₹1,500 |
-| "Taco paid 1,200 dollars" | Income, converted at today's rate |
+| "Northwind paid 1,200 dollars" | Income, converted at today's rate |
 | "SIP 10,000" / "Bought gold coin 25,000" | Investments |
 | "Amazon refund 799" | Lowers your spending |
 

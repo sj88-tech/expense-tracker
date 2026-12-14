@@ -12,10 +12,10 @@
     { id: 'personal', label: 'Personal', color: '#E8B4A0', subs: ['Food', 'Shopping', 'Travel', 'Internet', 'Personal Maintenance', 'Health', 'Entertainment', 'Subscriptions', 'Misc'] },
     { id: 'famtravel', label: 'Fam Travel', color: '#8FB3D9', subs: ['Cab', 'Train', 'Flight', 'Accommodation', 'Food', 'Visa', 'Misc'] },
     { id: 'household', label: 'Household', color: '#D9C79A', subs: ['Grocery', 'Shopping', 'Entertainment', 'Electricity', 'Internet', 'Food', 'Travel', 'Misc'] },
-    { id: 'family', label: 'Family', color: '#E6E8EB', subs: ['Mom Allowance', 'Dad Allowance', 'Krishna Allowance', 'Health Insurance', 'Others'] },
+    { id: 'family', label: 'Family', color: '#E6E8EB', subs: ['Mom Allowance', 'Dad Allowance', 'Brother Allowance', 'Health Insurance', 'Others'] },
     { id: 'mommed', label: "Mom's Medical", color: '#8FD8B4', subs: [] },
     { id: 'dadmed', label: "Dad's Medical", color: '#7CC9C9', subs: [] },
-    { id: 'gifts', label: 'Gifts', color: '#C3A6E0', subs: ['Maau Maau', 'Others'] },
+    { id: 'gifts', label: 'Gifts', color: '#C3A6E0', subs: ['Family', 'Friends', 'Others'] },
     { id: 'business', label: 'Business', color: '#A7B0BA', subs: ['Software & Tools', 'Equipment', 'Internet', 'Co-working', 'Misc'] },
     { id: 'misc', label: 'Misc', color: '#7D828A', subs: [] }
   ];
@@ -200,10 +200,13 @@
   /* ---------- people ---------- */
   const STOP = new Set(('me my the a an him her them back rs rupees rupee inr for it some money cash i you on and half dinner lunch breakfast via ' +
     'paytm gpay upi bank account to from with of in at by this that today yesterday last week next return returned will he she they ' +
-    'paid pay gave give got received lent borrowed loan owes owe split taco qualtivate dollars dollar usd bucks k thousand lakh hundred ' +
+    'paid pay gave give got received lent borrowed loan owes owe split dollars dollar usd bucks k thousand lakh hundred ' +
     'please also just again our your their his it\'s its was is be has had have bill fees fee').split(' '));
-  const FAMILY_WORDS = /\b(mom|mum|mother|maa|mummy|mumma|ma|dad|papa|father|krishna|bro|brother|bhai|family|fam|parents|mom's|dad's|mummy's|papa's)\b/;
+  const FAMILY_WORDS = /\b(mom|mum|mother|maa|mummy|mumma|ma|dad|papa|father|bro|brother|bhai|family|fam|parents|mom's|dad's|mummy's|papa's)\b/;
 
+  // your income sources ("Salary", a client's name) are never read as a person (set for each note from your own settings)
+  let SRC_WORDS = new Set();
+  const notPerson = w => STOP.has(w) || SRC_WORDS.has(w);
   function findPerson(t, raw, people) {
     // known people first (longest name first)
     const known = [...people].sort((a, b) => b.length - a.length);
@@ -219,7 +222,7 @@
       let m;
       while ((m = re.exec(t))) {
         const w = m[1];
-        if (!STOP.has(w) && !/^\d/.test(w) && w.length > 1) {
+        if (!notPerson(w) && !/^\d/.test(w) && w.length > 1) {
           const orig = raw.match(new RegExp('\\b' + w + '\\b', 'i'));
           const s = orig ? orig[0] : w;
           return s.charAt(0).toUpperCase() + s.slice(1);
@@ -267,7 +270,7 @@
     if (/\b(?:tenants?|kirayedar)\b/.test(t) && /\b(?:rent|kiraya)\b/.test(t) && /\b(?:paid|gave|sent|transferred|diya|diye|bheja|bheje|came|received|got)\b/.test(t)) return 'income';
     if (/\b(?:bonus|incentive|stipend|pension|arrears)\b/.test(t) && /\b(?:came|come|credited|received|got|mila|mili|aaya|aayi|hit|landed)\b/.test(t)) return 'income';
     if (/\b(maid|cook|driver|staff|helper|nanny|guard|bai|didi)\b/.test(t) && /\b(salary|salaries|pay|paid|wages?)\b/.test(t)) return 'expense'; // 1.19: "maid salary 3000" is what you pay
-    if (srcRe && srcRe.test(t) && !/\bfor\s+(taco|qualtivate)\b/.test(t)) return 'income';
+    if (srcRe && srcRe.test(t) && !new RegExp('\\bfor\\s+' + srcRe.source).test(t)) return 'income'; // "worked for <client>" isn't pay
     if (/\b(maid|cook|driver|staff|help|helper|nanny|guard)\b/.test(t)) return 'expense';
     if (/\b(salary|invoice (?:got )?(?:paid|cleared|settled)|got paid|credited|earned|income(?! tax)|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
     return 'expense';
@@ -347,8 +350,7 @@
   const PERSON = {
     mom: /\b(mom|mum|mother|maa|mummy|mumma|mommy|ma|mom's|mum's|mummy's|mother's)\b/,
     dad: /\b(dad|papa|father|daddy|pappa|dad's|papa's|father's)\b/,
-    krishna: /\b(krishna|bro|brother|bhai|bhaiya|krishna's|brother's)\b/,
-    maau: /\b(maau|mau|maau maau)\b/
+    bro: /\b(bro|brother|bhai|bhaiya|brother's)\b/
   };
   /* ---------- matching ---------- */
   // 1.18: words that make a dish of the ingredient words just before them: "fruit salad", "egg roll", "paneer tikka", "cheese pizza".
@@ -475,7 +477,17 @@
     }
     return out;
   }
-  const BUILTIN_FAM = { mom: 'mom', dad: 'dad', krishna: 'krishna' };
+  const BUILTIN_FAM = { mom: 'mom', dad: 'dad' };
+  // "bhai", "brother": the family member called that, or else the one who isn't Mom or Dad (yours, from your own Family bucket)
+  function broPerson() {
+    const ps = famPeople().filter(p => { const n = p.name.toLowerCase(); return !PERSON.mom.test(n) && !PERSON.dad.test(n); });
+    return ps.find(p => PERSON.bro.test(p.name.toLowerCase())) || (ps.length === 1 ? ps[0] : null);
+  }
+  // a sub-bucket of yours that's named in the note ("gift for Tara" → Gifts › Tara)
+  function subSaid(bid, t) {
+    const b = bucketById(bid); if (!b) return null;
+    return b.subs.find(x => x.toLowerCase().split(/\s+/).some(w => w.length > 2 && !/^(family|friends?|others?|misc|general|gifts?|presents?)$/.test(w) && new RegExp('\\b' + escRe(w) + "(?:'s)?\\b").test(t))) || null;
+  }
   function famPersonIn(t) {
     for (const p of famPeople()) {
       const n = p.name.toLowerCase();
@@ -613,8 +625,8 @@
     if (has('med') && has('dad') && !has('mom') && !goingSomewhere) return ['dadmed', null];
     if (has('insurance')) return ['family', 'Health Insurance'];
     // gifts ("cake for mom's birthday" is a gift too)
-    if (/\bfor (?:[a-z]+(?:'s|s)? )?(?:birthday|bday|anniversary)\b/.test(t) && !has('trip')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
-    if (has('gift')) return ['gifts', has('maau') ? 'Maau Maau' : 'Others'];
+    if (/\bfor (?:[a-z]+(?:'s|s)? )?(?:birthday|bday|anniversary)\b/.test(t) && !has('trip')) return ['gifts', subSaid('gifts', t) || 'Others'];
+    if (has('gift')) return ['gifts', subSaid('gifts', t) || 'Others'];
     // business
     if (has('cowork')) return ['business', 'Co-working'];
     if (has('bizSoftware')) return ['business', 'Software & Tools'];
@@ -662,11 +674,11 @@
     if (has('education')) return ['personal', 'Misc'];
     if (has('charity')) return ['misc', null];
     // family allowances (family member mentioned, nothing more specific)
-    if (has('mom') && !has('dad') && !has('krishna')) return ['family', 'Mom Allowance'];
-    if (has('dad') && !has('mom') && !has('krishna')) return ['family', 'Dad Allowance'];
-    if (has('krishna') && !has('mom') && !has('dad')) return ['family', 'Krishna Allowance'];
+    if (has('mom') && !has('dad') && !has('bro')) return ['family', 'Mom Allowance'];
+    if (has('dad') && !has('mom') && !has('bro')) return ['family', 'Dad Allowance'];
+    if (has('bro') && !has('mom') && !has('dad')) { const p = broPerson(); return ['family', p ? p.sub : 'Brother Allowance']; }
     if (has('fam')) return ['family', 'Others'];
-    if (has('maau')) return ['gifts', 'Maau Maau'];
+    { const g = subSaid('gifts', t); if (g) return ['gifts', g]; } // someone you keep a Gifts sub-bucket for
     if (has('home')) return ['household', 'Misc'];
     if (has('work')) return ['business', 'Misc'];
     return ['misc', null];
@@ -754,7 +766,7 @@
       if (!PACK_ONLY[p]) {
         const mine = new Set(); for (const c in LEX) for (const r of ['g'].concat(packIds().filter(x => x !== p))) for (const w of (LEX[c][r] || '').split('|')) mine.add(norm(w.replace('*', '')).trim());
         const out = [];
-        for (const c in LEX) { if (HOMEY.includes(c) || ['allowance', 'work', 'home', 'charity', 'mom', 'dad', 'krishna', 'maau', 'trip'].includes(c)) continue; for (const w of (LEX[c][p] || '').split('|')) { const n = norm(w.replace('*', '')).trim(); if (n.length > 2 && !mine.has(n) && !PACK_COMMON.has(n)) out.push(n); } }
+        for (const c in LEX) { if (HOMEY.includes(c) || ['allowance', 'work', 'home', 'charity', 'mom', 'dad', 'bro', 'trip'].includes(c)) continue; for (const w of (LEX[c][p] || '').split('|')) { const n = norm(w.replace('*', '')).trim(); if (n.length > 2 && !mine.has(n) && !PACK_COMMON.has(n)) out.push(n); } }
         PACK_ONLY[p] = out;
       }
       if (PACK_ONLY[p].some(w => nt.includes(' ' + w + ' '))) return p;
@@ -1651,6 +1663,7 @@
     return d;
   }
   function parseText(raw, ctx) {
+    SRC_WORDS = new Set(((ctx && ctx.incomeSources) || []).flatMap(x => String(x).toLowerCase().split(/\s+/)).filter(w => w.length > 1));
     const said = normSay(raw, ctx);
     const d = parseTextS(said, ctx);
     if (said !== String(raw == null ? '' : raw)) d.raw = String(raw || '').trim();
@@ -1734,7 +1747,7 @@
     const twoOfUs = /\bsplit(?: it| the bill| equally)*\s+(?:with me|between (?:us|the two of us|both of us)|50[- ]?50|half and half)\b|\bmy half\b|\b(?:aadha[ -]aadha|half[ -]half|fifty[ -]fifty)\b/.test(tt);
     const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !/\bsplit(?: it)?(?: with| between)?\s+[a-z]+/.test(tt.replace(/\bsplit\s+(?:it\s+)?(?:\d|ways?)/, ''));
     let payer = null;
-    if (payerM && !NOTNAME.test(payerM[1]) && !STOP.has(payerM[1])) payer = payerM[1];
+    if (payerM && !NOTNAME.test(payerM[1]) && !notPerson(payerM[1])) payer = payerM[1];
     const capName = w => { const o = d.raw.match(new RegExp('\\b' + w + '\\b', 'i')); const x = o ? o[0] : w; return x.charAt(0).toUpperCase() + x.slice(1); };
     if ((type === 'expense' || payer) && (waysM || namesM || twoOfUs || (bareSplit && /\bsplit\b/.test(tt)))) {
       let names = namesM ? namesM[1].split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(w => w && !NOTNAME.test(w) && !STOP.has(w)).map(capName) : [];
@@ -1843,7 +1856,9 @@
 
 
   /* ---------- clean title + note ---------- */
-  const TR = { sip: 'SIP', sips: 'SIPs', emi: 'EMI', upi: 'UPI', mummy: 'Mom', mumma: 'Mom', mummyji: 'Mom', mom: 'Mom', mommy: 'Mom', maa: 'Mom', ma: 'Mom', mother: 'Mom', papa: 'Dad', dad: 'Dad', daddy: 'Dad', pappa: 'Dad', father: 'Dad', bhai: 'Krishna', bhaiya: 'Krishna', brother: 'Krishna', dawai: 'medicines', dawaai: 'medicines', dawa: 'medicines', khana: 'food', sabzi: 'vegetables', sabji: 'vegetables', doodh: 'milk', kiraya: 'rent', bijli: 'electricity', kapde: 'clothes', chai: 'chai' };
+  const TR = { sip: 'SIP', sips: 'SIPs', emi: 'EMI', upi: 'UPI', mummy: 'Mom', mumma: 'Mom', mummyji: 'Mom', mom: 'Mom', mommy: 'Mom', maa: 'Mom', ma: 'Mom', mother: 'Mom', papa: 'Dad', dad: 'Dad', daddy: 'Dad', pappa: 'Dad', father: 'Dad', bhai: 'Brother', bhaiya: 'Brother', brother: 'Brother', dawai: 'medicines', dawaai: 'medicines', dawa: 'medicines', khana: 'food', sabzi: 'vegetables', sabji: 'vegetables', doodh: 'milk', kiraya: 'rent', bijli: 'electricity', kapde: 'clothes', chai: 'chai' };
+  // in titles, "bhai" is your brother's name when your Family bucket has one ("Movie with Kabir")
+  ['bhai', 'bhaiya', 'brother'].forEach(w => Object.defineProperty(TR, w, { enumerable: true, get: () => { const p = broPerson(); return p ? cap(p.name) : 'Brother'; } }));
   const AMT_RE = /(?:₹|\brs\.?|\binr|\$|\busd)\s*\d(?:[\d,.]*\d)?\s*(?:k|lakhs?|thousand|hundred)?|\b\d(?:[\d,.]*\d)?(?![.,]\d)\s*(?:k|lakhs?|thousand|hundred|million)?\s*(?:rupees|rupaye|rupay|rs\.?|bucks|dollars|usd|inr)?(?=\s|$|[,.!?])|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|and)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\s+(?:rupees|bucks|dollars|hundred|thousand)\b|\b(?:rupees|rupaye|rupay|bucks)\b/gi;
   const DATE_RE = /\b(?:(?:a few |few |couple of |couple )?(?:days?|weeks?) (?:ago|back)|last to last \w+|yesterday (?:night|morning|evening|afternoon)|last evening|(?:kal|aaj|parso|parson) (?:raat|subah|sham|shaam|dopahar)|(?:\d{1,2}|a|one|two|three|four|five|six|seven|couple of) (?:days?|weeks?) (?:ago|back|before)|parson|today|yesterday|tonight|this (?:morning|evening|afternoon)|last (?:night|week|month)|day before yesterday|kal|aaj|parso|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|on (?:the )?\d{1,2}(?:st|nd|rd|th)(?: of)?(?: \w+)?|on (?:the )?\d{1,2}(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/gi;
   const FILLER = new Set(('her his their your its um uh umm like just basically actually okay ok so please log add note it the a an i we my our me some of worth rs inr was were is are have has had ko ki ka ke ne diye diya de dena diye liye liya kiye kiya kar karke kiya hai tha thi mein main se par pe wala wali wale kharcha kharch total about around approx approximately').split(' '));
@@ -1918,9 +1933,9 @@
     else if (d.type === 'repaid_to_me') title = person ? person + ' paid back' : 'Paid back to me';
     else if (d.type === 'repaid_by_me') title = person ? 'Paid back ' + person : 'Paid back';
     else if (d.type === 'income') title = d.sub && d.sub !== 'Other' ? d.sub + ' payment' : 'Income';
-    else if (d.bucket === 'family' && (/Allowance$/.test(d.sub || '') || (famPeople().some(p => p.sub === d.sub) && !d.offerMed && !CATEGORY.some(k => detect(String(raw).toLowerCase()).has(k))))) { const who = d.sub.replace(/ Allowance$/, ''); title = 'Given to ' + who + (why && !/^(Mom|Dad|Krishna)$/.test(why) && why.toLowerCase() !== who.toLowerCase() ? ' · ' + why : ''); }
+    else if (d.bucket === 'family' && (/Allowance$/.test(d.sub || '') || (famPeople().some(p => p.sub === d.sub) && !d.offerMed && !CATEGORY.some(k => detect(String(raw).toLowerCase()).has(k))))) { const who = d.sub.replace(/ Allowance$/, ''); title = 'Given to ' + who + (why && !/^(Mom|Dad)$/.test(why) && !famPeople().some(p => cap(p.name) === why) && why.toLowerCase() !== who.toLowerCase() ? ' · ' + why : ''); }
     else {
-      const FAM = ['Mom', 'Dad', 'Krishna'].concat(famPeople().map(p => cap(p.name)));
+      const FAM = ['Mom', 'Dad'].concat(famPeople().map(p => cap(p.name)));
       const H = headFrom(ws, low, FAM);
       let head = H.head, placeW = '';
       // a long, chatty note: the title comes from the words around the money ("...went to the mall and bought a shirt for 1,299")
@@ -1949,7 +1964,7 @@
         ctx = place ? cap(place) + ' trip' : (low.includes('family') || low.includes('fam') ? 'family trip' : 'trip');
       } else {
         const fam = [];
-        low.forEach((w, k) => { if (w !== 'for' && w !== 'with') return; let q = k + 1; if (/^(my|the|our)$/.test(low[q] || '')) q++; const x = ws[q]; if (x && x !== ',' && (['Mom', 'Dad', 'Krishna', 'parents', 'family', 'friends', 'team', 'colleagues', 'kids', 'wife', 'husband', 'cousins', 'roommates', 'sister'].includes(x) || (/^[A-Z]/.test(x) && !/^(I|I'm|The)$/.test(x))) && !hl.includes(low[q]) && !fam.some(f => f[1] === x)) fam.push([w, x]); });
+        low.forEach((w, k) => { if (w !== 'for' && w !== 'with') return; let q = k + 1; if (/^(my|the|our)$/.test(low[q] || '')) q++; const x = ws[q]; if (x && x !== ',' && (['Mom', 'Dad', 'Brother', 'parents', 'family', 'friends', 'team', 'colleagues', 'kids', 'wife', 'husband', 'cousins', 'roommates', 'sister'].includes(x) || (/^[A-Z]/.test(x) && !/^(I|I'm|The)$/.test(x))) && !hl.includes(low[q]) && !fam.some(f => f[1] === x)) fam.push([w, x]); });
         FAM.forEach(n => { if (ws.includes(n) && !head.includes(n) && !fam.some(f => f[1] === n)) fam.push(['for', n]); });
         if (fam.length) ctx = fam[0][0] + ' ' + fam.map(f => f[1]).join(' & ');
       }
@@ -2149,11 +2164,38 @@ var XT = globalThis.XT;
 var HEAD = XT.SHEET_HEAD;
 var INR = '[>=10000000]₹##\\,##\\,##\\,##0;[>=100000]₹##\\,##\\,##0;₹##,##0';
 var BG = '#0B0C0E', CARD = '#15171A', TEXT = '#E6E8EB', MUTED = '#9AA0A6', LINE = '#2A2D32';
-var SCRIPT_V = 119; // 1.18: the app reads this, so it never sends this script something it can't handle
+var SCRIPT_V = 120; // 1.18: the app reads this, so it never sends this script something it can't handle
+
+/* 1.19.2: the sheet shows money in your home currency and keeps your time zone (from the app's settings; India until it hears) */
+var SYM = { INR: '₹', USD: '$', SGD: 'S$', EUR: '€', GBP: '£', AUD: 'A$', CAD: 'C$', HKD: 'HK$', NZD: 'NZ$', JPY: '¥', CNY: '¥', AED: 'AED ', MYR: 'RM', THB: '฿', IDR: 'Rp', PHP: '₱', KRW: '₩', VND: '₫', CHF: 'CHF ', LKR: 'Rs ', NPR: 'Rs ', BDT: '৳', PKR: 'Rs ' };
+var NO_CENTS = { JPY: 1, KRW: 1, VND: 1, IDR: 1 };
+function moneyFormat(home) {
+  if (home === 'INR' || !/^[A-Z]{3}$/.test(home || '')) return INR;
+  var sym = (SYM[home] || home + ' ').replace(/"/g, '');
+  return '"' + sym + '"#,##0' + (NO_CENTS[home] ? '' : '.00');
+}
+function sheetLocale() {
+  var cx = null; try { cx = JSON.parse(readBig(PropertiesService.getScriptProperties(), 'ctx') || 'null'); } catch (_) {}
+  var home = cx && /^[A-Z]{3}$/.test(cx.home || '') ? cx.home : 'INR';
+  var ok = function (z) { return typeof z === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(z); };
+  var tz = cx && ok(cx.homeTz) ? cx.homeTz : cx && !cx.trip && ok(cx.tz) ? cx.tz : 'Asia/Kolkata'; // home's clock, not a trip's
+  return { home: home, tz: tz };
+}
+// every money column and tile the script made, in your home currency; and the sheet's clock in your time zone
+function applyLocale(ss, loc) {
+  loc = loc || sheetLocale();
+  var f = moneyFormat(loc.home);
+  try { ss.setSpreadsheetTimeZone(loc.tz); } catch (_) {}
+  var log = ss.getSheetByName('Log'); if (log) { log.getRange('G:G').setNumberFormat(f); log.getRange('M:P').setNumberFormat(f); }
+  var d = ss.getSheetByName('Dashboard');
+  if (d && d.getRange('A1').getValue() === 'STERLING') ['A5', 'C5', 'E5', 'G5', 'B10:B30', 'C34:C90', 'F10:H60'].forEach(function (a) { d.getRange(a).setNumberFormat(f); });
+  var p = ss.getSheetByName('People'); if (p) p.getRange('B2:B200').setNumberFormat(f);
+  PropertiesService.getScriptProperties().setProperty('localeFor', loc.home + '|' + loc.tz);
+}
 
 function setup() {
   var ss = SpreadsheetApp.getActive();
-  ss.setSpreadsheetTimeZone('Asia/Kolkata');
+  ss.setSpreadsheetTimeZone(sheetLocale().tz);
   var log = ss.getSheetByName('Log') || ss.insertSheet('Log', 0);
   log.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setBackground(CARD).setFontColor(TEXT);
   log.setFrozenRows(1);
@@ -2211,6 +2253,7 @@ function setup() {
 
   var blank = ss.getSheetByName('Sheet1');
   if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
+  applyLocale(ss);
   ss.setActiveSheet(d);
 }
 
@@ -2276,6 +2319,8 @@ function doPost(e) {
         ctxSaved = writeBig(props, 'ctx', str) !== false;
         if (ctxSaved) props.deleteProperty('ctx');
       } catch (err) { ctxSaved = false; }
+      // your home money or time zone changed (or this script is new): the sheet follows, once
+      try { var loc = sheetLocale(); if (ctxSaved && props.getProperty('localeFor') !== loc.home + '|' + loc.tz) applyLocale(SpreadsheetApp.getActive(), loc); } catch (_) {}
     }
     var vr = null; if (body.views) { try { vr = writeViews(body.views); } catch (err) { vr = { error: String(err && err.message || err) }; } }
     return json({ ok: true, applied: body.ops.length, views: vr, ctxSaved: ctxSaved });

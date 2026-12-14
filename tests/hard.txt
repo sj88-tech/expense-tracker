@@ -76,11 +76,11 @@ Blue Tokai 420 | expense | personal | Food
 cold brew 250 | expense | personal | Food
 bubble tea 220 | expense | personal | Food
 cake for mom's birthday 900 | expense | gifts |
-flowers for Maau 800 | expense | gifts | Maau Maau
+flowers for Tara 800 | expense | gifts | Tara Gifts
 bouquet 600 | expense | gifts |
 gift card 2000 | expense | gifts |
 shagun for cousin's wedding 2100 | expense | gifts |
-anniversary gift for Maau 5000 | expense | gifts | Maau Maau
+anniversary gift for Tara 5000 | expense | gifts | Tara Gifts
 Ferns n Petals 1200 | expense | gifts |
 Nykaa order 1450 | expense | personal | Personal Maintenance
 lipstick 899 | expense | personal | Personal Maintenance
@@ -172,8 +172,8 @@ Star Health renewal 24000 | expense | family | Health Insurance
 sent mom 5000 | expense | family | Mom Allowance
 mummy ko 3000 diye | expense | family | Mom Allowance
 papa ko 2000 bheje | expense | family | Dad Allowance
-bhai ko pocket money 1500 | expense | family | Krishna Allowance
-gave Krishna 2000 for college | expense | family | Krishna Allowance
+bhai ko pocket money 1500 | expense | family | Kabir Allowance
+gave Kabir 2000 for college | expense | family | Kabir Allowance
 transferred dad 10000 | expense | family | Dad Allowance
 Udemy course 499 | expense | personal | Misc
 books 800 | expense | personal | Misc
@@ -189,7 +189,7 @@ pharmeasy 650 | expense | personal | Health
 Lent Rahul 2000 | lent | loans |
 Rahul paid me back 2000 | repaid_to_me | loans |
 borrowed 1000 from Priya | borrowed | loans |
-Taco paid 1200 dollars | income | income | Taco
-Qualtivate invoice 40000 | income | income | Qualtivate
+Northwind paid 1200 dollars | income | income | Northwind
+Brightleaf invoice 40000 | income | income | Brightleaf
 SIP 10000 | investment | investments |
 Amazon refund 799 | refund | personal | Shopping

@@ -28,7 +28,7 @@ try:
     log('Gave Rahul two thousand, he will return it next week')
     pg.click('[data-act=capture]'); pg.fill('#say','Dinner 3000 split with Priya'); pg.wait_for_timeout(800); pg.click('[data-act=quickedit]'); pg.wait_for_timeout(100)
     pg.screenshot(path=shots+'02_review_split.png'); pg.click('[data-act=save]'); pg.wait_for_timeout(100); pg.click('.overlay [data-act=close]'); pg.wait_for_timeout(50)
-    log('Taco paid 1,200 dollars')
+    log('Northwind paid 1,200 dollars')
     log('Electricity bill 2,100')
     log('Mom medicines 1,200')
     log('Got 1,500 back from Rahul')
