@@ -1752,6 +1752,8 @@
     const settled = book.filter(p => Math.abs(p.net) <= 0.5);
     const owed = open.reduce((s, p) => s + Math.max(0, p.net), 0);
     const owe = open.reduce((s, p) => s + Math.max(0, -p.net), 0);
+    // 1.22: a lakh or crore amount steps down from 26px so it stays inside its half-width card
+    const bigFit = t => Math.max(13, Math.min(26, Math.floor(((innerWidth - 46) / 2 - 34) / (t.length * 0.62))));
     const row = p => {
       const theyOwe = p.net > 0;
       const age = theyOwe && p.openSince ? daysBetween(p.openSince, t) : 0;
@@ -1764,8 +1766,8 @@
     return `<div class="col" style="gap:14px">
       <div class="between"><h1>People</h1>${gearBtn()}</div>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:26px;color:var(--warn);margin-top:4px">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
-        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:26px;margin-top:4px">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
+        <div class="card"><div class="small muted">Owed to you</div><div class="num" style="font-size:${bigFit(money(owed))}px;color:var(--warn);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(owed)}</div><div class="small muted" style="margin-top:2px">${plural(open.filter(p => p.net > 0).length, 'person', 'people')}</div></div>
+        <div class="card"><div class="small muted">You owe</div><div class="num" style="font-size:${bigFit(money(owe))}px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(owe)}</div><div class="small muted" style="margin-top:2px">${owe ? plural(open.filter(p => p.net < 0).length, 'person', 'people') : 'All clear'}</div></div>
       </div>
       <div class="cap">Open</div>
       ${open.length ? `<div class="list">${open.map(row).join('')}</div>` : '<div class="card empty">No open loans. Say “Lent Rahul 2,000” to add one.</div>'}

@@ -234,6 +234,15 @@ try:
     check('B021 the card shows Priya\'s share in Singapore dollars', 'Priya owes you S$50' in card, ' | '.join(x for x in card.split('\n') if x.strip())[:300])
     c.close()
 
+    # B064: big amounts on People's "Owed to you" / "You owe" cards fit their card (they shrink), at 375 and 320 wide
+    fits = "Array.from(document.querySelectorAll('#app .card .num')).slice(0, 2).map(n => [n.innerText, n.scrollWidth <= n.clientWidth + 1, Math.round(n.getBoundingClientRect().right) <= Math.round(n.parentElement.getBoundingClientRect().right)])"
+    for w, owed, owe in [(375, 1250000, 350000), (320, 350000, 1250000), (375, 100000000, 100000000), (320, 100000000, 12345678.9)]:
+      c, pg = phone(w=w, ents=[ent('kb', 3, owed, 'loans', 'Lent to Kabir', typ='lent', person='Kabir'), ent('rh', 4, owe, 'loans', 'Borrowed from Rahul', typ='borrowed', person='Rahul')])
+      pg.set_viewport_size({'width': w, 'height': 667}); tab(pg, 'people')
+      got = pg.evaluate(fits)
+      check(f'B064 People at {w} wide: {got[0][0] if got else ""} and {got[1][0] if len(got) > 1 else ""} fit their cards', len(got) == 2 and all(x[1] and x[2] for x in got), got)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
