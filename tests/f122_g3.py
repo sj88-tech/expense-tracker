@@ -103,6 +103,16 @@ try:
     check('B010 a bill amount typed "9,99" is 9.99', [x['amount'] for x in setv(pg)['bills']] == [9.99], setv(pg)['bills'])
     c.close()
 
+    # B011: a big purchase and its refund don't change the daily pace (the refund is a one-off too)
+    daily = [ent('d%d' % d, d, 1500, 'personal', 'Groceries') for d in range(1, 15)]
+    MB4 = {'monthBudget': {'amount': 40000, 'family': False, 'invest': False}}
+    for lbl, extra_e in [('no one-offs', []), ('TV 15,000 and its refund', [ent('tv', 2, 15000, 'personal', 'TV'), ent('tvr', 9, 15000, 'personal', 'TV returned', typ='refund')]),
+                         ('phone 9,000 and its refund', [ent('ph', 3, 9000, 'personal', 'Phone'), ent('phr', 10, 9000, 'personal', 'Phone returned', typ='refund')])]:
+      c, pg = phone(extra=MB4, ents=daily + extra_e)
+      tag = pg.inner_text('#homeTag') if pg.locator('#homeTag').count() else ''
+      check(f'B011 {lbl}: Home says Heading over', tag == 'Heading over', tag)
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

@@ -858,7 +858,7 @@
     for (const e of entries) {
       if (e.date.slice(0, 7) !== m) continue;
       let v = scope ? (e.bucket === scope ? effect(e).spend : 0) : (e.bucket === 'family' && !o.family ? 0 : effect(e).spend) + (o.invest ? effect(e).invest : 0);
-      if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || v >= limit * 0.2 });
+      if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || Math.abs(v) >= limit * 0.2 }); // 1.22: a big refund is a one-off too, so it does not lower the daily pace
     }
     const S = items.reduce((s, x) => s + x.v, 0), fixed = items.filter(x => x.fixed).reduce((s, x) => s + x.v, 0);
     const ups = billsAll().filter(b => {
