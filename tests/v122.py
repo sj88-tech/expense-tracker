@@ -347,6 +347,7 @@ try:
     ok = wait_for(pg, "!!document.querySelector('#layer .overlay') && /What's new/.test(document.querySelector('#layer').innerText)", 5000)
     t = pg.inner_text('#layer') if ok else ''
     tl = t.lower(); at = lambda w: tl.find(w.lower())
+    check('W …Aryan\'s thanks on top', ok and -1 < at('Thank you, Aryan') < at('Recently deleted'), t[:300])
     check('W What\'s new opens with 1.22 first: Recently deleted, then 1.21 under "Also new"', ok and -1 < at('Recently deleted') < at('Also new since you last opened Sterling') < at('A tidier Home') and 'Over 100 fixes' in t, t[:600])
     pg.click('#layer [data-act=wnok]'); pg.wait_for_timeout(300)
     st = setv(pg)
@@ -357,7 +358,7 @@ try:
     c, pg, S = phone(ents=ENTS, extra={'seen122': False})
     ok = wait_for(pg, "!!document.querySelector('#layer .overlay') && /What's new/.test(document.querySelector('#layer').innerText)", 5000)
     t = pg.inner_text('#layer') if ok else ''
-    check('W seen 1.21 already: only 1.22\'s lines', ok and 'Recently deleted' in t and 'A tidier Home' not in t and 'also new' not in t.lower(), t[:300])
+    check('W seen 1.21 already: only 1.22\'s lines, still with Aryan\'s thanks on top', ok and 'Thank you, Aryan' in t and t.index('Thank you, Aryan') < t.index('Recently deleted') and 'Recently deleted' in t and 'A tidier Home' not in t and 'also new' not in t.lower(), t[:300])
     c.close()
     check('no page errors', not errs, errs)
     b.close()
