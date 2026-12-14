@@ -284,6 +284,7 @@
     if (/\b(borrowed|borrow)\b/.test(t) || /\blent me\b/.test(t) || /\btook (a )?loan\b/.test(t) || /\btook (?:₹|rs\.?\s*)?(?:\d[\d,]*k?|money|cash|some money|a few)\b.* from\b/.test(t) && !/\bfrom (?:the )?(atm|bank|account)\b/.test(t))
       return 'borrowed';
     if (/\blent\b|\bloaned\b|\bloan to\b|\bgave .*\b(return|back|loan)\b/.test(t)) return 'lent';
+    if (/\b\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams)\s+(?:of\s+)?(?:(?:22|24|18)\s*(?:k|kt|carat)\s+)?gold\b/.test(t) && !/\b(?:chain|ring|rings|earrings|necklace|bangle|bangles|bracelet|pendant|jewellery|jewelry)\b/.test(t)) return 'investment'; // 1.22: "bought 10 grams of gold"
     if (/\bsip\b|\bmutual funds?\b|\bstocks?\b|\bshares\b|\binvest(ed|ment|ing)?\b|\b(gold (coin|coins|bar|biscuit))\b|\bphysical gold\b|\bdigital gold\b|\bbought gold\b/.test(t.replace(/\b(?:out of|in) stock\b/g, ' '))) return 'investment';
     // money given to you: "got 500 shagun from mama", "collected 888 in ang bao", "mummy ne 2000 bheje", "tuition fees from my students"
     if (/\b(?:got|received|recieved|collected|mila|mile|mili)\b/.test(t) && /\b(?:shagun|ang ?bao|ang ?pow|hong ?bao|red packets?|eidi|salami|birthday money|gift money|cash gift)\b/.test(t)) return 'income';
@@ -299,6 +300,14 @@
     if (srcRe && srcRe.test(t) && !new RegExp('\\bfor\\s+' + srcRe.source).test(t)) return 'income'; // "worked for <client>" isn't pay
     if (/\b(maid|cook|driver|staff|help|helper|nanny|guard)\b/.test(t)) return 'expense';
     if (/\b(salary|invoice (?:got )?(?:paid|cleared|settled)|got paid|credited|earned|income(?! tax)|payment from|paid me|received (payment|money|from))\b/.test(t)) return 'income';
+    // 1.22: pay said on its own ("bonus 10000", "stipend 15000", "dividend 1200"), unless you're the one giving it ("gave maid bonus 2000")
+    if (/\b(?:bonus|bonuses|stipend|dividends?|pension|arrears|incentive)\b/.test(t) && !/\b(?:gave|give|given|paid|pay|sent|send|transferred|to|for|diye|diya|bheje|bheja|de diye)\b/.test(t)) return 'income';
+    // selling something: "sold my old phone for 8000", "sale of old bike 20000", "got 8000 for my old phone"
+    if (/\b(?:sold|sale of|selling)\b/.test(t) && !/\bsold out\b/.test(t) && !/\b(?:bought|buy|paid|spent|ordered)\b/.test(t)) return 'income';
+    if (/\b(?:got|received|recieved)\s+(?:rs\.?\s*|₹\s*|s?\$\s*)?\d[\d,.]*\s*k?\s*(?:rs|rupees|bucks|dollars)?\s+for\s+(?:my|our|the)\s+old\b/.test(t)) return 'income';
+    // "returned the shirt 1299": money back for something you sent back (not "returned priya 1000", read above with your people)
+    const rt = /^(?:(?:i|we|today|yesterday|just|finally|also|so|kal|aaj)\s+)*returned\s+(?:the|my|a|an|those|these|that|this)?\s*([a-z]+(?:\s+[a-z]+)?)/.exec(t);
+    if (rt && !/\b(?:bought|buy|paid|spent|ordered|to)\b/.test(t) && detect(rt[1]).size) return 'refund';
     return 'expense';
   }
 
@@ -1986,7 +1995,7 @@
   const T_VERBS = new Set('went go going came come ate eat eaten grabbed picked pick filled fill refilled refuelled refueled used use hired hire called visited visit watched played tipped donated contributed shopped splurged treated dropped withdrew collected received earned lost wasted blew tried decided ended became become stopped reached'.split(' '));
   const T_START = new Set('then phir fir after afterwards later next finally first plus up out off down over'.split(' '));
   const T_STOP = new Set('got get gets getting came comes coming cost costs costed charged charges charging renewed renews debited deducted credited refunded reversed went goes took takes including incl inclusive which who whom whose so but then after before while when where as till until into near per each both became becomes become ended paid spent bought ordered booked purchased gave sent transferred invested received earned lent borrowed due bol'.split(' '));
-  const T_MEASURE = /^(pair|pairs|bunch|couple|set|sets|box|boxes|packet|packets|pack|packs|bottle|bottles|kg|kgs|kilo|kilos|plate|plates|cup|cups|glass|glasses|piece|pieces|dozen|bag|bags|loaf|loaves|can|cans|round|rounds|bowl|bowls|slice|slices|carton|cartons|litre|litres|liter|liters|pcs|tin|tins|jar|jars)$/;
+  const T_MEASURE = /^(gram|grams|gm|gms|pair|pairs|bunch|couple|set|sets|box|boxes|packet|packets|pack|packs|bottle|bottles|kg|kgs|kilo|kilos|plate|plates|cup|cups|glass|glasses|piece|pieces|dozen|bag|bags|loaf|loaves|can|cans|round|rounds|bowl|bowls|slice|slices|carton|cartons|litre|litres|liter|liters|pcs|tin|tins|jar|jars)$/;
   const T_MOTION = /^(went|go|going|gone|came|come|been|visited|reached|headed|stopped|dropped)$/;
   const tFill = w => FILLER.has(w) || T_FILL.has(String(w || '').replace(/’/g, "'"));
   function headFrom(ws, low, FAM, i0) {
@@ -2058,6 +2067,7 @@
         }
       }
       // a refund: where it came from ("got 500 back from amazon" is an Amazon refund; "50 cashback on the paytm recharge")
+      if (d.type === 'refund' && /^returned$/i.test(head[0] || '')) { const R = head.length > 1 ? { head: head.slice(1) } : headFrom(ws, low, FAM, H.start + 1); if (R.head.length) head = R.head.concat(['refund']); } // 1.22: "returned the shirt 1299" is a shirt refund
       if (d.type === 'refund' && (!head.length || /^(back|refund|refunds|cashback|cash back|money|money back|amount|reversal)$/i.test(head.join(' ')))) {
         const fi = low.findIndex((w, k) => /^(from|on|for)$/.test(w) && ws[k + 1]);
         if (fi >= 0) { const O = headFrom(ws, low, FAM, fi + 1); if (O.head.length) head = O.head.concat([/cash ?back/i.test(head.join(' ')) || low.includes('cashback') ? 'cashback' : 'refund']); }

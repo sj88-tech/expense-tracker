@@ -78,7 +78,7 @@ for (const [t, ty, who, amt] of [['returned priya 1000', 'repaid_by_me', 'Priya'
   const d = P(t);
   ck(`B036 "${t}" = ${ty} ${who} ${amt}`, d.type === ty && d.person === who && d.amount === amt && d.bucket === 'loans', brief(d));
 }
-for (const [t, ty] of [['returned the shirt 1299', 'expense'], ['transferred 1000 back to my account', 'transfer'], ['rahul ne 500 lautaye', 'repaid_to_me'], ['Priya paid me back 2000', 'repaid_to_me'], ['took 500 from rahul', 'borrowed'], ['received 500 from amazon', 'expense'], ['northwind paid me 50000', 'income']]) {
+for (const [t, ty] of [['returned the shirt 1299', 'refund'] /* not paying a person back; B041 made it a refund */, ['transferred 1000 back to my account', 'transfer'], ['rahul ne 500 lautaye', 'repaid_to_me'], ['Priya paid me back 2000', 'repaid_to_me'], ['took 500 from rahul', 'borrowed'], ['received 500 from amazon', 'expense'], ['northwind paid me 50000', 'income']]) {
   const d = P(t);
   ck(`B036 unchanged: "${t}" = ${ty}`, d.type === ty, brief(d));
 }
@@ -143,6 +143,20 @@ for (const [t, title, split] of [['rahul paid 500 for lunch', 'Lunch', 'none'], 
   ck('B038 "asha paid 3000 for dinner my share is 1500": your 1500 + borrowed 1500 from Asha', ea.some(e => e.type === 'expense' && e.amount === 1500) && ea.some(e => e.type === 'borrowed' && e.amount === 1500 && e.person === 'Asha'), ea.map(e => [e.type, e.amount, e.person]));
   const m = P('my share was 12k');
   ck('B038 unchanged: "my share was 12k" = 12,000 (L014)', m.amount === 12000 && !m.splitN, [m.amount, sp(m)]);
+}
+
+/* ---------- B041 + R4 notes: selling, dividends, stipends, bonus are money in; a returned thing is a refund; grams of gold is an investment ---------- */
+for (const [t, type, extra] of [['sold my old phone for 8000', 'income'], ['got 8000 for my old phone', 'income'], ['dividend 1200', 'income'], ['stipend 15000', 'income'], ['bonus 10000', 'income'], ['returned the shirt 1299', 'refund', 'Shirt refund'], ['bought 10 grams of gold 65000', 'investment', 'Gold']]) {
+  const d = P(t);
+  ck(`B041 "${t}" = ${type}${extra ? ' "' + extra + '"' : ''}`, d.type === type && (!extra || d.title === extra) && (type !== 'income' || d.bucket === 'income'), brief(d));
+}
+for (const [t, want] of [['salary credited 90000 and 5000 bonus', 'income 90000|income 5000'], ['bonus 10000 and 5000', 'income 10000|income 5000'], ['salary 50000 and bonus 10000', 'income 50000|income 10000'], ['got 2000 from mom and 500', 'income 2000|income 500']]) {
+  const got = M(t).map(d => d.type + ' ' + d.amount).join('|');
+  ck(`R4 note "${t}" = ${want}`, got === want, got);
+}
+for (const [t, type] of [['gave maid bonus 2000', 'expense'], ['diwali bonus to driver 3000', 'expense'], ['sold out tickets 500', 'expense'], ['returned priya 1000', 'repaid_by_me'], ['bought gold chain 10 grams 60000', 'investment']]) {
+  const d = P(t);
+  ck(`B041 unchanged: "${t}" = ${type}`, d.type === type, brief(d));
 }
 
 console.log(fails ? fails + ' failed' : 'all passed');

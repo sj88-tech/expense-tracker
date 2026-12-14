@@ -207,7 +207,7 @@ one('got 50 cashback', 50, null, { type: 'refund' });
 one('uber 250 at 7 pm', 250, null);
 one('flight 6e 2134 for 5600', 5600, null);
 one('spent between 300 and 400 on dinner', 350, null, { title: 'Dinner' }); // a range: the middle
-one('salary 50000 and bonus 10000', 50000, null, { type: 'income' });
+// 1.22 (R4 note): 'salary 50000 and bonus 10000' was one 50,000 income here, which lost the bonus; it is now two incomes (tests/f122_g2.js).
 one('lent rahul 500 and priya 300', 500, null, { type: 'lent' });
 one('rahul paid 300 and i paid 200 for dinner', 300, null);
 one('yoga 300 twice a week', 300, null);
