@@ -3953,6 +3953,17 @@
     const add = list.filter(t => t && t.id && t.start && !have.has(t.id) && !gone.has(t.id)).map(t => ({ id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(), start: t.start, end: t.end || t.start, who: ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo'), group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [], countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !!t.planned }));
     if (add.length) settings.trips = (settings.trips || []).concat(add).sort((a, b) => a.start.localeCompare(b.start)).slice(-50);
   }
+  // 1.22: a trip from a backup file or the sheet, kept to plain values (null if it isn't a trip); active = the current trip
+  const YMD = /^\d{4}-\d{2}-\d{2}$/;
+  function cleanTrip(t, active) {
+    if (!t || typeof t !== 'object' || !t.id || !YMD.test(t.start || '')) return null;
+    const who = ['solo', 'friends', 'family'].includes(t.who) ? t.who : (t.withFamily ? 'family' : 'solo');
+    const o = { id: String(t.id).slice(0, 40), name: String(t.name || t.country || 'Trip').slice(0, 60), country: String(t.country || '').slice(0, 60), place: t.place ? String(t.place).slice(0, 60) : null, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : HOME(),
+      start: t.start, end: YMD.test(t.end || '') ? t.end : (active ? null : t.start), who, withFamily: who === 'family', group: Array.isArray(t.group) ? t.group.map(x => String(x).slice(0, 60)).slice(0, 30) : [],
+      countryId: /^[a-z]{2}$/.test(t.countryId || '') ? t.countryId : null, pack: PACKS[t.pack] ? t.pack : null, planned: !active && !!t.planned, askAfter: YMD.test(t.askAfter || '') ? t.askAfter : null };
+    if (active) { o.sawAway = !!t.sawAway; o.rateManual = !!t.rateManual; }
+    return o;
+  }
   function adoptRemote(j) {
     const c = j.ctx || {};
     if (Array.isArray(j.buckets) && j.buckets.length) { window.XT.setBuckets(j.buckets); settings.buckets = JSON.parse(JSON.stringify(BUCKETS)); }
@@ -4874,6 +4885,12 @@ Don't add any other actions, questions, fields or headers.`;
           if (o.home && /^[A-Z]{3}$/.test(o.home)) { settings.home = o.home; settings.homeCountry = o.homeCountry || settings.homeCountry; settings.homePack = o.homePack || settings.homePack; homeRates(); }
           if (o.redirects && typeof o.redirects === 'object') { settings.redirects = o.redirects; window.XT.setRedirects(o.redirects); }
           if (Array.isArray(o.trips)) settings.trips = o.trips.slice(-50);
+          // 1.22: the trip you were on when you backed up: current again if it hasn't ended, else with your past trips
+          { const t = cleanTrip(o.trip, true);
+            if (t && !activeTrip() && !(settings.tripsGone || []).includes(t.id) && !(settings.trips || []).some(x => x && x.id === t.id)) {
+              if (!t.end || t.end >= todayYmd()) settings.trip = t;
+              else { delete t.sawAway; delete t.rateManual; settings.trips = (settings.trips || []).concat([t]).sort((a, b) => String(a && a.start).localeCompare(String(b && b.start))).slice(-50); }
+            } }
           if (Array.isArray(o.corrections)) settings.corrections = o.corrections.slice(-40);
           if (o.name && !settings.name) settings.name = String(o.name).slice(0, 40);
           if (o.rates && typeof o.rates === 'object' && !o.rates[HOME()] && (o.ratesFor || o.home || 'INR') === HOME()) settings.rates = Object.assign({}, o.rates, settings.rates);

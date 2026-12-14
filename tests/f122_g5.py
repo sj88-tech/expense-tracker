@@ -240,6 +240,33 @@ try:
       check('B116 …and this phone keeps its own text', E(pg)[0]['title'] == bad['title'], E(pg)[0]['title'])
       c.close()
 
+    # ---------- B069: restoring a backup made during a trip brings the trip back ----------
+    if want('B069'):
+      def restore_file(bk, name):
+        path_ = os.path.join(TMP, name); json.dump(bk, open(path_, 'w', encoding='utf-8'))
+        c, pg = phone(None, seed=False)
+        pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800)
+        pg.set_input_files('#restore', path_); pg.wait_for_timeout(1500)
+        return c, pg
+      sgp = {'id': 'tsg', 'name': 'Singapore · Oct 2026', 'country': 'Singapore', 'countryId': 'sg', 'currency': 'SGD', 'start': '2026-10-02', 'end': '2026-10-06', 'who': 'solo', 'group': []}
+      bkk = {'id': 'tbkk', 'name': 'Bangkok · Dec', 'country': 'Thailand', 'countryId': 'th', 'currency': 'THB', 'pack': 'th', 'place': 'Bangkok', 'start': DAYS(-5), 'end': DAYS(10), 'who': 'friends', 'withFamily': False, 'group': ['Rahul', 'Priya'], 'sawAway': True}
+      tagged = [ent('b%d' % i, DAYS(-i).split('-')[2] and DAYS(-i), 400 + i, 'travel', 'Tuk tuk %d' % i, trip='tbkk') for i in range(1, 4)]
+      bk = {'app': 'sterling', 'version': '1.21', 'exportedAt': '2026-12-10T10:00:00Z', 'entries': tagged + [ent('s1', '2026-10-03', 900, 'travel', 'Hawker', trip='tsg')],
+            'settings': {'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'buckets': None, 'trips': [sgp], 'trip': bkk}, 'learn': {}}
+      c, pg = restore_file(bk, 'b069_backup.json'); close_all(pg)
+      st = S(pg)
+      check('B069 the trip she was on comes back as the current trip', (st.get('trip') or {}).get('id') == 'tbkk', st.get('trip'))
+      check('B069 …with who went and the group', (st.get('trip') or {}).get('who') == 'friends' and (st.get('trip') or {}).get('group') == ['Rahul', 'Priya'], st.get('trip'))
+      check('B069 …the past Singapore trip is still there', [t['id'] for t in st.get('trips') or []] == ['tsg'], st.get('trips'))
+      check('B069 …and Home is in travel mode for Bangkok', 'Bangkok' in pg.inner_text('#app'), pg.inner_text('#app')[:300])
+      c.close()
+      # a trip that ended since the backup goes in with the past trips, with its end date
+      bk['settings']['trip'] = dict(bkk, start=DAYS(-20), end=DAYS(-3))
+      c, pg = restore_file(bk, 'b069_backup2.json'); close_all(pg)
+      st = S(pg)
+      check('B069 a trip that ended since then isn\'t current, but is with the past trips', not st.get('trip') and [t['id'] for t in st.get('trips') or []] == ['tsg', 'tbkk'] and st['trips'][1]['end'] == DAYS(-3), (st.get('trip'), st.get('trips')))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
