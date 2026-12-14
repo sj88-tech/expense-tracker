@@ -2818,7 +2818,7 @@
     const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
     persist(); closeLayer(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
-    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
+    openCapture(nx ? nx.text : '', { saved: `Saved ${plural(list.length, 'entry', 'entries')} · ${money2(total)}${newBills.length ? ' · added to your bills' : ''}`, undo: true, mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id });
     // 1.19: only the entries said abroad go into the trip ("phone EMI 1200, Japan trip 200": the EMI stays home)
     if (lead) { const mine = list.map((d, i) => d.away && d.away.id === lead.away.id && firsts[i] && (firsts[i].type === 'expense' || firsts[i].type === 'refund') ? firsts[i] : null).filter(Boolean); if (mine.length) afterAway(Object.assign({ date: mine[0].date }, lead.away), mine.map(e => e.id), go); }
   }
@@ -3042,7 +3042,7 @@
     const summary = `${money2(out[0].amount)} · ${LOAN_TYPES.includes(e.type) ? TYPES[e.type].label + ' · ' + e.person : e.type === 'income' ? 'Income · ' + (e.sub || '') : bucketInfo(e.bucket).label + (e.sub ? ' · ' + e.sub : '')}${owesLine}`;
     persist(); closeLayer(); render(); if (!wasQuickPre) backToList(); sync(false);
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
-    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary, undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
+    if (wasQuick) { const mode = d.fromScan ? 'scan' : 'speak'; draft = null; editingId = null; parsedCat = null; openCapture(nx ? nx.text : '', { saved: 'Saved ' + summary + (newBills.length ? ' · added to your bills' : ''), undo: true, mode, siri: nx && nx.id }); if (away) afterAway(away, [e.id], d.awayGo); return; }
     if (!wasQuickPre && (layer ? ['tripview', 'bview', 'person'].includes(layer.kind) : ui.view === 'activity')) undoSpot = { date: e.date };
     toast(editingId ? 'Updated' : (out.length > 1 ? 'Saved' + owesLine : 'Saved') + (newBills.length ? ' · added to your bills' : ''), true);
     draft = null; editingId = null; parsedCat = null;
