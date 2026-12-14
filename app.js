@@ -1996,7 +1996,10 @@
     if (j.err === 'old' && !settings.scriptSeen) { settings.scriptSeen = 1; persist(); }
     openCapture('', { mode: 'scan', problem: scanProblem(j.state === 'notbill' ? 'notbill' : j.err) });
   }
+  // 1.22: Gemini sometimes gives the money code in lower case ("usd"); read it as USD, never as home money
+  const aiCur = a => { if (a && typeof a.currency === 'string') a.currency = /^\s*[a-z]{3}\s*$/i.test(a.currency) ? a.currency.trim().toUpperCase() : null; return a; };
   function scanDraft(a) {
+    aiCur(a);
     const cur = a.currency && /^[A-Z]{3}$/.test(a.currency) ? a.currency : parseCtx().currency;
     const d = { type: 'expense', amount: null, currency: cur, rate: cur === HOME() ? 1 : (rateFor(cur) || null), date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false,
       fromQuick: true, fromScan: true, tripTouched: true, tripTag: !!activeTrip() && cur !== HOME() };
@@ -2428,7 +2431,7 @@
     d.aiPending = false;
     if (layer && layer.kind === 'review' && draft === d) return; // 1.19: you're editing it yourself: a late answer doesn't overwrite what you type
     if (j && j.ok && j.entry) {
-      const e = j.entry, A = window.XT.AI;
+      const e = aiCur(j.entry), A = window.XT.AI;
       if (typeof e.amount === 'number' && e.amount > 0 && d.amount != null && Math.abs(e.amount - d.amount) > 0.005 && (!e.currency || e.currency === d.currency) && A.amountsOk && A.amountsOk(text, [e.amount], draftCtx())) d.ask = { amount: e.amount, title: String(e.title || '').trim().slice(0, 48) };
       // while the money is still in question, the card keeps the title that matches its amount ("Taxi + tip"); Gemini's comes with its amount
       const t0 = d.title, a0 = d.aiTitle; aiMerge(d, e); if (d.ask) { d.title = t0; d.aiTitle = a0; }
@@ -2445,7 +2448,7 @@
     try { j = await aiRequest({ aiList: text, ctx: aiContext() }, 12000); } catch (_) { j = null; }
     if (me !== aiSeq || quickMany !== list || !(layer && layer.kind === 'capture')) return;
     if (!j || !j.ok || !Array.isArray(j.entries)) { if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); } return; }
-    const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12);
+    const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12).map(aiCur);
     if (!es.length || !X.AI.amountsOk(text, es.map(e => e.amount), draftCtx())) return; // an amount that isn't in your words: ignore Gemini
     const used = new Set();
     const gd = es.map((e, i) => {

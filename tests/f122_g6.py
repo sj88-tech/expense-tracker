@@ -237,6 +237,18 @@ try:
     check('B055 (c) a per-minute 429: "wait a moment", not "out of quota … billing"', 'out of quota' not in t and 'moment' in t, t)
     t = scan_text(pg, lambda m: {'status': 429, 'body': '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED"}}'})
     check('B055 (c) …a real out-of-quota 429 still says out of quota', 'out of quota' in t, t)
+    # B056: a bill whose currency comes back in lower case ("usd") is still in dollars, not rupees
+    sb = {'type': 'expense', 'amount': 12, 'currency': 'usd', 'date': T.isoformat(), 'bucket': 'personal', 'sub': 'Food', 'title': 'Diner lunch', 'note': None, 'shop': 'Diner', 'items': ['Burger'], 'isBill': True, 'confident': True, 'country': 'us', 'currencyShown': True}
+    K4['fn'] = lambda m: gem_ok(sb)
+    pg.click('#app [data-act=capture][data-m=scan]'); pg.wait_for_timeout(250)
+    pg.set_input_files('#scanPick', BILL); pg.wait_for_timeout(2500)
+    t = pg.inner_text('#quickPreview') if pg.locator('#quickPreview').count() else ''
+    check('B056 a "usd" bill shows US$12, not ₹12', '₹12' not in t.replace('₹1,', '') and ('$12' in t or 'USD' in t), t)
+    n0 = len(ents(pg))
+    if pg.locator('[data-act=quicksave]').count(): pg.click('[data-act=quicksave]'); pg.wait_for_timeout(600)
+    new = sorted(ents(pg), key=lambda x: x['createdAt'])[n0:]
+    check('B056 …and it is saved as USD 12', len(new) == 1 and new[0]['currency'] == 'USD' and new[0].get('origAmount') == 12, new)
+    close_all(pg)
     # (d) connecting a key: every model 404, or Google says the country isn't supported
     pg.evaluate("localStorage.removeItem('xt_gemkey')"); pg.reload(); pg.wait_for_timeout(600)
     def connect(fn):
