@@ -347,7 +347,7 @@ try:
       check('B119 …the odd trips are dropped, Goa kept', [t.get('id') for t in st.get('trips') or []] == ['t_goa'], st.get('trips'))
       trip_ok(pg, 'backup file')
       settings_sec(pg, 'money')
-      check('B119 …and Settings › Money & travel draws', len(pg.inner_text('#layer')) > 800, len(pg.inner_text('#layer')))
+      t_ = pg.inner_text('#layer'); check('B119 …and Settings › Money & travel draws, with Goa in the past trips', 'Start a trip' in t_ and 'Goa · Oct' in t_ and '1 expense' in t_, t_[:400])
       c.close()
       # from the sheet: ctx.trips and ctx.trip
       sh = sheet_sgd(); sh.rows = {'g1': dict(bk['entries'][0], currency='SGD')}
