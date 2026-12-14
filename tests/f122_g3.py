@@ -143,6 +143,21 @@ try:
     check('B014 Rahul is under Settled', 'SETTLED' in flat.upper() and 'Rahul' in flat[flat.upper().index('SETTLED'):], flat[:600])
     c.close()
 
+    # B015: a friend pays you back by voice on a trip: the trip no longer says they owe you or offers Settle
+    trip = {'id': 'tjp', 'country': 'Japan', 'countryId': 'jp', 'currency': 'JPY', 'start': '2026-12-08', 'end': '2026-12-15', 'who': 'friends', 'group': ['Rahul', 'Priya'], 'name': 'Japan · Dec 2026', 'pack': 'jp', 'place': 'Japan'}
+    E = [ent('x', 10, 560, 'travel', 'Ramen', cur='JPY', origAmount=1000, rate=0.56, splitTotal=1680, splitN=3, group='g', trip='tjp', sub='Food'),
+         ent('l1', 10, 560, 'loans', 'Split: Ramen', typ='lent', person='Rahul', cur='JPY', origAmount=1000, rate=0.56, group='g', trip='tjp'),
+         ent('l2', 10, 560, 'loans', 'Split: Ramen', typ='lent', person='Priya', cur='JPY', origAmount=1000, rate=0.56, group='g', trip='tjp'),
+         ent('r1', 13, 560, 'loans', 'Rahul paid back', typ='repaid_to_me', person='Rahul', cur='JPY', origAmount=1000, rate=0.56)]
+    c, pg = phone(ents=E, extra={'trip': trip, 'trips': [], 'rates': {'JPY': 0.56}})
+    tab(pg, 'people'); pg.click('[data-act=person][data-k=rahul]'); pg.wait_for_timeout(300)
+    rp = ' | '.join(x.strip() for x in pg.inner_text('#layer').split('\n') if x.strip())
+    check('B015 Rahul paid back by voice: his page says the Japan trip is settled, no Settle Japan chip', 'owes you' not in rp and 'Settle Japan' not in rp, rp[:400])
+    closeL(pg); tab(pg, 'home'); pg.click('#app [data-act=trip]'); pg.wait_for_timeout(300)
+    t = pg.inner_text('#layer'); i = t.find('Settle up'); st = ' | '.join(x.strip() for x in t[i:i + 300].split('\n') if x.strip())
+    check('B015 the trip\'s Settle up lists only Priya', 'Rahul owes you' not in st and 'Priya owes you' in st, st)
+    c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

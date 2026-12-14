@@ -1058,6 +1058,9 @@
   function tripBalances(id) {
     const m = {};
     for (const e of entries) if (e.trip === id && LOAN_TYPES.includes(e.type) && e.person) { const k = personKey(e.person); const p = m[k] = m[k] || { name: e.person, net: 0, paid: [] }; p.net = round2(p.net + effect(e).owed); if (e.type === 'repaid_to_me' || e.type === 'repaid_by_me') p.paid.push(e); }
+    // 1.22: a repayment said away from the trip (it isn't trip-tagged) still settles it: a trip never shows more than the person owes overall
+    const book = loanBook();
+    for (const k in m) { const all = book[k] ? book[k].net : 0, p = m[k]; if (p.net > 0) p.net = Math.min(p.net, Math.max(0, all)); else if (p.net < 0) p.net = Math.max(p.net, Math.min(0, all)); if (Math.abs(all) <= 0.5 && Math.abs(p.net) <= 0.5) p.net = 0; }
     return m;
   }
   // what the trip's money went on: Travel's sub-buckets, or the bucket for anything else
