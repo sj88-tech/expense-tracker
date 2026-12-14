@@ -132,10 +132,10 @@
   const BIG = { million: 1e6, thousand: 1e3, k: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
   const SUFFIX = { million: 1e6, k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, hundred: 100 };
 
-  function wordNumbers(t) {
+  function wordNumbers(t, all) {
     const toks = t.split(/[^a-z]+/).filter(Boolean);
-    let best = null, total = 0, cur = 0, active = false;
-    const flush = () => { if (active) { const v = total + cur; if (v > 0 && (best === null || v > best)) best = v; } total = 0; cur = 0; active = false; };
+    let best = null, total = 0, cur = 0, active = false; const runs = [];
+    const flush = () => { if (active) { const v = total + cur; if (v > 0) runs.push(v); if (v > 0 && (best === null || v > best)) best = v; } total = 0; cur = 0; active = false; };
     for (let i = 0; i < toks.length; i++) {
       const w = toks[i], next = toks[i + 1];
       if (w in NUMW) { cur += NUMW[w]; active = true; }
@@ -148,7 +148,7 @@
       else flush();
     }
     flush();
-    return best;
+    return all ? runs : best; // all: every amount said in words ("forty rupees and coffee thirty" = 40, 30), for amountsOk
   }
 
   // Currencies said out loud. Order matters: specific names before generic ones ("sri lankan rupees" before "rupees").
@@ -2320,10 +2320,9 @@
   // the phone checks Gemini: every amount must be a number the user said, or a sum or product of a few of them
   function amountsOk(raw, amounts, ctx) {
     let S = null; try { S = mathScan(normSay(String(raw || ''), ctx)); } catch (_) { S = null; }
-    if (!S) return false;
     const nums = [];
-    S.seq.forEach(t => { if (t.k === 'A' && !t.pct && t.v > 0) nums.push(t.v); });
-    S.groups.forEach(g => nums.push(g.v));
+    if (S) { S.seq.forEach(t => { if (t.k === 'A' && !t.pct && t.v > 0) nums.push(t.v); }); S.groups.forEach(g => nums.push(g.v)); }
+    try { wordNumbers(normSay(String(raw || ''), ctx).toLowerCase(), true).forEach(v => nums.push(v)); } catch (_) {} // 1.22: amounts said in words, as the rules read them
     const n = nums.slice(0, 12);
     const ok = v => {
       if (!(typeof v === 'number' && v > 0)) return false;

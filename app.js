@@ -2016,6 +2016,8 @@
       : e === 'blocked' ? 'Your Gemini key is locked to a different website. In Google Cloud, add sj88-tech.github.io/* to its website list.'
       : e === 'key' ? 'Google didn’t accept your Gemini key. Check it in Settings → Gemini.'
       : e === 'limit' ? 'Google says your Gemini key is out of quota. Check billing in AI Studio.'
+      : e === 'busy' ? 'Gemini is busy right now. Wait a moment and try again.'
+      : e === 'gone' ? 'Gemini isn’t available for this key or in your country. Check it in Settings → Gemini.'
       : e === 'notbill' ? 'That doesn’t look like a bill or receipt. Try again with the total in the photo.'
       : e === 'old' ? 'Your sheet script needs the latest version before it can read bills.'
       : e === 'offline' ? 'You’re offline. Scanning needs the internet.'
@@ -2067,7 +2069,7 @@
     }
     if (r && r.ok && r.entry) { j.state = 'done'; j.shop = String(r.entry.shop || '').slice(0, 60); j.d = scanDraft(r.entry); j.d.scanHash = j.hash; j.d.scanN = j.n; return; }
     j.state = r && r.error === 'notbill' ? 'notbill' : 'fail';
-    j.err = r ? (r.ok && r.entry === undefined ? 'old' : r.error || 'failed') : (navigator.onLine === false ? 'offline' : 'failed');
+    j.err = r ? (r.ok && r.entry === undefined ? 'old' : r.minute ? 'busy' : r.error || 'failed') : (navigator.onLine === false ? 'offline' : 'failed');
   }
   // one photo: as before, a single card
   async function readOne(j) {
@@ -2082,7 +2084,10 @@
     if (j.err === 'old' && !settings.scriptSeen) { settings.scriptSeen = 1; persist(); }
     openCapture('', { mode: 'scan', problem: scanProblem(j.state === 'notbill' ? 'notbill' : j.err) });
   }
+  // 1.22: Gemini sometimes gives the money code in lower case ("usd"); read it as USD, never as home money
+  const aiCur = a => { if (a && typeof a.currency === 'string') a.currency = /^\s*[a-z]{3}\s*$/i.test(a.currency) ? a.currency.trim().toUpperCase() : null; return a; };
   function scanDraft(a) {
+    aiCur(a);
     const cur = a.currency && /^[A-Z]{3}$/.test(a.currency) ? a.currency : parseCtx().currency;
     const d = { type: 'expense', amount: null, currency: cur, rate: cur === HOME() ? 1 : (rateFor(cur) || null), date: todayYmd(), bucket: 'misc', sub: null, person: null, note: '', raw: '', split: null, warnBucket: false,
       fromQuick: true, fromScan: true, tripTouched: true, tripTag: !!activeTrip() && cur !== HOME() };
@@ -2399,8 +2404,7 @@
     try {
       const key = gemKey();
       if (key) {
-        let m = ''; try { m = localStorage.getItem(GM) || ''; } catch (_) {}
-        if (!window.XT.AI.MODELS.includes(m)) m = window.XT.AI.MODELS[0];
+        const m = gemPref() || window.XT.AI.MODELS[0];
         fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m, { headers: { 'x-goog-api-key': key }, referrerPolicy: 'strict-origin', credentials: 'omit', cache: 'no-store' }).catch(() => {});
       } else if (settings.sheetUrl) fetch(settings.sheetUrl, { cache: 'no-store' }).catch(() => {});
     } catch (_) {}
@@ -2409,10 +2413,13 @@
   /* ---------- Gemini on the phone (1.15): your key is kept only on this phone and talks to Google directly ---------- */
   const GK = 'xt_gemkey', GM = 'xt_gemmodel';
   const gemKey = () => { try { return localStorage.getItem(GK) || ''; } catch (_) { return ''; } };
+  // 1.22: only a fast Flash-Lite model is remembered; the slow last one (30–40 s) answers a hiccup once and isn't kept first
+  const gemFast = m => window.XT.AI.MODELS.slice(0, -1).includes(m);
+  const gemPref = () => { let m = ''; try { m = localStorage.getItem(GM) || ''; } catch (_) {} return gemFast(m) ? m : ''; };
   async function geminiFetch(key, system, user, schema, ms) {
-    const A = window.XT.AI; let pref = ''; try { pref = localStorage.getItem(GM) || ''; } catch (_) {}
-    const models = pref && A.MODELS.includes(pref) ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
-    let last = 'failed';
+    const A = window.XT.AI, pref = gemPref();
+    const models = pref ? [pref].concat(A.MODELS.filter(m => m !== pref)) : A.MODELS;
+    let busy = false, gone = 0; // 1.22: say what went wrong (Google busy, model not here) instead of a plain "failed"
     for (const m of models) {
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const to = ctl ? setTimeout(() => ctl.abort(), ms || 15000) : null;
@@ -2428,16 +2435,18 @@
       if (to) clearTimeout(to);
       if (res.status === 200) {
         let part = null; try { const j = await res.json(); part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0]; } catch (_) {}
-        try { localStorage.setItem(GM, m); } catch (_) {}
+        if (gemFast(m)) try { localStorage.setItem(GM, m); } catch (_) {}
         try { return { ok: true, model: m, data: part ? JSON.parse(part.text) : null }; } catch (_) { return { ok: false, error: 'failed' }; }
       }
       const txt = await res.text().catch(() => '');
       if (/REFERRER_BLOCKED|referer/i.test(txt)) return { ok: false, error: 'blocked' };
+      if (res.status === 400 && /FAILED_PRECONDITION|location is not supported/i.test(txt)) return { ok: false, error: 'gone' };
       if ((res.status === 400 && /API key|API_KEY/i.test(txt)) || res.status === 401 || res.status === 403) return { ok: false, error: 'key' };
-      if (res.status === 429) return { ok: false, error: 'limit' };
+      if (res.status === 429) return /PerMinute|per minute/i.test(txt) ? { ok: false, error: 'limit', minute: true } : { ok: false, error: 'limit' };
       // 404 (model not available here) or 5xx: try the next model
+      if (res.status >= 500) busy = true; else if (res.status === 404) gone++;
     }
-    return { ok: false, error: last };
+    return { ok: false, error: busy ? 'busy' : gone === models.length ? 'gone' : 'failed' };
   }
   // Same answers as the sheet script's aiHandle, so the rest of the app doesn't care which one answered.
   async function phoneAI(body, ms) {
@@ -2448,7 +2457,8 @@
       const img = body.scan || {}; const mime = String(img.mime || '');
       if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || typeof img.data !== 'string' || !img.data || img.data.length > 8000000) return { ok: false, error: 'badimage' };
       r = await geminiFetch(key, A.scanSystem(body.ctx || {}), [{ inlineData: { mimeType: mime, data: img.data } }, { text: 'Read this bill and return the entry.' }], A.SCAN_SCHEMA, ms);
-      if (r.ok) return !r.data || r.data.isBill === false ? { ok: false, error: 'notbill' } : { ok: true, entry: r.data, model: r.model };
+      // 1.22: no answer at all (blocked, empty) isn't 'not a bill'
+      if (r.ok) return !r.data ? { ok: false, error: 'failed' } : r.data.isBill === false ? { ok: false, error: 'notbill' } : { ok: true, entry: r.data, model: r.model };
     } else if (body.recap) {
       r = await geminiFetch(key, A.RECAP_SYSTEM, JSON.stringify(body.recap).slice(0, 3000), A.RECAP_SCHEMA, ms);
       if (r.ok) return r.data ? { ok: true, insight: String(r.data.insight || '').slice(0, 220) } : { ok: false, error: 'failed' };
@@ -2463,10 +2473,20 @@
       if (r.ok) return { ok: true, entries: (r.data && r.data.entries) || [], model: r.model };
     } else return { ok: false, error: 'failed' };
     if (r.error === 'offline') throw new Error('offline');
-    return r.ok ? { ok: true, model: r.model } : { ok: false, error: r.error };
+    return r.ok ? { ok: true, model: r.model } : r.minute ? { ok: false, error: r.error, minute: true } : { ok: false, error: r.error };
   }
   // A key on the phone wins; otherwise a key kept in your sheet's script (how 1.14 and earlier worked).
-  const aiRequest = (body, ms) => gemKey() ? phoneAI(body, ms) : sheetCall(body, ms);
+  const aiRequest = (body, ms) => (gemKey() ? phoneAI(body, ms) : sheetCall(body, ms)).then(j => { gemTrouble(j); return j; });
+  /* 1.22: Google refusing the key (or its quota) twice in a row is said in Settings › Gemini; the card itself stays quiet.
+     Kept on this phone only, and cleared as soon as Gemini answers again. */
+  const GT = 'xt_gemtrouble';
+  function gemTrouble(j) {
+    try {
+      if (j && j.ok) { localStorage.removeItem(GT); return; }
+      if (j && /^(key|limit|blocked)$/.test(j.error) && !j.minute) { const o = JSON.parse(localStorage.getItem(GT) || 'null'); localStorage.setItem(GT, JSON.stringify({ e: j.error, n: o && o.e === j.error ? o.n + 1 : 1, at: Date.now() })); }
+    } catch (_) {}
+  }
+  const gemTroubleNow = () => { try { const o = JSON.parse(localStorage.getItem(GT) || 'null'); return o && o.n >= 2 ? o.e : null; } catch (_) { return null; } };
   async function sheetCall(body, ms) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const to = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
@@ -2501,7 +2521,7 @@
     d.aiPending = false;
     if (layer && layer.kind === 'review' && draft === d) return; // 1.19: you're editing it yourself: a late answer doesn't overwrite what you type
     if (j && j.ok && j.entry) {
-      const e = j.entry, A = window.XT.AI;
+      const e = aiCur(j.entry), A = window.XT.AI;
       if (typeof e.amount === 'number' && e.amount > 0 && d.amount != null && Math.abs(e.amount - d.amount) > 0.005 && (!e.currency || e.currency === d.currency) && A.amountsOk && A.amountsOk(text, [e.amount], draftCtx())) d.ask = { amount: e.amount, title: String(e.title || '').trim().slice(0, 48) };
       // while the money is still in question, the card keeps the title that matches its amount ("Taxi + tip"); Gemini's comes with its amount
       const t0 = d.title, a0 = d.aiTitle; aiMerge(d, e); if (d.ask) { d.title = t0; d.aiTitle = a0; }
@@ -2518,7 +2538,7 @@
     try { j = await aiRequest({ aiList: text, ctx: aiContext() }, 12000); } catch (_) { j = null; }
     if (me !== aiSeq || quickMany !== list || !(layer && layer.kind === 'capture')) return;
     if (!j || !j.ok || !Array.isArray(j.entries)) { if (j && j.error === 'nokey' && !gemKey()) { settings.aiOn = false; persist(); } return; }
-    const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12);
+    const X = window.XT, es = j.entries.filter(e => e && typeof e.amount === 'number' && e.amount > 0).slice(0, 12).map(aiCur);
     if (!es.length || !X.AI.amountsOk(text, es.map(e => e.amount), draftCtx())) return; // an amount that isn't in your words: ignore Gemini
     const used = new Set();
     const gd = es.map((e, i) => {
@@ -2539,6 +2559,9 @@
       const own = X.classifyExpense(String(e.title || '').toLowerCase()); if (own && own[0] && (d.type === 'expense' || d.type === 'refund')) { d.bucket = own[0]; d.sub = own[1] || null; }
       if (e.currency && /^[A-Z]{3}$/.test(e.currency) && e.currency !== d.currency) { d.currency = e.currency; d.rate = d.currency === HOME() ? 1 : rateFor(d.currency) || null; }
       d.title = ''; d.titleEdited = false; aiMerge(d, e); d.ai = false; d.raw = text; d.part = { i, n: es.length, text: String(e.title || ''), fromAI: true };
+      // 1.22: "every month" belongs to the row it was said with (its rules twin), not to every row of the note
+      d.billAsk = twin && twin.billAsk ? Object.assign({}, twin.billAsk) : null;
+      if (d.billAsk) { const tt = stripBillWords(d.title); if (tt) d.title = tt; }
       d.parsedCat = { bucket: d.bucket, sub: d.sub, type: d.type }; // 1.19: learn only from what you change, not from Gemini's title
       return d;
     });
@@ -2580,8 +2603,11 @@
   function aiMerge(d, a) {
     const keepFlow = d.flowAsk ? { t: d.title } : null; // 1.19: your answer in the yellow note decides; Gemini can't undo it
     if (a.type && TYPES[a.type] && !(a.type === 'transfer' && !d.flowAsk && !d.flowSet) && !(a.type === 'investment' && a.sub === 'Savings' && d.flowSet !== 'savings' && d.type !== 'investment') && !d.flowAsk && !(d.flowSet && a.type !== d.type)) d.type = a.type;
-    if (d.amount == null && typeof a.amount === 'number' && a.amount > 0) { d.amount = a.amount; d.warnAmount = false; }
-    if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd()) d.date = a.date;
+    // 1.22: only an amount that's in your words (a bill photo has no words to check)
+    if (d.amount == null && typeof a.amount === 'number' && a.amount > 0 && (d.fromScan || window.XT.AI.amountsOk(d.raw, [a.amount], draftCtx()))) { d.amount = a.amount; d.warnAmount = false; }
+    // 1.22: another day only when you named one (a bill photo shows its own date); "groceries 1200" stays today
+    const daySaid = d.fromScan || d.date !== todayYmd() || /\b(yesterday|ago|back|before|earlier|last|previous|kal|parso|parson|parsoo|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|\d{1,2}(?:st|nd|rd|th)|\d{1,2}[\/.-]\d{1,2}|date|week|month|year)\b/i.test(String(d.raw || ''));
+    if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date <= todayYmd() && daySaid) d.date = a.date;
     if (d.type === 'expense' || d.type === 'refund') {
       const b = bucketById(a.bucket);
       // on a family trip, keep the family-travel routing even if Gemini says Personal
@@ -2602,8 +2628,11 @@
       d.bucket = 'loans'; d.sub = null; if (a.person) { d.person = String(a.person).trim().replace(/^./, c => c.toUpperCase()); d.warnPerson = false; } d.choices = null; d.missing = null;
     }
     if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
-    if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
-    if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
+    // 1.22: a joined entry's note lists its pieces ("Swiggy 450, Zomato 320"); Gemini's "no detail" doesn't wipe it
+    if (a.note !== undefined && !d.pieces) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
+    // 1.22: only a split you said ("split", "half", "owes", "each"…); Gemini can't add one to "dinner with Rahul 1200"
+    const splitSaid = !!(d.split || d.splitN) || /\b(split\w*|half|halves|share[ds]?|sharing|owes?|owed|each|dutch|divided?|50[- ]?50|fifty[- ]fifty|aadha|baant\w*)\b/i.test(String(d.raw || ''));
+    if (d.type === 'expense' && splitSaid && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
     if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.flowAsk && !d.flowSet && !d.tripTouched && !d.curAsk && !(d.where && d.where.pick) && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
       d.tripTag = a.tripRelated;
       if (!a.tripRelated && d.currency !== HOME()) { d.currency = HOME(); d.rate = 1; }
@@ -2719,7 +2748,7 @@
         ${mathLine(d)}${rateLine}
         ${d.title ? `<div style="margin-top:8px;font-size:15px;color:var(--bright)">${esc(d.title)}</div>` : ''}
         ${d.fromScan && d.note ? `<div class="small muted" style="margin-top:4px;line-height:1.45">${esc(d.note)}</div>` : ''}
-        <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(dayLabel(d.date))}</span></div>
+        <div class="row" style="gap:8px;margin-top:${d.title ? 4 : 10}px;font-size:14px"><span class="dot" style="background:${bi.color}"></span><span>${what}</span><span class="muted" style="margin-left:auto">${esc(niceDay(d.date))}</span></div>
         ${splitLine}
         ${d.splitN ? (() => { const st = splitState(d); return st && st.ok ? `<div class="small" style="color:var(--warn);margin-top:6px">Your share ${st.cur(st.share)} · ${st.lines.join(' · ')}</div>` : ''; })() : ''}
         ${d.aiPending ? '<div class="small muted" style="margin-top:6px">✨ Checking with Gemini…</div>' : d.ai ? `<div class="small muted" style="margin-top:6px">✨ ${d.fromScan ? 'Read' : 'Sorted'} by Gemini</div>` : ''}
@@ -2771,7 +2800,7 @@
       const bi = bucketInfo(d.bucket); const need = manyNeed(d);
       const what = LOAN_TYPES.includes(d.type) ? `${TYPES[d.type].label}${d.person ? ' · ' + esc(d.person) : ''}` : d.type === 'income' ? `Income · ${esc(d.sub || 'Other')}` : d.type === 'transfer' || (d.type === 'investment' && d.sub === 'Savings') ? esc(statusOf(d)[0]) : `${d.type === 'refund' ? 'Refund · ' : ''}${esc(bi.label)}${d.sub ? ' · ' + esc(d.sub) : ''}`;
       return `<div class="mrow${need ? ' need' : ''}">${thumb(sj(d))}<button class="mmain" data-act="manyedit" data-i="${i}" aria-label="Check entry ${i + 1}">
-          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(dayLabel(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
+          <span class="grow"><span class="t">${esc(d.title || 'Entry ' + (i + 1))}</span><span class="s"><span class="dot" style="background:${LOAN_TYPES.includes(d.type) ? 'var(--warn)' : bi.color}"></span> ${what}${d.date !== todayYmd() ? ' · ' + esc(niceDay(d.date)) : ''}${d.tripTag && activeTrip() && !whereWait(d) ? ' · ✈' : ''}</span>${need ? `<span class="s" style="color:var(--warn)">${esc(need)}</span>` : ''}${mathLine(d)}</span>
           <span class="num amt">${amt}</span></button><button class="iconbtn mx" data-act="manyedit" data-i="${i}" aria-label="Edit entry ${i + 1}">${ICON.pen}</button><button class="iconbtn mx" data-act="manyoff" data-i="${i}" aria-label="Leave entry ${i + 1} out">${ICON.x}</button></div>${d.flowAsk ? `<div class="mflow">${flowBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}${d.billAsk && billAskBox(d, i) ? `<div class="mflow">${billAskBox(d, i, d.title || 'Entry ' + (i + 1))}</div>` : ''}`;
     }).join('');
     const lead = on.find(d => d.away) || {};
@@ -2838,6 +2867,7 @@
       const bad = draftProblem(d);
       if (bad) { editMany(quickMany.indexOf(d)); fieldError(bad[0], bad[1]); return; }
     }
+    clearTimeout(aiTimer); aiSeq++; // 1.22: saved: a Gemini check still waiting to go isn't sent (it's her paid key)
     const made = []; const firsts = []; madeBills = [];
     for (const d of list) { const r = draftEntries(d, null); made.push(...r.out); firsts.push(r.e); }
     const newBills = madeBills.slice();
@@ -3061,6 +3091,7 @@
     const d = draft; const isNew = !editingId;
     if (d.inMany) { manyBack(); return; } // a row of a list is saved with the list
     const bad = draftProblem(d); if (bad) { fieldError(bad[0], bad[1]); return; }
+    clearTimeout(aiTimer); aiSeq++; // 1.22: saved: a Gemini check still waiting to go isn't sent
     madeBills = [];
     const { out, e, oldLinked } = draftEntries(d, editingId); const newBills = madeBills.slice();
     if (isNew && d.scanHash) rememberScan(d.scanHash, e.id);
@@ -3392,7 +3423,7 @@
       const phone = !!gemKey();
       body = `${head('Gemini')}
       ${geminiOn() ? `
-        <div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>
+        ${gemTroubleNow() ? `<div class="card" id="gemTrouble" style="border-color:var(--warn)"><div style="color:var(--warn);font-weight:600">${gemTroubleNow() === 'limit' ? 'Your Gemini key is out of quota' : gemTroubleNow() === 'blocked' ? 'Your Gemini key is locked to a different website' : 'Google stopped accepting your Gemini key'}</div><div class="small muted" style="margin-top:4px;line-height:1.5">${gemTroubleNow() === 'limit' ? 'Check billing for your key in AI Studio.' : gemTroubleNow() === 'blocked' ? 'In Google Cloud, add sj88-tech.github.io/* to its website list.' : 'It may have been deleted or changed in AI Studio. Copy your key again, then tap Disconnect Gemini below and connect it again.'} Sterling’s own rules keep sorting meanwhile.</div></div>` : `<div class="card"><div style="color:var(--good);font-weight:600">✓ Gemini is connected</div><div class="small muted" style="margin-top:4px;line-height:1.5">${phone ? `Your key is kept on this phone only and goes only to Google.${settings.gemLocked ? ' It’s locked to Sterling.' : ' <span style="color:var(--warn)">Not locked to Sterling yet</span>: see below.'}` : 'Your key is kept in your Google Sheet’s script.'} Sterling’s own rules answer first and learn from Gemini.</div></div>`}
         <div class="list">${sw('aiSort', 'Sort my entries', 'Checks bucket, title and note after you speak')}${sw('aiScan', 'Read receipts', 'Turns a bill photo into an entry')}${sw('aiRecap', 'Monthly recap', 'Adds a one-line summary to your recap on the 1st')}</div>
         ${!phone ? `<div class="card col" id="gemMove" style="gap:14px"><div><div style="font-weight:600;color:var(--bright)">Make Gemini even faster</div><div class="small muted" style="margin-top:4px;line-height:1.5">Keep your key on this phone and Gemini answers up to 3 seconds sooner. No need to disconnect anything first.</div></div>
           ${stepHtml(1, 'Copy your key', `<a class="btn ghost" href="${GEM_KEY_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;font-size:14px;margin:8px 0">Open AI Studio</a>Copy the key you use now, or create a new one.`)}
@@ -4828,18 +4859,20 @@ Don't add any other actions, questions, fields or headers.`;
         busy(el, 'Checking your key with Google…');
         let j = null; try { localStorage.setItem(GK, k); j = await phoneAI({ ping: true }, 20000); } catch (_) { j = null; }
         const inp = $('#gemKey'); if (inp) inp.value = '';
-        if (j && j.ok) { settings.aiOn = true; settings.gemLocked = false; persist(); busyDone(el); openSettings('gemini'); snack('Gemini connected'); break; }
+        if (j && j.ok) { gemTrouble(j); settings.aiOn = true; settings.gemLocked = false; persist(); busyDone(el); openSettings('gemini'); snack('Gemini connected'); break; }
         try { localStorage.removeItem(GK); } catch (_) {}
         busyDone(el, null, j && j.error === 'key' ? 'Google didn’t accept that key. Check it and try again.'
           : j && j.error === 'blocked' ? 'That key is locked to a different website. Add sj88-tech.github.io/* to it in Google Cloud.'
+          : j && (j.error === 'busy' || j.minute) ? 'Gemini is busy right now. Wait a moment and try again.'
           : j && j.error === 'limit' ? 'Google says the key is out of quota. Check billing in AI Studio.'
+          : j && j.error === 'gone' ? 'Gemini isn’t available for this key or in your country. Check the key in AI Studio.'
           : 'Couldn’t reach Gemini just now. Check your connection and try again.');
         break;
       }
       case 'gemlocked': settings.gemLocked = true; persist(); openSettings('gemini'); break;
       case 'gemoff': {
         if (!confirm('Disconnect Gemini? Sterling will sort with its own rules, and scanning bills turns off. You can connect again any time.')) break;
-        try { localStorage.removeItem(GK); localStorage.removeItem(GM); } catch (_) {}
+        try { localStorage.removeItem(GK); localStorage.removeItem(GM); localStorage.removeItem(GT); } catch (_) {}
         if (settings.sheetUrl && settings.aiOn) { try { await sheetCall({ setGeminiKey: '' }, 15000); } catch (_) {} }
         settings.aiOn = false; persist(); toast('Gemini disconnected'); openSettings('gemini'); break;
       }

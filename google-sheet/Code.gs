@@ -2506,8 +2506,11 @@ function aiKey() { return PropertiesService.getScriptProperties().getProperty('G
 function aiCall(key, system, user, schema) {
   var props = PropertiesService.getScriptProperties();
   var preferred = props.getProperty('GEMINI_MODEL_V2');
+  // 1.22: only a fast Flash-Lite model is remembered; the slow last one answers a hiccup once and isn't kept first
+  var fast = AI_MODELS.slice(0, -1);
+  if (fast.indexOf(preferred) < 0) preferred = null;
   var models = preferred ? [preferred].concat(AI_MODELS.filter(function (m) { return m !== preferred; })) : AI_MODELS;
-  var lastErr = '';
+  var lastErr = '', busy = false, gone = 0; // 1.22: Google busy (5xx) and "not available here" (404 everywhere, location) get their own codes
   for (var i = 0; i < models.length; i++) {
     var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: Array.isArray(user) ? user : [{ text: user }] }],
       generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema } };
@@ -2515,17 +2518,19 @@ function aiCall(key, system, user, schema) {
       method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
     var code = res.getResponseCode(); var txt = res.getContentText();
     if (code === 200) {
-      if (preferred !== models[i]) props.setProperty('GEMINI_MODEL_V2', models[i]);
+      if (preferred !== models[i] && fast.indexOf(models[i]) >= 0) props.setProperty('GEMINI_MODEL_V2', models[i]);
       var j = JSON.parse(txt);
       var part = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0];
       return { ok: true, model: models[i], data: part ? JSON.parse(part.text) : null };
     }
     lastErr = code + ' ' + txt.slice(0, 200);
+    if (code === 400 && /FAILED_PRECONDITION|location is not supported/i.test(txt)) return { ok: false, error: 'gone', detail: lastErr };
     if (code === 400 && /API key|API_KEY/i.test(txt) || code === 401 || code === 403) return { ok: false, error: 'key', detail: lastErr };
-    if (code === 429) return { ok: false, error: 'limit', detail: lastErr };
+    if (code === 429) return /PerMinute|per minute/i.test(txt) ? { ok: false, error: 'limit', minute: true, detail: lastErr } : { ok: false, error: 'limit', detail: lastErr };
     // 404 (model not available) or 5xx: try the next model
+    if (code >= 500) busy = true; else if (code === 404) gone++;
   }
-  return { ok: false, error: 'failed', detail: lastErr };
+  return { ok: false, error: busy ? 'busy' : gone === models.length ? 'gone' : 'failed', detail: lastErr };
 }
 var AI_SCHEMA = XT.AI.SCHEMA, SCAN_SCHEMA = XT.AI.SCAN_SCHEMA;
 function aiSystem(c) { return XT.AI.system(c); }
@@ -2536,8 +2541,9 @@ function aiHandle(body) {
     var img = body.scan || {}; var mime = String(img.mime || '');
     if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || typeof img.data !== 'string' || !img.data || img.data.length > 8000000) return { ok: false, error: 'badimage' };
     var r0 = aiCall(key, scanSystem(body.ctx || {}), [{ inlineData: { mimeType: mime, data: img.data } }, { text: 'Read this bill and return the entry.' }], SCAN_SCHEMA);
-    if (!r0.ok) return { ok: false, error: r0.error };
-    if (!r0.data || r0.data.isBill === false) return { ok: false, error: 'notbill' };
+    if (!r0.ok) return r0.minute ? { ok: false, error: r0.error, minute: true } : { ok: false, error: r0.error };
+    if (!r0.data) return { ok: false, error: 'failed' }; // 1.22: no answer at all (blocked, empty) isn't "not a bill"
+    if (r0.data.isBill === false) return { ok: false, error: 'notbill' };
     return { ok: true, entry: r0.data, model: r0.model };
   }
   if (body.recap) {
