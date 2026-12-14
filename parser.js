@@ -1272,6 +1272,8 @@
       return g;
     });
   }
+  // 1.21.1: "Northwind paid $200 and $1200": the second piece is just an amount, so it's read with the first one's words (two incomes, not one lost)
+  const bareSeg = sg => !/[a-z]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     if (one.splitN || one.split) return [one];
@@ -1324,7 +1326,7 @@
     if (!skip.some(x => !x)) return [one];
     // "Rahul paid 300 and I paid 200", "she spent 200": not all of it is yours
     const someoneElse = t => { const m = /\b([a-z]+) (paid|spent|gave|bought|covered)\b/.exec(t.toLowerCase()); if (m && /\b(?:the|those|these|that|some|all|his|her|their)\s+[a-z]+\s+$/.test(t.toLowerCase().slice(0, m.index)) && /^(he|she|they|it)$/.test(m[1])) return /\bowes?\b/.test(t.toLowerCase()); return (m && !/^(i|we|have|has|had|already|just|was|were|is|also|then|and|me|us|ive|weve|aur|yesterday|today|tonight|kal|aaj|earlier|so|ok|okay|maine|mene|humne|maine|humne|finally|only|actually|together)$/.test(m[1])) || /\bowes?\b/.test(t.toLowerCase()); };
-    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
+    if (out.some((d, i) => !skip[i] && (!(d.type === 'expense' || d.type === 'refund' || detectType(bareSeg(parts[i].seg) ? String(parts[i].text || '').toLowerCase() : String(parts[i].seg || '').toLowerCase(), ctx.incomeSources || []) === d.type || d.flowSet) || (mixed && d.type === 'expense' && !SPENT_ANY.test(String(parts[i].seg || ''))) || d.splitN || d.split || !(d.amount > 0) || Math.abs(d.amount - parts[i].v) > 0.01 || ((d.type === 'expense' || d.type === 'refund') && someoneElse(parts[i].text)) || (d.type === 'expense' && /\b(back|returned|return|refunded|wapas|vapas)\b/i.test(noTripBack(parts[i].text)))))) return [one];
     const rawT = String(raw || '').trim();
     // A place said for the whole note ("In Bangkok: coffee 300 and cake 200", "coffee 300 and cake 200 in Bangkok") goes to
     // every entry. A place said inside one entry ("EMI 1200. Japan trip, 200") stays with that entry only.
@@ -1464,6 +1466,8 @@
         .replace(/\bate (hundred|thousand)\b/gi, 'eight $1')
         .replace(/\b(\d{3})-(\d{4})\b/g, (m, a, b) => /^0/.test(b) || !(Number(a) % 50 === 0 && Number(b) > Number(a)) ? a + b : m)
         .replace(/\b4\s+(?=\d{3,}\b)/g, 'for ')
+        // 1.21.1: dictation hears "and" as "aid"/"add" between two amounts: "paid $200 aid $1200", "lunch 200 add dinner 300"
+        .replace(/(\d)(\s*(?:dollars?|bucks|rupees?|rs\.?|usd|inr|euros?|pounds?)?)\s+(?:aid|add)\s+(?=(?:[$₹€£]|rs\.?\s*)?\d|[a-z]+(?:\s+[a-z]+)?\s+(?:[$₹€£]|rs\.?\s*)?\d)/gi, '$1$2 and ')
         .replace(/\b(?:7|seven)[- ]?eleven\b/gi, () => wide('7') + '-Eleven');
       s = sayHindi(s);
       const named = detectCurrency(s.toLowerCase(), ctx && ctx.dollar);

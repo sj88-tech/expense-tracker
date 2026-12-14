@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { BUCKETS, INVEST_SUBS, TYPES, bucketById, parseText, learnFrom, ymd, fromYmd } = window.XT;
-  const VERSION = '1.21';
+  const VERSION = '1.21.1';
 
   /* ================= storage ================= */
   const K = { e: 'xt_entries', s: 'xt_settings', l: 'xt_learn', q: 'xt_queue' };
@@ -1813,7 +1813,8 @@
     siriCur = mode === 'speak' && opts.siri ? opts.siri : null;
     if (!(mode === 'scan' && opts.keep && scanJobs.length)) dropScans();
     if (mode === 'speak') { settings.kbHints = (settings.kbHints || 0) + 1; persist(); warmAI(); }
-    const savedCard = opts.saved ? `<div class="card row" id="savedCard" style="gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button>' : ''}</div>` : '';
+    // 1.21.1: a short pop-up, gone after 3 s like every other Undo (the keyboard comes back up, so it sits at the top, not the bottom)
+    const savedCard = opts.saved ? `<div class="card row" id="savedCard" role="status" style="position:relative;overflow:hidden;gap:12px;border-color:#23402F;background:#122019;padding:10px 10px 10px 16px"><span style="color:var(--good)">${ICON.check}</span><div class="grow small" style="flex:1">${esc(opts.saved)}</div>${opts.undo && undoFn ? '<button class="btn" data-act="undo" style="width:auto;min-height:36px;padding:0 14px;font-size:13px">Undo</button><span class="cd"></span>' : ''}</div>` : '';
     const body = mode === 'scan' ? scanBody(opts.problem) : `
       <textarea class="say" id="say" placeholder="“Swiggy 450”&#10;“Lent Rahul 2,000”&#10;“Northwind paid 1,200 dollars”" autocapitalize="sentences">${esc(prefill || '')}</textarea>
       <div id="quickPreview"></div>
@@ -1827,6 +1828,7 @@
       ${siriCur ? siriCard() : ''}
       ${body}
     </div>`;
+    if (opts.saved) { clearTimeout(savedTimer); const sc = $('#savedCard'); savedTimer = setTimeout(() => { if ($('#savedCard') === sc && sc) { sc.remove(); const st = $('#capState'); if (st && st.textContent === 'Saved') st.textContent = quickDraft ? 'Check and save' : 'Log something'; } }, STRIP_MS); }
     if (mode === 'scan' && opts.keep && scanJobs.length) { scanList(); return; }
     if (mode !== 'speak') return;
     setCapUI();
@@ -3030,7 +3032,7 @@
     else if (layer.kind === 'script') openScriptHelp();
     if (strip) placeStrip();
   }
-  let reviewFrom = null;
+  let reviewFrom = null, savedTimer = null;
   function backToList() { const r = reviewFrom; reviewFrom = null; if (!r) return false; layer = r; refreshLayer(); return true; }
   function setUndo(fn) { undoFn = fn; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undoFn = null; }, 30000); }
   function runUndo() {
@@ -4032,9 +4034,10 @@
     if (n || changed) persist();
     return n + changed;
   }
+  let syncAgain = false;
   async function sync(manual) {
     if (!settings.sheetUrl) { if (manual) snack('Add your Google Sheet link in Settings first', 'warn'); return; }
-    if (syncing) return;
+    if (syncing) { if (manual) syncAgain = true; return; } // 1.21.1: a tap while a sync runs isn't lost: it runs right after, and says so
     if (!navigator.onLine) { if (queue.length) setIssue('offline', `You’re offline · ${queue.length} change${queue.length === 1 ? '' : 's'} will sync when you’re back online`); if (manual) snack('You’re offline. It will sync later.', 'warn'); return; }
     syncing = true; let pulled = 0;
     try {
@@ -4056,6 +4059,7 @@
       if (manual) { setIssue('sync', 'Sync with your Google Sheet failed: ' + (e.message || 'check the link'), 'sync', 'Try again'); snack('Sync failed: ' + (e.message || 'check the link'), 'warn'); }
     } finally {
       syncing = false;
+      if (syncAgain) { syncAgain = false; setTimeout(() => sync(true), 0); }
       // don't redraw Settings under your fingers while you're typing a link or key
       if (layer && layer.kind === 'settings') { const f = document.activeElement; if (!f || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) openSettings(); }
       else if (layer && layer.kind === 'script') openScriptHelp();
@@ -4654,7 +4658,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'tzstart': { const z = awayTz(); settings.tzAsked = tz(); persist(); tripForm = null; if (z && z.c) tripForm = { country: z.c[0], len: '7', end: '', who: 'solo', group: [], place: '', when: 'now' }; openTrip(); break; }
       case 'settledo': doSettle(el.dataset.t, el.dataset.p, el.dataset.v === 'part'); break;
       case 'swbucket': { const id = el.dataset.id; closeSwipes(); editEntry(id); const e = entries.find(x => x.id === id); if (e && (e.type === 'expense' || e.type === 'refund')) { pickOpen = null; openPicker(); } break; }
-      case 'sync': sync(true); break;
+      case 'sync': busy(el, 'Syncing…'); await sync(true); busyDone(el); break; // 1.21.1: the button says it's working at once
       case 'gemon': {
         const k = (($('#gemKey') || {}).value || '').trim();
         if (!k) { fieldError('#gemKey', 'Paste your key first'); break; }
@@ -4690,7 +4694,7 @@ Don't add any other actions, questions, fields or headers.`;
         busyDone(el); await sync(false);
         openSettings(); snack('Connected to your sheet'); break;
       }
-      case 'resync': for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); sync(true); break;
+      case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); await sync(true); busyDone(el); break;
       case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
       case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;

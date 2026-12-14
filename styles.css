@@ -193,6 +193,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background
 .snack.warn .ic{color:var(--warn)}
 .snack .msg{flex:1;min-width:0;line-height:1.35}
 .snack button{background:none;border:0;color:#9CC3E8;font-weight:600;font-size:14px;padding:6px 8px;min-height:36px}
+#savedCard .cd{position:absolute;left:0;bottom:0;height:2px;background:var(--good);animation:undoCd 3s linear forwards}
 .snack .cd{position:absolute;left:0;bottom:0;height:2px;background:#9CC3E8;animation:undoCd 3s linear forwards}
 @keyframes snackIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .fieldbad{box-shadow:inset 0 0 0 1px var(--bad);border-radius:12px}
@@ -335,3 +336,10 @@ button.htile{cursor:pointer;min-height:auto}
 .htile .l svg{width:14px;height:14px}
 .htile .v{font-size:16px;margin-top:2px;color:var(--bright);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .htile .c{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.3}
+/* 1.21.1: every button shows it was touched (the grey iPhone flash is off app-wide), and long-press doesn't select or black out a button */
+button,a.btn,[role="button"],.btn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+button,a.btn,[role="button"]{transition:opacity .12s ease,transform .12s ease}
+button:not(:disabled):active,a.btn:active,[role="button"]:active{opacity:.6;transition:none}
+.btn:not(:disabled):active,.micbig:active,.iconbtn:active,.duebtn:active,.pill:active{transform:scale(.97)}
+.item:not(:disabled):active{background:#1C1F24}
+.swipe .item:active,.swipe .item:not(:disabled):active{opacity:1;background:#1C1F24}
