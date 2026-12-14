@@ -1005,7 +1005,7 @@
         <div class="list" style="margin-top:10px">${spots.map((s, i) => `<div class="item"><div class="grow"><div class="t">${esc(s.name)} · ${money(s.amount)}</div><div class="s">Around the ${s.day}${[0, 'st', 'nd', 'rd'][s.day % 10 > 3 || (s.day > 10 && s.day < 14) ? 0 : s.day % 10] || 'th'} · ${s.months} months</div></div><button class="addlim" data-act="billspot" data-i="${i}">+ Add</button><button class="link" data-act="billnospot" data-i="${i}" aria-label="Not a bill" style="min-height:30px;color:var(--muted)">✕</button></div>`).join('')}</div></div>` : ''}
       <div class="small muted" style="line-height:1.5;text-align:center;padding:0 6px">Nothing is logged on its own unless you choose that for a bill. On the day, Home asks “Log it?”.</div>`;
   }
-  let billDraft = null;
+  let billDraft = null, billTapHold = 0;
   function openBill(id, seed) {
     const b = id ? billsAll().find(x => x.id === id) : null;
     billDraft = b ? Object.assign({}, b) : Object.assign({ id: '', name: '', amount: '', bucket: 'personal', sub: null, type: 'expense', day: Number(todayYmd().slice(8)), every: 1, auto: false, about: false }, seed || {});
@@ -4404,6 +4404,8 @@ Don't add any other actions, questions, fields or headers.`;
       return;
     }
     const a = el.dataset.act;
+    // 1.22: a quick second tap on Log it / Not this month / ✕ lands on the next bill's button, which moved up under the finger; it's ignored
+    if (['billlog', 'billskip', 'billnospot', 'billopen'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
     switch (a) {
       case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
       case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;
