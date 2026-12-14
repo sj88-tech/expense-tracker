@@ -135,6 +135,42 @@ try:
       check('B001 …and nothing is late on Home', ph.pg.locator('#billsDue .item').count() == 0)
       ph.close()
 
+    # B002: a logged bill entry moved into last month is never overwritten or moved back
+    if want('B002'):
+      def redate(ph, eid, ymd):
+        pg = ph.pg; ph.tab('activity')
+        pg.locator(f'#app [data-act=edit][data-id="{eid}"]').first.dispatch_event('click'); pg.wait_for_timeout(300)
+        pg.fill('#f_date', ymd); pg.dispatch_event('#f_date', 'change'); pg.wait_for_timeout(100)
+        pg.click('[data-act=save]'); pg.wait_for_timeout(600); ph.closeL()
+      # December's "Log it now" was moved to 28 Nov (it was November's rent); on 28 Dec she logs December's
+      bills = [bill('brent', 'Rent', 18000, 'household', 28, '2026-10')]
+      ents = [ent('r10', '2026-10-28', 18000, 'household', 'Rent', billId='brent'), ent('x', '2026-11-28', 18000, 'household', 'Rent', billId='brent', id='bill_brent_2026-12')]
+      ents[1]['id'] = 'bill_brent_2026-12'
+      ph = Phone(b, ist(2026, 12, 28, 10, 0), extra={'bills': bills}, ents=ents)
+      home = ph.text('#billsDue')
+      check('B002 28 Dec: December\'s rent is due (the moved entry counts for November)', 'Rent' in home and 'Due today' in home, home)
+      tap(ph, '#billsDue [data-act=billlog][data-id=brent]', 500)
+      r = of(ph, 'brent')
+      check('B002 Log it keeps November\'s rent and adds December\'s as a second entry', [x[1] for x in r] == ['2026-10-28', '2026-11-28', '2026-12-28'] and len(set(x[0] for x in r)) == 3, r)
+      check('B002 …November still has its ₹18,000', any(x[1] == '2026-11-28' and x[2] == 18000 for x in r), r)
+      tap(ph, '#billsDue [data-act=billlog][data-id=brent]', 300)
+      check('B002 logging again makes nothing more', len(of(ph, 'brent')) == 3, of(ph, 'brent'))
+      ph.close()
+      # rent due on the 1st, logged for her on 1 Dec; she paid it early, on 29 Nov, and moves the date
+      for auto in (True, False):
+        bills = [bill('brent', 'Rent', 18000, 'household', 1, '2026-10', auto=auto)]
+        ents = [ent('r11', '2026-11-01', 18000, 'household', 'Rent', billId='brent')]
+        ph = Phone(b, ist(2026, 12, 1, 9, 0), extra={'bills': bills}, ents=ents)
+        if not auto: tap(ph, '#billsDue [data-act=billlog][data-id=brent]', 500)
+        redate(ph, 'bill_brent_2026-12', '2026-11-29')
+        ph.tab('home')
+        k = 'auto' if auto else 'ask me'
+        check(f'B002 ({k}) after moving December\'s rent to 29 Nov, Home doesn\'t ask for Rent again', ph.pg.locator('#billsDue [data-id=brent]').count() == 0, ph.text('#billsDue'))
+        ph.away_and_back(ist(2026, 12, 1, 19, 0))
+        check(f'B002 ({k}) back at 19:00 the date she set stays', of(ph, 'brent') == [('er11', '2026-11-01', 18000), ('bill_brent_2026-12', '2026-11-29', 18000)], of(ph, 'brent'))
+        check(f'B002 ({k}) …and Rent isn\'t due', ph.pg.locator('#billsDue [data-id=brent]').count() == 0)
+        ph.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

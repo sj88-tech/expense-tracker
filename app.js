@@ -777,7 +777,13 @@
     return `${m}-${String(Math.min(b.day || 1, daysIn(m))).padStart(2, '0')}`;
   }
   function billNext(b) { const m = todayYmd().slice(0, 7); for (let i = 0; i < 13; i++) { const mm = shiftMonth(m, i); const d = billDue(b, mm); if (d && (i || billState(b, mm) !== 'paid')) return d; } return null; }
-  const billEntry = (b, m) => entries.find(e => e.billId === b.id && e.date.slice(0, 7) === m);
+  // 1.22: an entry logged for month m (id bill_<id>_<m>) and later moved to another month still counts for m when that other
+  // month is already paid by another entry or isn't a bill month (paid early); otherwise it counts as the month it was moved to
+  const billKey = (b, m) => `bill_${b.id}_${m}`.slice(0, 60);
+  function billEntry(b, m) {
+    const own = entries.filter(e => e.billId === b.id);
+    return own.find(e => e.date.slice(0, 7) === m) || own.find(e => { const dm = e.date.slice(0, 7); return e.id === billKey(b, m) && (!billDue(b, dm) || own.some(x => x !== e && x.date.slice(0, 7) === dm)); });
+  }
   const billSkipped = (b, m) => ((settings.billSkips || {})[b.id] || []).includes(m);
   function billState(b, m) {
     m = m || todayYmd().slice(0, 7);
@@ -808,7 +814,9 @@
   function logBill(b, quiet, m) {
     m = m || todayYmd().slice(0, 7); const due = billDue(b, m) || todayYmd(), date = due < todayYmd() ? due : todayYmd();
     const old = billEntry(b, m); if (old) return old;
-    const e = { id: `bill_${b.id}_${m}`.slice(0, 60), date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
+    // 1.22: never write over an entry that was moved to another month; the same next id on both phones, so still never doubled
+    let id = billKey(b, m); for (let k = 2; entries.some(x => x.id === id); k++) id = billKey(b, m).slice(0, 56) + '_' + k;
+    const e = { id, date, type: b.type === 'investment' ? 'investment' : 'expense', amount: b.amount, currency: HOME(), origAmount: null, rate: null,
       trip: null, bucket: b.type === 'investment' ? 'investments' : b.bucket, sub: b.sub || null, person: null, title: b.name, note: '', raw: '', createdAt: Date.now(), billId: b.id };
     upsert(e);
     if (settings.billSkips && settings.billSkips[b.id]) settings.billSkips[b.id] = settings.billSkips[b.id].filter(x => x !== m);
