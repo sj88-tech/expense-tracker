@@ -357,13 +357,13 @@ try:
       except Exception: pass
     ctx.close()
 
-    # What's new for 1.21: Aryan's thanks on top; a phone that missed 1.20 also gets Siri and the optional sheet update (with Skip)
+    # What's new for 1.21: Aryan's thanks on top; a phone that missed 1.20 (and so 1.21 and 1.22) also gets Siri and the optional sheet update (with Skip)
     wnTxt = lambda pg: pg.inner_text('#layer') if pg.locator('#layer .overlay').count() else ''
     c, pg, S = phone(extra={'seen121': False}); ok = wait_for(pg, "!!document.querySelector('#layer .overlay')", 4000); t = wnTxt(pg)
     check('What\'s new 1.21: thanks Aryan on top, then the 5 new lines', ok and t.index('Thank you, Aryan') < t.index('A tidier Home') and all(x in t for x in ['Budgets that look ahead', 'Bills, remembered', 'Any dates, as a PDF', 'Swipe back']), t[:400])
     check('…up to date: no "Also new" part and no sheet card', pg.locator('#wnMissed').count() == 0 and 'Say it to Siri' not in t and pg.locator('#wnScript').count() == 0)
     c.close()
-    c, pg, S = phone(extra={'seen121': False, 'seen120': False, 'scriptV': 119}, pull={'v': 119}); ok = wait_for(pg, "!!document.querySelector('#layer .overlay')", 4000); t = wnTxt(pg)
+    c, pg, S = phone(extra={'seen122': False, 'seen121': False, 'seen120': False, 'scriptV': 119}, pull={'v': 119}); ok = wait_for(pg, "!!document.querySelector('#layer .overlay')", 4000); t = wnTxt(pg)
     check('missed 1.20: Siri under "Also new since you last opened Sterling", after the 1.21 lines', ok and pg.locator('#wnMissed').count() == 1 and t.index('Swipe back') < t.index('Say it to Siri') and 'Japan, Thailand' in t, t[:700])
     check('…with the optional sheet update card: Show me how and Skip', pg.locator('#wnScript [data-act=scripthelp]').count() == 1 and pg.locator('#wnScript [data-act=wnskip]').count() == 1 and 'Siri' in pg.inner_text('#wnScript'))
     pg.click('#wnScript [data-act=wnskip]'); pg.wait_for_timeout(150)
