@@ -5061,7 +5061,7 @@ Don't add any other actions, questions, fields or headers.`;
   checkTz(); refreshRate().then(offerRateFix);
   // after the first sync, so a phone whose other phone already moved to Travel just sees what's new
   // 1.21: What's new waits at most 1.5 s for a slow sheet; if something is open then, it shows when you're next on Home
-  let wnTried = false; const tryWN = () => { if (wnTried) return; wnTried = true; wnArmed = true; maybeWhatsNew(); };
+  let wnTried = false; const tryWN = () => { if (wnTried) return; wnTried = true; wnArmed = true; if (ui.view === 'home' && !$('#pickerSheet') && !selIds) maybeWhatsNew(); }; // 1.22: same checks as the wait for Home (L335)
   setTimeout(tryWN, 1900);
   Promise.resolve(sync(false)).catch(() => {}).then(() => setTimeout(() => { try { autoBills(); } catch (_) {} tryWN(); siriLand(); }, 400));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

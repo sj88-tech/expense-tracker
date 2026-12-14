@@ -375,6 +375,33 @@ try:
       check('B121 …made with one page canvas, not one per page', cv <= 2, (cv, n))
       c.close()
 
+    # ---------- B090: What's new never opens behind an open sheet or over Activity/Stats when the sheet is slow ----------
+    if run('B090'):
+      held = []
+      def slow(r):
+        u = r.request.url
+        if u.startswith('https://script.google.com/'):
+          if 'pull=1' in u: held.append(r); return
+          return r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'app': 'sterling', 'v': 120}))
+        return r.continue_() if u.startswith('http://localhost') else r.abort()
+      ctx = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Asia/Kolkata'); ctx.route('**/*', slow)
+      pg = ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(BASE); pg.wait_for_timeout(200)
+      nb = pg.evaluate('XT.STARTER_BUCKETS([])')
+      ST = {'setupDone': True, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'homeTz': 'Asia/Kolkata', 'seen117': True, 'seen118': True, 'seen119': True, 'seen1191': True, 'seen120': True, 'seen121': False, 'seen119past': True, 'buckets': nb, 'trips': [], 'sheetUrl': SHEET, 'scriptV': 120, 'scriptSeen': 1, 'lastBackup': int(NOW)}
+      ENTS = [{'id': f'w{i}', 'date': D(i), 'type': 'expense', 'amount': 100, 'currency': 'INR', 'bucket': 'personal', 'sub': 'Food', 'title': 'Tea', 'note': '', 'raw': '', 'createdAt': i} for i in range(3)]
+      pg.evaluate("([s,e])=>{localStorage.clear();localStorage.xt_entries=JSON.stringify(e);localStorage.xt_settings=JSON.stringify(s)}", [ST, ENTS])
+      pg.reload(); pg.wait_for_timeout(150)
+      pg.click('nav.tabs [data-v=activity]'); pg.wait_for_timeout(150); pg.click('#app [data-act=export]'); pg.wait_for_timeout(2600)
+      check("B090 What's new doesn't open under the open Export sheet", pg.locator('#layer .overlay').count() == 0 and pg.locator('#pickerSheet').count() == 1, pg.inner_text('#layer')[:100])
+      pg.click('#pickerSheet', position={'x': 20, 'y': 20}); pg.wait_for_timeout(900)
+      check("B090 …nor over Activity once the sheet closes", pg.locator('#layer .overlay').count() == 0 and pg.evaluate("document.querySelector('nav.tabs .on').dataset.v") == 'activity')
+      pg.click('nav.tabs [data-v=home]')
+      check("B090 …it shows back on Home (L335)", wait_for(pg, "document.querySelector('#layer').innerText.includes('Bills, remembered')", 2500))
+      for r in held:
+        try: r.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'entries': [], 'buckets': None, 'ctx': None, 'ai': False, 'v': 120, 'waiting': []}))
+        except Exception: pass
+      ctx.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
