@@ -738,8 +738,10 @@
   const BILL_RX = [[3, /\b(?:every|each)\s+(?:3|three)\s+months?\b|\bquarterly\b|\bevery\s+quarter\b|\bhar\s+teen\s+mahine\b/i],
     [12, /\b(?:every|each|per)\s+year\b|\byearly\b|\bannually\b|\bhar\s+saal\b/i],
     [1, /\b(?:every|each|per)\s+month\b|\bmonthly\b|\ba\s+month\b|\bhar\s+mahin[ae]\b|\bmahine\s+ka\b/i]];
+  // 1.22: "a month ago/back", "twice a month", "for a month" aren't something you pay every month
+  const NOT_BILL = /\b(?:twice|thrice|once|for)\s+a\s+month\b|\ba\s+month\s+(?:ago|back|before|earlier)\b/gi;
   function billWords(text) {
-    const t = String(text || ''); const hit = BILL_RX.find(([, rx]) => rx.test(t)); if (!hit) return null;
+    const t = String(text || ''); const hit = BILL_RX.find(([, rx]) => rx.test(t.replace(NOT_BILL, ' '))); if (!hit) return null;
     const dm = t.match(/\b(?:on|by)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i) || t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
     const day = dm && Number(dm[1]) >= 1 && Number(dm[1]) <= 31 ? Number(dm[1]) : /\blast\s+day\b/i.test(t) ? 31 : null;
     return { every: hit[0], day };

@@ -87,6 +87,13 @@ class Phone:
 def tap(ph, sel, wait=400):
   if ph.pg.locator(sel).count(): ph.pg.locator(sel).first.click(); ph.pg.wait_for_timeout(wait); return True
   print('     (nothing to tap: %s)' % sel); return False
+def say(ph, text):
+  pg = ph.pg
+  if not pg.locator('#say').count(): pg.locator('#app [data-act=capture][data-m=speak]').first.click(); pg.wait_for_timeout(300)
+  prev = ph.text('#quickPreview')
+  pg.fill('#say', text); pg.dispatch_event('#say', 'input')
+  wait_for(pg, "(t => t && t !== %s)((document.querySelector('#quickPreview') || {}).innerText || '')" % json.dumps(prev), 5000); pg.wait_for_timeout(300)
+  return ph.text('#quickPreview')
 def of(ph, bid): return sorted([(e['id'], e['date'], e['amount']) for e in ph.entv() if e.get('billId') == bid], key=lambda x: x[1])
 
 try:
@@ -368,6 +375,44 @@ try:
       check('B086 the sheet of a skipped bill offers Log it now', ph.pg.locator('#pickerSheet [data-act=billlog]').count() == 1, ph.text('#pickerSheet'))
       tap(ph, '#pickerSheet [data-act=billlog]', 400)
       check('B086 …which logs it and clears the skip', [x[0] for x in of(ph, 'bnet')] == ['bill_bnet_2026-12'] and not (ph.setv().get('billSkips') or {}).get('bnet'), (of(ph, 'bnet'), ph.setv().get('billSkips')))
+      ph.close()
+
+    # B088: "a month ago", "a month back", "twice a month" aren't bills
+    if want('B088'):
+      ph = Phone(b, ist(2026, 12, 14, 10, 0))
+      for t in ['shoes 3000 a month ago', 'paid 2000 for the dentist a month back', 'haircut 300 twice a month', 'gym 1500 for a month']:
+        card = say(ph, t)
+        check(f'B088 "{t}" asks nothing about bills', 'Add it to your bills' not in card, card)
+      card = say(ph, 'Netflix 649 a month')
+      check('B088 "Netflix 649 a month" still asks', 'Add it to your bills' in card, card)
+      ph.close()
+
+    # B080: two bills said together stay two bills
+    if want('B080'):
+      ph = Phone(b, ist(2026, 12, 14, 10, 0))
+      say(ph, 'Netflix 649 every month and Spotify 119 every month')
+      ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(500)
+      bl = sorted((x['name'], x['amount']) for x in ph.setv().get('bills') or [])
+      check('B080 two bills, Netflix ₹649 and Spotify ₹119', bl == [('Netflix', 649), ('Spotify', 119)], bl)
+      es = sorted((e['title'], e['amount'], bool(e.get('billId'))) for e in ph.entv())
+      check('B080 …and two entries, each linked', es == [('Netflix', 649, True), ('Spotify', 119, True)], es)
+      ph.close()
+      # ordinary things said together are still joined
+      ph = Phone(b, ist(2026, 12, 14, 10, 0))
+      say(ph, 'milk 60, bread 45, eggs 90'); ph.pg.click('[data-act=quicksave]'); ph.pg.wait_for_timeout(500)
+      check('B080 milk, bread and eggs are still one entry', [e['amount'] for e in ph.entv()] == [195], ph.entv())
+      ph.close()
+
+    # B083: saying a bill that's already logged this month says so, instead of offering to mark it
+    if want('B083'):
+      bills = [bill('bnet', 'Netflix', 649, 'personal', 5, '2026-12')]
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills}, ents=[ent('x', '2026-12-05', 649, 'personal', 'Netflix', billId='bnet')])
+      card = say(ph, 'Netflix 649 every month')
+      check('B083 the card says Netflix is already logged for December', 'already logged' in card and 'December' in card and 'this month’s' not in card, card)
+      ph.close()
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
+      card = say(ph, 'Netflix 649 every month')
+      check('B083 not logged yet: it still asks "This month\'s Netflix?"', 'This month’s Netflix?' in card, card)
       ph.close()
 
     check('no page errors', not errs, errs)
