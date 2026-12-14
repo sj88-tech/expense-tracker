@@ -1806,16 +1806,44 @@
     const waysM = tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:in(?:to)?\\s+)?' + NW + '\\s*(?:ways?|people|of us)?(?![\\d.,]*\\s*(?:k|rs|rupees|₹))\\b'))
       || tt.match(new RegExp('\\bsplit(?: it| the bill| equally)*\\s+(?:between|among(?:st)?)\\s+' + NW + '(?:\\s+(?:people|of us))?\\b'))
       || tt.match(new RegExp('\\b' + NW + '\\s+ways\\b'));
-    const namesM = tt.match(/\bsplit(?: it| the bill| equally)*\s+(?:with|between|among(?:st)?)\s+([a-z]+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)[a-z]+)+)/);
     const NOTNAME = /^(i|we|me|already|have|has|just|was|is|are|maine|mene|humne|then|actually|earlier|finally|kal|aaj|only|ok|okay|so|also|today|yesterday|tonight|and|but|first|later|amount|bill|total|she|he|they|who|you|everyone|all|each|someone|people|us|it|that|this|ways|way)$/;
+    // 1.22: who a split is with, wherever it's said: "split 3 ways with Rahul and Priya", "split cab 600 with rahul", "between asha rahul and me",
+    // "rahul and I split the cab"; not "equally", "everyone", "friends", "the team", or the next thing in a list ("split with rahul and cab 300")
+    const known = (ctx.people || []).map(p => String(p).toLowerCase());
+    const GROUPW = /^(everyone|everybody|all|friends|friend|team|the|guys|them|colleagues|family|roommates|flatmates|group|gang|others|equally|evenly|both|bill|whole|my|our|of|people|ways?)$/;
+    const okName = w => known.includes(w) || (w.length > 1 && !NOTNAME.test(w) && !STOP.has(w) && !GROUPW.test(w) && !FILLER.has(w) && !notPerson(w) && !NUMW[w] && !detect(w).size && !Object.keys(E_SMALL).includes(w));
+    const splitNames = (() => {
+      const sm = /\bsplit\b(.*)$/.exec(tt); if (!sm) return [];
+      const wm = /\b(?:with|between|among(?:st)?)\s+(.*)$/.exec(sm[1]);
+      const out = [];
+      if (wm) {
+        const tok = wm[1].match(/[a-z]+|\d[\d,.]*|[,&;.]/g) || [];
+        for (let k = 0; k < tok.length; k++) {
+          const w = tok[k];
+          if (w === ',' || w === '&' || w === 'and') continue;
+          if (/^[;.]$/.test(w) || /^\d/.test(w) || (tok[k + 1] && /^\d/.test(tok[k + 1]) && !known.includes(w))) break; // "and cab 300": the next thing
+          if (/^(me|myself|i|us)$/.test(w)) continue;
+          if (!okName(w)) break;
+          if (k > 0 && !known.includes(w) && !/^(,|&|and)$/.test(tok[k - 1])) break; // names said without "and" or a comma: only people you know
+          out.push(w);
+        }
+      }
+      const am = /(?:^|[,.;]\s*)(?:(?:today|yesterday|so|ok|and|then)\s+)*(?:me and ([a-z]+)|([a-z]+) and (?:i|me)) split\b/.exec(tt);
+      if (!out.length && am && okName(am[1] || am[2])) out.push(am[1] || am[2]);
+      if (!out.length && !wm) { const dm = /\bsplit(?: it)?\s+([a-z]+)/.exec(tt); if (dm && known.includes(dm[1])) out.push(dm[1]); }
+      if (!out.length) { const w2 = /\bwith\s+([a-z]+)\b/.exec(tt); if (w2 && known.includes(w2[1])) out.push(w2[1]); } // "lunch 300 with Priya split equally"
+
+      return out;
+    })();
+    const namesM = splitNames.length >= 2 || (splitNames.length && tt.match(new RegExp('\\b' + NW + '\\s+ways\\b|\\bsplit(?: it| the bill| equally)*\\s+(?:in(?:to)?\\s+|between\\s+|among(?:st)?\\s+)?' + NW + '\\b'))) ? [null, splitNames.join(',')] : null;
     const payerM = tt.match(/\bpaid by ([a-z]+)\b/) || tt.match(/(?:^|[,.;]\s*|\band\s+)([a-z]+) paid\b/);
     const twoOfUs = /\bsplit(?: it| the bill| equally)*\s+(?:with me|between (?:us|the two of us|both of us)|50[- ]?50|half and half)\b|\bmy half\b|\b(?:aadha[ -]aadha|half[ -]half|fifty[ -]fifty)\b/.test(tt);
-    const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !/\bsplit(?: it)?(?: with| between)?\s+[a-z]+/.test(tt.replace(/\bsplit\s+(?:it\s+)?(?:\d|ways?)/, ''));
+    const bareSplit = /\bsplit\b/.test(tt) && !twoOfUs && !splitNames.length;
     let payer = null;
     if (payerM && !NOTNAME.test(payerM[1]) && !notPerson(payerM[1])) payer = payerM[1];
     const capName = w => { const o = d.raw.match(new RegExp('\\b' + w + '\\b', 'i')); const x = o ? o[0] : w; return x.charAt(0).toUpperCase() + x.slice(1); };
     if ((type === 'expense' || payer) && (waysM || namesM || twoOfUs || (bareSplit && /\bsplit\b/.test(tt)))) {
-      let names = namesM ? namesM[1].split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(w => w && !NOTNAME.test(w) && !STOP.has(w)).map(capName) : [];
+      let names = namesM ? namesM[1].split(',').filter(Boolean).map(capName) : [];
       const payerName = payer ? capName(payer) : 'me';
       if (payer) names = names.filter(x => x.toLowerCase() !== payer);
       let n = waysM ? toN(waysM[1]) : (names.length ? names.length + 1 + (payer ? 1 : 0) : twoOfUs ? 2 : null);
@@ -1830,7 +1858,7 @@
     }
     // split: "dinner 3000 split with priya" / "priya owes half" / "priya owes me 1200"
     const forUs = tt.match(/\bfor (?:me and ([a-z]+)|([a-z]+) and me)\b/);
-    const splitWith = tt.match(/\bsplit(?: it)?(?: with| between)?\s+([a-z]+)/) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
+    const splitWith = (splitNames.length === 1 ? [null, splitNames[0]] : null) || (forUs && /\b(?:pay|give|return|send|transfer)s? (?:me|us) (?:back )?half\b|\bhalf\b|\bsplit\b|\bshare\b/.test(tt) ? [null, forUs[1] || forUs[2]] : null);
     const owesHalf = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?half\b/);
     const owesAmt = tt.match(/\b([a-z]+)\s+owes?\s+(?:me\s+)?(?:₹|rs\.?\s*)?(\d[\d,]*)/);
     if (type === 'expense' && !d.splitN && (splitWith || owesHalf || owesAmt)) {

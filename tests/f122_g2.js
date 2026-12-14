@@ -106,5 +106,20 @@ for (const [t, want] of [
   for (const [t, want] of [['coffee 300 no sorry 350', 'expense 350 Coffee '], ['Lent Rahul 500, no actually he lent me 500', 'borrowed 500 Borrowed from Rahul Rahul'], ['lunch 300, actually also coffee 100', 'expense 400 Lunch & coffee ']]) { const got = listG(t); ck(`B028 unchanged: "${t}" = ${want}`, got === want, got); }
 }
 
+/* ---------- B019 + T04, B029, B030, B051: who a split is with ---------- */
+const sp = d => d.splitN ? 'N' + d.splitN.n + ':' + d.splitN.names.join('+') + (d.splitN.payer !== 'me' ? ' payer ' + d.splitN.payer : '') : d.split ? 'with ' + d.split.person + ' ' + d.split.share : 'none';
+for (const [t, want] of [
+  ['cab 900 split 3 ways with Rahul and Priya', 'N3:Rahul+Priya'], ['cab 900 split three ways with rahul and priya', 'N3:Rahul+Priya'],
+  ['cab 900 split 3 ways between rahul, priya and me', 'N3:Rahul+Priya'], ['dinner 4000 split 4 ways with Rahul, Priya and Kabir', 'N4:Rahul+Priya+Kabir'],
+  ['dinner 4000 split 4 ways with Priya', 'N4:Priya'], ['dinner 4000 split 4 ways with Priya and Kabir', 'N4:Priya+Kabir'],
+  ['dinner 2200 split equally', 'Nnull:'], ['dinner 2200 split evenly', 'Nnull:'], ['dinner 2200 split with everyone', 'Nnull:'], ['dinner 2200 split it with friends', 'Nnull:'],
+  ['split cab 600 with rahul', 'with Rahul 300'], ['split cab 600 with rahul and priya', 'N3:Rahul+Priya'],
+  ['split dinner 3000 with asha', 'with Asha 1500'], ['split the cab 600 with rahul', 'with Rahul 300'], ['rahul and I split the cab 600', 'with Rahul 300'],
+  ['dinner 2200 we split it', 'Nnull:'], ['lunch 900 split with the team', 'Nnull:'], ['dinner 3000 split between asha rahul and me', 'N3:Asha+Rahul'],
+  ['dinner 1200 split with rahul and cab 300 and snacks 150', 'with Rahul 600'], ['lunch 300 with Priya split equally', 'with Priya 150'],
+  ['dinner 3000 split with priya', 'with Priya 1500'], ['dinner 1000 split with Rahul and Priya', 'N3:Rahul+Priya'], ['dinner 4000 split 4 ways', 'N4:'],
+  ['cab 900 split', 'Nnull:'], ['split 600 between me, Rahul and Priya', 'N3:Rahul+Priya'], ['dinner 3000 split with meera', 'with Meera 1500'],
+]) { const d = P(t); ck(`B019/B029/B030/B051 "${t}" = ${want}`, sp(d) === want && d.amount === (Number((t.match(/\d+/) || [])[0])), [sp(d), d.amount]); }
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
