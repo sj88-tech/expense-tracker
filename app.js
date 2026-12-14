@@ -581,14 +581,26 @@
     const bRows = Object.entries(byB).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]), bTot = bRows.reduce((t, [, v]) => t + v, 0);
     const big = L.filter(e => effect(e).spend > 0).sort((x, y) => effect(y).spend - effect(x).spend).slice(0, 5);
     const W = 1190, H = 1684, M = 84, FONT = '-apple-system, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
-    const pages = []; let cv, g, y = 0;
-    const newPage = () => { cv = document.createElement('canvas'); cv.width = W; cv.height = H; g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; pages.push(cv); y = M; };
+    // 1.22: one page canvas, reused: each page is drawn, turned into a JPEG and cleared before the next, so a year doesn't hold every page at once.
+    // A first quick pass that draws nothing counts the pages for "Page i of n".
+    const jpgs = []; let cv = null, g, y = 0, dry = true, nPages = 0;
+    const NOOP = () => {}, STUB = { fillRect: NOOP, fillText: NOOP, beginPath: NOOP, arc: NOOP, fill: NOOP, rect: NOOP, roundRect: NOOP, measureText: () => ({ width: 0 }) };
+    const endPage = () => {
+      g.font = `400 18px ${FONT}`; g.fillStyle = '#9AA0A6'; g.textAlign = 'left'; g.fillText(`Made with Sterling on ${dShort(todayYmd())}`, M, H - 50); g.textAlign = 'right'; g.fillText(`Page ${jpgs.length + 1} of ${nPages}`, W - M, H - 50); g.textAlign = 'left';
+      const bin = atob(cv.toDataURL('image/jpeg', 0.86).split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); jpgs.push(u);
+    };
+    const newPage = () => {
+      if (dry) { g = STUB; nPages++; y = M; return; }
+      if (cv) endPage(); else { cv = document.createElement('canvas'); cv.width = W; cv.height = H; g = cv.getContext('2d'); }
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; y = M;
+    };
     const font = (px, w) => { g.font = `${w || 400} ${px}px ${FONT}`; };
     const fit = (t, max) => { t = String(t || ''); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
     const text = (t, x, yy, px, col, w, align, max) => { font(px, w); g.fillStyle = col || '#16181B'; g.textAlign = align || 'left'; g.fillText(max ? fit(t, max) : String(t), x, yy); g.textAlign = 'left'; };
     const room = h => { if (y + h > H - M - 30) { newPage(); return true; } return false; };
     const heading = t => { room(110); y += 36; text(t, M, y, 30, '#16181B', 700); y += 22; g.fillStyle = '#E3E5E8'; g.fillRect(M, y, W - 2 * M, 2); y += 30; };
     const sgn = e => (['income', 'refund', 'repaid_to_me', 'borrowed'].includes(e.type) ? '+' : '−') + money(e.amount).replace('−', '');
+    const draw = () => {
     newPage();
     text('STERLING · SUMMARY', M, y + 6, 20, '#80868E', 600); y += 64;
     text(a.label === 'search' ? 'Search results' : a.label, M, y, 52, '#16181B', 700); y += 46;
@@ -638,10 +650,9 @@
       text(sgn(e), W - M, y, 24, inn ? '#1E7A4C' : '#16181B', 500, 'right'); y += 46;
       g.fillStyle = '#F0F1F3'; g.fillRect(M, y - 30, W - 2 * M, 1);
     }
-    pages.forEach((c, i) => { const cg = c.getContext('2d'); cg.font = `400 18px ${FONT}`; cg.fillStyle = '#9AA0A6'; cg.textAlign = 'left'; cg.fillText(`Made with Sterling on ${dShort(todayYmd())}`, M, H - 50); cg.textAlign = 'right'; cg.fillText(`Page ${i + 1} of ${pages.length}`, W - M, H - 50); });
+    };
+    draw(); dry = false; draw(); endPage(); cv.width = cv.height = 0;
     // pages as JPEG pictures inside a plain PDF
-    const jpgs = [];
-    for (const c of pages) { const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86)); jpgs.push(new Uint8Array(await bl.arrayBuffer())); }
     const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
     const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n${body}\nendobj\n`); };

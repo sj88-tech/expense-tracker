@@ -360,6 +360,21 @@ try:
       check('B120 this month (no search) is drawn in full', r4 == len([e for e in YEAR if e['date'][:7] == M]) or pg.locator('#app [data-act=actmore]').count() == 1, r4)
       c.close()
 
+    # ---------- B121: a long PDF reuses one page canvas instead of keeping every page in memory ----------
+    if run('B121'):
+      import re as _re
+      LOTS = [{'id': f'p{i}', 'date': D(i // 6), 'type': 'expense', 'amount': 100 + i % 50, 'currency': 'INR', 'bucket': 'personal', 'sub': 'Food', 'title': f'Snack {i}', 'note': '', 'raw': '', 'createdAt': i} for i in range(1200)]
+      c, pg, S = phone(ents=LOTS)
+      pg.evaluate("(()=>{window.__cv=0;const ce=document.createElement.bind(document);document.createElement=(t,...a)=>{if(String(t).toLowerCase()==='canvas')window.__cv++;return ce(t,...a)}})()")
+      pg.click('nav.tabs [data-v=activity]'); pg.wait_for_timeout(300); pg.fill('#actSearch', 'snack'); pg.wait_for_timeout(600)
+      pg.click('#app [data-act=export]'); pg.wait_for_timeout(200)
+      with pg.expect_download(timeout=60000) as dl: pg.click('[data-act=exppdf]')
+      pdf = open(dl.value.path(), 'rb').read(); n = len(_re.findall(rb'/Type /Page ', pdf)); cv = pg.evaluate('window.__cv')
+      xref = int(pdf[pdf.rindex(b'startxref') + 10:].split()[0])
+      check('B121 a 1,200-entry PDF has many pages and a good index', n >= 20 and pdf[:8] == b'%PDF-1.4' and pdf[xref:xref + 4] == b'xref' and f'/Count {n} '.encode() in pdf, (n, pdf[:8]))
+      check('B121 …made with one page canvas, not one per page', cv <= 2, (cv, n))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:
