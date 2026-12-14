@@ -2519,7 +2519,9 @@
     }
     if (!d.titleEdited && a.title) { d.title = String(a.title).trim().slice(0, 48); d.aiTitle = d.type; }
     if (a.note !== undefined) d.note = a.note ? String(a.note).trim().slice(0, 300) : '';
-    if (d.type === 'expense' && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
+    // 1.22: only a split you said ("split", "half", "owes", "each"…); Gemini can't add one to "dinner with Rahul 1200"
+    const splitSaid = !!(d.split || d.splitN) || /\b(split\w*|half|halves|share[ds]?|sharing|owes?|owed|each|dutch|divided?|50[- ]?50|fifty[- ]fifty|aadha|baant\w*)\b/i.test(String(d.raw || ''));
+    if (d.type === 'expense' && splitSaid && a.splitPerson && typeof a.splitShare === 'number' && a.splitShare > 0 && (!d.amount || a.splitShare < d.amount)) d.split = { person: String(a.splitPerson).replace(/^./, c => c.toUpperCase()), share: a.splitShare };
     if (activeTrip() && typeof a.tripRelated === 'boolean' && !d.flowAsk && !d.flowSet && !d.tripTouched && !d.curAsk && !(d.where && d.where.pick) && (d.type === 'expense' || d.type === 'refund') && !window.XT.detectCurrency(String(d.raw || '').toLowerCase(), parseCtx().dollar)) {
       d.tripTag = a.tripRelated;
       if (!a.tripRelated && d.currency !== HOME()) { d.currency = HOME(); d.rate = 1; }

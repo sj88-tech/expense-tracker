@@ -130,6 +130,20 @@ try:
     check('B047 …Save all adds one bill (Netflix), not "Cab and lunch"', len(ents(pg)) == n0 + 2 and [x['name'] for x in bl] == ['Netflix'], (ents(pg)[n0:], bl))
     close_all(pg)
 
+    # B049: Gemini can't add a split nobody said
+    A['dinner with rahul 1200'] = gem_ok(entry('Dinner with Rahul', 1200, splitPerson='Rahul', splitShare=600))
+    t = speak(pg, 'dinner with Rahul 1200')
+    check('B049 "dinner with Rahul 1200": no "Rahul owes you" on the card', 'owes you' not in t and '₹1,200' in t, t)
+    n0 = len(ents(pg)); pg.click('[data-act=quicksave]'); pg.wait_for_timeout(500)
+    new = sorted(ents(pg), key=lambda x: x['createdAt'])[n0:]
+    check('B049 …Save stores one ₹1,200 expense and no loan', len(new) == 1 and new[0]['amount'] == 1200 and new[0]['type'] == 'expense', new)
+    close_all(pg)
+    # …a split you did say still takes Gemini's reading
+    A['dinner 1200 rahul owes half'] = gem_ok(entry('Dinner', 1200, splitPerson='Rahul', splitShare=600))
+    t = speak(pg, 'dinner 1200 rahul owes half')
+    check('B049 a split you said still shows ("Rahul owes you ₹600")', 'Rahul owes you ₹600' in t, t)
+    close_all(pg)
+
     print('page errors:', errs)
     check('no page errors', not errs, errs)
     c.close()
