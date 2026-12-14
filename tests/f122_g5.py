@@ -267,6 +267,50 @@ try:
       check('B069 a trip that ended since then isn\'t current, but is with the past trips', not st.get('trip') and [t['id'] for t in st.get('trips') or []] == ['tsg', 'tbkk'] and st['trips'][1]['end'] == DAYS(-3), (st.get('trip'), st.get('trips')))
       c.close()
 
+    # ---------- B067: Restore from your Google Sheet waits for the entries; a failed pull isn't a restore ----------
+    def sheet_sgd(n=12):
+      sh = Sheet()
+      for i in range(n): sh.rows['s%d' % i] = dict(ent('s%d' % i, 1 + i % 9, 5 + i, 'personal', 'Kopi %d' % i), currency='SGD')
+      sh.ctx = {'setupAt': 5, 'name': 'Asha', 'home': 'SGD', 'homeCountry': 'sg', 'homePack': 'sg', 'incomeSources': ['Northwind'], 'trips': []}
+      sh.buckets = [{'id': 'personal', 'label': 'Personal', 'color': '#E8B4A0', 'subs': ['Food']}, {'id': 'misc', 'label': 'Misc', 'color': '#7D828A', 'subs': []}]
+      return sh
+    def fresh_restore(sh, slow=False):
+      c, pg = phone(sh, seed=False, tz='Asia/Singapore')
+      pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800)
+      # a slow sheet: its pull answers 3.5 s late
+      if slow: pg.evaluate("()=>{const f=window.fetch;window.fetch=(u,o)=>String(u).includes('pull=1')?new Promise(r=>setTimeout(r,3500)).then(()=>f(u,o)):f(u,o)}")
+      pg.click('#layer [data-act=su_restore]'); pg.wait_for_timeout(200)
+      pg.fill('#restoreUrl', SHEET)
+      return c, pg
+    if want('B067'):
+      sh = sheet_sgd(); sh.pullmode = 'html'
+      c, pg = fresh_restore(sh)
+      pg.click('#layer [data-act=do_restore]'); pg.wait_for_timeout(7000)
+      txt = pg.inner_text('body'); st = S(pg)
+      check('B067 a failed pull doesn\'t say "Restored 0 entries"', 'Restored 0' not in txt, txt[-300:])
+      check('B067 …it says it couldn\'t get the entries yet, on the restore screen', 'Couldn’t get your entries from the sheet yet' in pg.inner_text('#layer'), pg.inner_text('#layer')[:300])
+      check('B067 …setup isn\'t marked done and the link isn\'t kept', not st.get('setupDone') and not st.get('sheetUrl'), (st.get('setupDone'), st.get('sheetUrl')))
+      check('B067 …it tried again (three pulls)', len([k for k, _ in sh.log if k == 'pull']) == 3, [k for k, _ in sh.log])
+      check('B067 …and the sheet\'s saved settings are untouched (home SGD, name Asha)', (sh.ctx or {}).get('home') == 'SGD' and (sh.ctx or {}).get('name') == 'Asha' and not sh.posts(), (sh.ctx, len(sh.posts())))
+      sh.pullmode = None
+      pg.click('#layer [data-act=do_restore]'); wait_for(pg, "JSON.parse(localStorage.xt_settings||'{}').setupDone===true", 8000); pg.wait_for_timeout(500)
+      st = S(pg)
+      check('B067 tapping Restore again once the sheet answers brings everything back', len(E(pg)) == 12 and st.get('home') == 'SGD' and st.get('name') == 'Asha' and st.get('incomeSources') == ['Northwind'], (len(E(pg)), st.get('home'), st.get('name'), st.get('incomeSources')))
+      check('B067 …"Restored 12 entries"', 'Restored 12 entries' in pg.inner_text('body'))
+      check('B067 …and the sheet still says SGD / Asha', (sh.ctx or {}).get('home') == 'SGD' and (sh.ctx or {}).get('name') == 'Asha', sh.ctx)
+      c.close()
+      # slow: the button stays busy, a second tap does nothing, and it finishes once the entries land
+      sh = sheet_sgd(8)
+      c, pg = fresh_restore(sh, slow=True)
+      pg.click('#layer [data-act=do_restore]'); pg.wait_for_timeout(1500)
+      bt = pg.evaluate("(()=>{const b=document.querySelector('#layer [data-act=do_restore]');return b?[b.disabled,b.textContent]:null})()")
+      check('B067 while the sheet is slow the button says Restoring… and can\'t be tapped again', bt and bt[0] and 'Restoring' in bt[1], bt)
+      pg.evaluate("(()=>{const b=document.querySelector('#layer [data-act=do_restore]');if(b){b.disabled=false;b.click();b.disabled=true}})()"); pg.wait_for_timeout(300)
+      check('B067 …a second tap meanwhile doesn\'t say "Restored 0 entries"', 'Restored 0' not in pg.inner_text('body'))
+      wait_for(pg, "JSON.parse(localStorage.xt_settings||'{}').setupDone===true", 9000); pg.wait_for_timeout(500)
+      check('B067 …once it lands: 8 entries and her name', len(E(pg)) == 8 and S(pg).get('name') == 'Asha' and 'Restored 8 entries' in pg.inner_text('body'), (len(E(pg)), S(pg).get('name')))
+      c.close()
+
     check('no page errors', not errs, errs)
     b.close()
 finally:

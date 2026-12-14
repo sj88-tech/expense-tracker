@@ -3837,17 +3837,17 @@
       <button class="btn ghost" data-act="guide_done">I’ll do this later</button>
     </div>`;
   }
-  async function connectSheet(url, btn, input) {
+  async function connectSheet(url, btn, input, hold) {
     url = (url || '').trim();
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { fieldError(input || null, 'That doesn’t look like the Web app link. It starts with script.google.com'); return false; }
     busy(btn, 'Testing…');
     const ok = await testUrl(url);
     if (!ok) { busyDone(btn, null, 'Couldn’t reach your sheet. Check the link, and that access is “Anyone”.'); return false; }
-    busyDone(btn);
+    if (hold) busy(btn, hold); else busyDone(btn); // 1.22: a restore keeps the button busy until the entries are in
     if (settings.sheetUrl !== url) try { localStorage.removeItem('xt_seen'); } catch (_) {}
     settings.sheetUrl = url; settings.ctxAt = 0; settings.setupAt = 0;
     for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true);
-    persist(); await sync(false); snack('Connected to your sheet');
+    persist(); await sync(false); if (!hold) snack('Connected to your sheet');
     return true;
   }
   const DAY = 864e5;
@@ -3893,6 +3893,7 @@
   // 1.22: text that starts like a formula (= + - @) stays text in the sheet's Log tab, as the Buckets tab already does (Sheets doesn't show the ')
   const sheetRow = e => toRow(e).map((x, i) => i > 0 && typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x);
   let syncing = false;
+  let restoring = false, lastPull = null; // 1.22: a restore from the sheet waits for a pull that really answered
   async function post(body) {
     const res = await fetch(settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     const j = await res.json(); if (!j.ok) throw new Error(j.error || 'Sheet said no'); return j;
@@ -3995,6 +3996,7 @@
   async function pull() {
     const r = await fetch(settings.sheetUrl + (settings.sheetUrl.includes('?') ? '&' : '?') + 'pull=1');
     const j = await r.json(); if (!j.ok || !Array.isArray(j.entries)) return 0;
+    lastPull = { at: Date.now() };
     // 1.18: what your sheet script can do (0: 1.17 or older). Just updated: send your settings and tabs on this sync.
     const v = Number(j.v) || 0, was = settings.scriptV || 0;
     if (v !== was || !settings.scriptSeen) { if (v >= 118 && v > was) settings.ctxAt = 0; settings.scriptV = v; settings.scriptSeen = 1; persist(); }
@@ -4075,7 +4077,7 @@
         seenSent(batch); // 1.22: the sheet has what was just sent, so a later delete from the other phone is a delete, not a "never got there"
         persist();
       }
-      if (!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
+      if ((!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) && !(restoring && !settings.restoredFromSheet)) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
       settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
       if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
@@ -4760,8 +4762,19 @@ Don't add any other actions, questions, fields or headers.`;
       }
       case 'su_back0': openSetup(); break;
       case 'do_restore': {
-        const ok = await connectSheet(($('#restoreUrl') || {}).value, el, '#restoreUrl');
-        if (ok) { setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`); }
+        if (restoring) break; // the button says Restoring… until it's done
+        restoring = true; const t0 = Date.now(), was = settings.sheetUrl;
+        try {
+          const ok = await connectSheet(($('#restoreUrl') || {}).value, el, '#restoreUrl', 'Restoring…');
+          if (!ok) break;
+          // 1.22: restored only once the sheet's entries really came; a failed answer is tried twice more
+          for (let i = 0; i < 2 && !(lastPull && lastPull.at >= t0); i++) { await new Promise(r => setTimeout(r, 2000)); await sync(false); }
+          if (!(lastPull && lastPull.at >= t0)) {
+            settings.sheetUrl = was || ''; persist();
+            busyDone(el, null, 'Couldn’t get your entries from the sheet yet. Check your internet and tap Restore again.'); break;
+          }
+          busyDone(el); setup = null; settings.setupDone = true; persist(); closeLayer(); render(); toast(`Restored ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from your sheet`);
+        } finally { restoring = false; }
         break;
       }
       case 'su_safety': setup.safety = el.dataset.p; openSetup(); break;
