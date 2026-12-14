@@ -1170,6 +1170,7 @@
   const M_SEP = /^(and|aur|also|then|phir|fir|afterwards|later|so|along)$/;
   const M_SHARE = /^(at|in|from|via|during|using|through|yesterday|today|tonight|kal|aaj|last|this)$/;
   const LIST_LEAD = /^(an|n|then|after|that|phir|fir|also)$/; // "coffee 200 an cab 300" ("and" misheard), "coffee 200 after that cab 300"
+  const LIST_FIX = /^(no|nope|sorry|actually|wait|oops|nahi|nahin|correction)$/; // 1.22: a correction said between two amounts
   const LIST_NOT = /^(no|not|nope|sorry|actually|wait|oops|nahi|nahin|mean|meant|rather|correction|instead|than|but|or|x|times|into|minus|less|per|each|ka|ki|ke|se|ko|ne|of|out|till|until|upto|till|every|month|months|week|weeks|year|years|day|days|night|nights|time|times|baar|liye|wala|wali|wale|hai|tha|thi|left|remaining|balance)$/;
   function splitParts(raw, scan) {
     const S = scan || mathScan(raw, true); if (!S) return null;
@@ -1193,6 +1194,8 @@
           const gap = seq.slice(units[u].j1 + 1, stop);
           let g0 = 0; while (g0 < gap.length && isW(gap[g0], LIST_LEAD) && !(g0 === 0 && gap.length === 1)) g0++;
           const rest = gap.slice(g0);
+          // 1.22: "cab 200 no sorry cab 250", "dinner 500 sorry dinner 600", "cab 200 i mean auto 250": a correction starts the next piece (parseMany drops the one it corrects)
+          if (gap.length > 1 && gap.every(t => t.k === 'w') && (isW(gap[0], LIST_FIX) || (isW(gap[0], /^(i|or|oh)$/) && isW(gap[1], /^(mean|meant|rather|wait|no|sorry)$/)))) { cuts.push([units[u].j1 + 1, units[u].j1 + 1]); continue; }
           if (!(rest.length && gap.every(t => t.k === 'w') && rest.every(t => !M_STOP.test(t.v) && !M_FEE.test(t.v) && !M_DISC.test(t.v) && !Object.prototype.hasOwnProperty.call(M_SUF, t.v) && !LIST_NOT.test(t.v)))) return null;
           k = units[u].j1 + 1; k2 = k + g0;
         }
@@ -1321,6 +1324,7 @@
   }
   // 1.21.1: "Northwind paid $200 and $1200": the second piece is just an amount, so it's read with the first one's words (two incomes, not one lost)
   const bareSeg = sg => !/[a-z]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
+  const LOAN_T = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     if (one.splitN || one.split) return [one];
@@ -1337,10 +1341,22 @@
     for (let i = parts.length - 1; i > 0; i--) {
       const sg = String(parts[i].seg || ''), pv = out[i - 1], d = out[i];
       // "Lent Rohan 500, no actually he lent me 500 for the cab": the second says what really happened
-      const fx = /^[\s,.;:-]*(?:(?:no+|nope|nahi|nahin|sorry|oops|wait)\b[\s,.!-]*(?:(?:no+|actually|sorry|i mean|i meant|my bad|wait|correction)\b[\s,.!-]*)*|(?:i mean|i meant|correction|scratch that|my bad|or rather)\b[\s,.!-]*)/i.exec(sg);
-      if (fx && fx[0].trim() && !/^(?:also|and|plus|another|one more|aur|bhi|forgot|forget|missed|i forgot|left out)\b/i.test(sg.slice(fx[0].length))) {
+      // 1.22: also "actually cab was 250", "oh wait it was 250"
+      const FX = /^[\s,.;:-]*(?:(?:no+|nope|nahi|nahin|sorry|oops|wait|actually|oh(?=\s+(?:wait|no|sorry)\b))\b[\s,.!-]*(?:(?:no+|actually|sorry|i mean|i meant|my bad|wait|correction)\b[\s,.!-]*)*|(?:i mean|i meant|correction|scratch that|my bad|or rather)\b[\s,.!-]*)/i;
+      const fx = FX.exec(sg);
+      if (fx && fx[0].trim() && !/^(?:also|and|plus|another|one more|aur|bhi|forgot|forget|missed|i forgot|left out)\b/i.test(sg.slice(fx[0].length)) && !(/^\W*actually\b/i.test(fx[0]) && /\b(?:also|too|as well|another|more|extra|plus)\b/i.test(sg))) {
         const who = pv.person || null;
         if (who && !d.person && /\b(?:he|she|they|him|her|them|usne|unhone)\b/i.test(sg)) out[i] = parseText(parts[i].text.replace(/\b(?:he|she|they|him|her|them|usne|unhone)\b/i, who), ctx);
+        else {
+          // the corrected entry is read without the correction words ("no actually tea 350" is "Tea"); "oh wait it was 250" is the thing before at 250;
+          // "lent rahul 500 no priya 500" is the same loan to Priya
+          const pt = String(parts[i].text || ''), body = FX.test(pt) ? pt.replace(FX, '').replace(/^(?:it was|it is|it's|its|that was|that's|thats|was|make (?:it|that))\s+/i, '').replace(/^not\s+[a-z]+\s+(?=[a-z])/i, '').trim() : pt;
+          const AMT1 = /(?:(?:rs\.?|₹|inr|s?\$)\s*)?\d[\d,]*(?:\.\d+)?(?:\s*k\b)?/i, prevT = String(parts[i - 1].text || ''), am = body.match(AMT1), wm = /^([a-z]+)\s+(?:(?:rs\.?|₹|inr|s?\$)\s*)?\d[\d,.]*\s*k?$/i.exec(body);
+          let nt = body;
+          if (am && bareSeg(body) && AMT1.test(prevT)) nt = prevT.replace(AMT1, am[0]);
+          else if (am && wm && who && LOAN_T.includes(pv.type) && AMT1.test(prevT) && new RegExp('\\b' + who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(prevT)) { const q = parseText(body, ctx); if (!LOAN_T.includes(q.type)) nt = prevT.replace(new RegExp('\\b' + who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'), wm[1]).replace(AMT1, am[0]); }
+          if (nt && nt !== pt && /\d/.test(nt)) { parts[i].text = nt; out[i] = parseText(nt, ctx); }
+        }
         parts.splice(i - 1, 1); out.splice(i - 1, 1); i--; continue;
       }
       // "Paid USD 49 for the course, card got charged 4,180 rupees": the same payment, in the money it came to
@@ -1535,6 +1551,7 @@
         .replace(/\b(the|a|my)\s+((?:19|20)\d{2})\s+(planner|calendar|diary|model|edition|collection|season|batch|series|version|range|lineup)\b/gi, (m, w, y, n) => w + ' ' + wide(y) + ' ' + n)
         .replace(/\b(in|since|year|class of|batch of)\s+((?:19|20)\d{2})\b(?!\s*(?:rs\b|rupees|dollars|bucks|k\b))/gi, (m, w, y) => w + ' ' + wide(y));
       // corrections: "300, no sorry, 350", "200, not 250 like he first asked", "15k, scratch that, ... 15,500"
+      s = s.replace(/\b(?:day before yesterday|yesterday|today|tonight|last night)\s*,?\s+(?:(?:no+|nope|sorry|oops|wait|i mean|i meant|actually)\b[\s,.!-]*)+(?=(?:day before yesterday|yesterday|today|tonight|last night)\b)/gi, ''); // 1.22: "lunch yesterday no today" is today
       s = s.replace(C_FIX, m => /\d/.test(m) && /(no|nope|sorry|wait|oops|mean|meant|actually|correction|rather|make|scratch|nahi|nahin|nai|matlab|not|but)/i.test(m) && (!/\bbut\b/i.test(m) || /^\s*not\b/i.test(m)) ? '' : m);
       s = s.replace(new RegExp('(' + C_AMT + ')\\s*,?\\s+not\\s+' + C_AMT + '(?:\\s+(?:like|as)\\s+(?:he|she|they|the \\w+)\\s+(?:first\\s+)?(?:asked|said|quoted|wanted|told))?', 'gi'), '$1')
         .replace(new RegExp(C_AMT + '[^\\d]{0,60}?\\b(?:scratch that|ignore that|forget that|cancel that|strike that)\\b[^\\d]{0,90}?(?=' + C_AMT + ')', 'gi'), '');

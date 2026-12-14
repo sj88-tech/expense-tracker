@@ -83,5 +83,28 @@ for (const [t, ty] of [['returned the shirt 1299', 'expense'], ['transferred 100
   ck(`B036 unchanged: "${t}" = ${ty}`, d.type === ty, brief(d));
 }
 
+/* ---------- B028 + T07: corrections inside a list keep the other items, count the corrected one once, and title it by the new thing ---------- */
+const listG = t => XT.groupMany(M(t), t).map(d => [d.type, d.amount, d.title, d.person || ''].join(' ')).join(' | ');
+for (const [t, want] of [
+  ['coffee 120 and cab 200 no sorry cab 250', 'expense 120 Coffee  | expense 250 Cab '],
+  ['coffee 120 and cab 200, actually cab was 250', 'expense 120 Coffee  | expense 250 Cab '],
+  ['coffee 200, oh wait it was 250', 'expense 250 Coffee '],
+  ['petrol 2000 no petrol 1500', 'expense 1500 Petrol '],
+  ['lent rahul 500 no priya 500', 'lent 500 Lent to Priya Priya'],
+  ['coffee 300, no actually tea 350', 'expense 350 Tea '],
+  ['coffee 300, no actually tea 350, cab 200, sorry auto 250', 'expense 350 Tea  | expense 250 Auto '],
+  ['coffee 300, no actually it was tea 350', 'expense 350 Tea '],
+  ['lunch 400 no actually dinner 450', 'expense 450 Dinner '],
+  ['lunch 400 and cab 200 i mean auto 250', 'expense 400 Lunch  | expense 250 Auto '],
+  ['coffee 200 sorry not coffee tea 200', 'expense 200 Tea '],
+]) { const got = listG(t); ck(`B028 "${t}" = ${want}`, got === want, got); }
+{
+  const ds = M('lunch 300 and dinner 500 sorry dinner 600'), sum = ds.reduce((a, d) => a + d.amount, 0);
+  ck('B028 "lunch 300 and dinner 500 sorry dinner 600" = lunch 300 + dinner 600', sum === 900 && ds.length === 2 && ds[1].title === 'Dinner', ds.map(brief));
+  const y = P('spent 400 on lunch yesterday no today');
+  ck('B028 "spent 400 on lunch yesterday no today" is today, titled Lunch', y.date === '2026-12-14' && y.title === 'Lunch', [y.date, y.title]);
+  for (const [t, want] of [['coffee 300 no sorry 350', 'expense 350 Coffee '], ['Lent Rahul 500, no actually he lent me 500', 'borrowed 500 Borrowed from Rahul Rahul'], ['lunch 300, actually also coffee 100', 'expense 400 Lunch & coffee ']]) { const got = listG(t); ck(`B028 unchanged: "${t}" = ${want}`, got === want, got); }
+}
+
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exitCode = fails ? 1 : 0;
