@@ -20,6 +20,7 @@ NOW = time.time() * 1000
 H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
 T = datetime.date.today(); M = T.strftime('%Y-%m')
 D = lambda d: f'{M}-{d:02d}'
+TMP = os.environ.get('TEMP') or os.environ.get('TMPDIR') or '/tmp'
 DAYS = lambda n: (T + datetime.timedelta(days=n)).isoformat()
 
 def ent(i, d, amt, b, title, typ='expense', **k):
@@ -155,6 +156,44 @@ try:
       check('B065 …and on A', cid not in ids(pa), ids(pa))
       check('B065 A sent no upsert of it after the delete', not any(o['op'] == 'upsert' and o['id'] == cid for p_ in sh.posts()[npost:] for o in p_.get('ops', [])), [[(o['op'], o['id']) for o in p_.get('ops', [])] for p_ in sh.posts()[npost:]])
       A.close(); B.close()
+
+    # ---------- B066: a restore or "Send everything again" only fills in; the sheet's newer copy and its deletes stay ----------
+    if want('B066'):
+      old = [ent('e1', 1, 500, 'personal', 'Lunch'), ent('e2', 1, 900, 'household', 'Groceries'), ent('e3', 2, 3000, 'personal', 'Shoes')]
+      bk = {'app': 'sterling', 'version': '1.21', 'exportedAt': '2026-12-07T10:00:00Z', 'entries': old,
+            'settings': {'sheetUrl': SHEET, 'name': 'Asha', 'home': 'INR', 'homeCountry': 'in', 'homePack': 'in', 'buckets': None, 'trips': []}, 'learn': {}}
+      bkpath = os.path.join(TMP, 'b066_backup.json'); json.dump(bk, open(bkpath, 'w', encoding='utf-8'))
+      sh = Sheet(); sh.rows['e1'] = dict(old[0]); sh.rows['e2'] = dict(old[1], amount=1900, note='fixed the amount'); sh.ctx = {'setupAt': 5, 'name': 'Asha'}
+      c, pg = phone(sh, seed=False)
+      pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(800)
+      pg.set_input_files('#restore', bkpath); pg.wait_for_timeout(1500); wait_for(pg, qempty)
+      check('B066 (a) restoring an older file on a new phone keeps the sheet\'s newer Groceries (1,900)', sh.rows.get('e2', {}).get('amount') == 1900, sh.rows.get('e2'))
+      check('B066 (a) …and the new phone takes the sheet\'s copy too', {e['id']: e['amount'] for e in E(pg)}.get('e2') == 1900, E(pg))
+      check('B066 (a) …Lunch, unchanged, is still on both', 'e1' in sh.rows and 'e1' in ids(pg))
+      c.close()
+      sh = Sheet()
+      base = [ent('e1', 1, 500, 'personal', 'Lunch'), ent('e2', 1, 900, 'household', 'Groceries'), ent('e3', 2, 3000, 'personal', 'Shoes'), ent('e4', 2, 100, 'personal', 'Chai')]
+      for e in base: sh.rows[e['id']] = dict(e)
+      A, pa = phone(sh, entries=base, extra_ls={'xt_seen': [e['id'] for e in base]}); wait_for(pa, qempty)
+      # meanwhile phone B fixed Groceries to 1,900 and deleted Shoes
+      sh.rows['e2'] = dict(base[1], amount=1900); sh.rows.pop('e3')
+      settings_sec(pa, 'sheet'); pa.click('#layer [data-act=resync]'); pa.wait_for_timeout(1500); wait_for(pa, qempty)
+      check('B066 (b) "Send everything again" keeps the other phone\'s Groceries 1,900 on the sheet', sh.rows.get('e2', {}).get('amount') == 1900, sh.rows.get('e2'))
+      check('B066 (b) …and its delete of Shoes', 'e3' not in sh.rows, list(sh.rows))
+      check('B066 (b) …this phone takes both', {e['id']: e['amount'] for e in E(pa)}.get('e2') == 1900 and 'e3' not in ids(pa), E(pa))
+      # an entry the sheet lost (not seen at the last pull, so not a delete) is still sent by "Send everything again"
+      sh.rows.pop('e4'); pa.evaluate("localStorage.xt_seen=JSON.stringify(['e1','e2'])")
+      pa.click('#layer [data-act=resync]'); pa.wait_for_timeout(1500); wait_for(pa, qempty)
+      check('B066 (b) an entry missing from the sheet (never seen there) is sent again', 'e4' in sh.rows and 'e4' in ids(pa), list(sh.rows))
+      # a cleared sheet: "Send everything again" still sends everything back (L291's guard), nothing is deleted here
+      sh.rows.clear(); pa.click('#layer [data-act=resync]'); pa.wait_for_timeout(1500); wait_for(pa, qempty)
+      check('B066 (b) a cleared sheet gets everything back from "Send everything again"', sorted(sh.rows) == ['e1', 'e2', 'e4'] and ids(pa) == ['e1', 'e2', 'e4'], (list(sh.rows), ids(pa)))
+      # a real edit on this phone still wins over the sheet's copy (L290)
+      sh.rows['e1'] = dict(base[0], amount=650)
+      pa.evaluate("()=>{const q=JSON.parse(localStorage.xt_queue||'[]');const e=JSON.parse(localStorage.xt_entries).find(x=>x.id==='e1');e.amount=700;q.push({op:'upsert',id:'e1',entry:e});localStorage.xt_queue=JSON.stringify(q);const all=JSON.parse(localStorage.xt_entries).map(x=>x.id==='e1'?e:x);localStorage.xt_entries=JSON.stringify(all)}")
+      pa.reload(); pa.wait_for_timeout(900); wait_for(pa, qempty)
+      check('B066 a real unsent edit here still wins (L290)', sh.rows.get('e1', {}).get('amount') == 700, sh.rows.get('e1'))
+      A.close()
 
     check('no page errors', not errs, errs)
     b.close()

@@ -3846,7 +3846,7 @@
     busyDone(btn);
     if (settings.sheetUrl !== url) try { localStorage.removeItem('xt_seen'); } catch (_) {}
     settings.sheetUrl = url; settings.ctxAt = 0; settings.setupAt = 0;
-    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
+    for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true);
     persist(); await sync(false); snack('Connected to your sheet');
     return true;
   }
@@ -3994,7 +3994,9 @@
     const valid = e => e && e.id && TYPES[e.type] && typeof e.amount === 'number' && isFinite(e.amount) && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '');
     const remote = new Map(); for (const e of j.entries) if (valid(e)) remote.set(String(e.id), e);
     // anything waiting to be sent from this phone is newer than the sheet's copy
-    const pending = new Set(queue.map(o => o.id));
+    // 1.22: except fill-in sends (connect, restore, Send everything again): the sheet's copy wins, and a delete seen there stays a delete
+    const pending = new Set(queue.filter(o => !o.fill).map(o => o.id));
+    queue = queue.filter(o => !(o.fill && remote.has(o.id)));
     let n = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i]; const rem = remote.get(e.id);
@@ -4028,7 +4030,7 @@
         for (const e of missing) enqueue({ op: 'upsert', id: e.id, entry: e }, true);
         setIssue('info', `${missing.length} entr${missing.length === 1 ? 'y was' : 'ies were'} missing from your sheet, so Sterling sent ${missing.length === 1 ? 'it' : 'them'} back`);
       } else {
-        const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); n += missing.length;
+        const gone = new Set(missing.map(e => e.id)); entries = entries.filter(e => !gone.has(e.id)); queue = queue.filter(o => !gone.has(o.id)); n += missing.length;
       }
     }
     if (n || changed) persist();
@@ -4703,7 +4705,7 @@ Don't add any other actions, questions, fields or headers.`;
         busyDone(el); await sync(false);
         openSettings(); snack('Connected to your sheet'); break;
       }
-      case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e }, true); persist(); await sync(true); busyDone(el); break;
+      case 'resync': busy(el, 'Sending…'); for (const e of entries) enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true); persist(); await sync(true); busyDone(el); break;
       case 'backup': if (await shareOrDownload('Sterling backup.json', JSON.stringify({ app: 'sterling', version: VERSION, exportedAt: new Date().toISOString(), entries, settings: Object.assign({}, settings, { sheetUrl: settings.sheetUrl, unbacked: undefined, unbackedSince: undefined }), learn }, null, 1), 'application/json')) { settings.lastBackup = Date.now(); settings.backupSnooze = 0; settings.unbacked = []; settings.unbackedSince = 0; persist(); if (layer && layer.kind === 'settings') openSettings(); else if (!layer) render(); toast('Backed up'); } break;
       case 'remind': settings.backupRemind = ['daily', 'weekly', 'off'].includes(el.dataset.m) ? el.dataset.m : 'daily'; persist(); openSettings(); break;
       case 'snooze': settings.backupSnooze = Date.now() + 2 * DAY; persist(); render(); break;
@@ -4860,7 +4862,7 @@ Don't add any other actions, questions, fields or headers.`;
         const j = JSON.parse(await t.files[0].text());
         if (!j || !Array.isArray(j.entries)) throw new Error('bad');
         const ids = new Set(entries.map(e => e.id)); let added = 0; const wasEmpty = !entries.length;
-        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e }, true); added++; }
+        for (const e0 of j.entries) if (e0 && e0.id && /^\d{4}-\d{2}-\d{2}$/.test(e0.date || '') && TYPES[e0.type] && typeof e0.amount === 'number' && isFinite(e0.amount) && !ids.has(e0.id)) { const e = cleanEntry(e0); entries.push(e); enqueue({ op: 'upsert', id: e.id, entry: e, fill: true }, true); added++; }
         if (j.learn && typeof j.learn === 'object') learn = Object.assign(window.XT.cleanLearn(j.learn), learn);
         if (j.settings && wasEmpty) {
           // a fresh install restoring a backup: bring back buckets, home currency, trips and preferences too
@@ -4914,10 +4916,10 @@ Don't add any other actions, questions, fields or headers.`;
   setInterval(() => { if (queue.length && settings.sheetUrl && !syncing && navigator.onLine) sync(false); }, 30000);
   // when you switch away or close the app, fire off whatever is still waiting (the sheet ignores repeats)
   function flushOnLeave() {
-    if (!settings.sheetUrl || !queue.length) return;
+    if (!settings.sheetUrl || !queue.some(o => !o.fill)) return;
     try {
       fetch(settings.sheetUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ ops: queue.slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
+        body: JSON.stringify({ ops: queue.filter(o => !o.fill).slice(0, 40).map(o => o.op === 'upsert' ? { op: 'upsert', id: o.id, row: toRow(o.entry) } : { op: 'delete', id: o.id }) }) }).catch(() => {});
     } catch (_) {}
   }
   window.addEventListener('pagehide', flushOnLeave);
