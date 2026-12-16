@@ -417,14 +417,17 @@
     const w = p.state === 'bad' ? 'Over budget' : p.state === 'warn' ? 'Heading over' : 'On track';
     return `<span class="tag ${p.state}" id="homeTag">${w}</span>`;
   }
-  // Earned · Owed to you (only when someone does) · Net balance (once some income is logged)
+  // Earned · Owed to you (only when someone does) · Net balance (once some income is logged) · Invested (only in a month with some)
+  // 1.23: Net balance always takes off investments (that money has left your account, however you budget); two by two past two tiles
   function homeTiles(t, owed) {
-    const has = t.income > 0, o = MB(), net = t.income - t.spend - (o.invest ? t.invest : 0), owes = owed > 0.5;
-    if (!has && !owes) return '<div class="small muted" id="noIncome" style="margin-top:10px">No income logged this month yet</div>';
+    const has = t.income > 0, inv = t.invest > 0.5, net = t.income - t.spend - t.invest, owes = owed > 0.5;
+    if (!has && !owes && !inv) return '<div class="small muted" id="noIncome" style="margin-top:10px">No income logged this month yet</div>';
     const tl = [`<div class="htile"><div class="l">Earned</div><div class="v num" style="color:${has ? 'var(--good)' : 'var(--muted)'}">${has ? money(t.income) : '—'}</div>${has ? '' : '<div class="c">nothing logged yet</div>'}</div>`];
     if (owes) tl.push(`<button class="htile owedpill" data-act="tab" data-v="people" aria-label="Owed to you ${esc(money(owed))}: open People"><div class="l row" style="justify-content:space-between">Owed to you${ICON.chev}</div><div class="v num">${money(owed)}</div></button>`);
-    if (has) tl.push(`<div class="htile" id="netTile"><div class="l">Net balance</div><div class="v num" style="color:${net < 0 ? 'var(--bad)' : 'var(--bright)'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</div><div class="c">earned − spent${o.invest ? ' − invested' : ''}</div></div>`);
-    return `<div class="htiles" style="grid-template-columns:repeat(${tl.length},minmax(0,1fr))">${tl.join('')}</div>`;
+    if (has) tl.push(`<div class="htile" id="netTile"><div class="l">Net balance</div><div class="v num" style="color:${net < 0 ? 'var(--bad)' : 'var(--bright)'}">${net < 0 ? '−' : ''}${money(Math.abs(net))}</div><div class="c">earned − spent${inv ? ' − invested' : ''}</div></div>`);
+    if (inv) tl.push(`<div class="htile" id="invTile"><div class="l">Invested</div><div class="v num">${money(t.invest)}</div><div class="c">SIPs, stocks, savings</div></div>`);
+    // three tiles: the third sits centred under the two, so it doesn't look like one is missing
+    return `<div class="htiles${tl.length === 3 ? ' odd' : ''}" style="grid-template-columns:repeat(${tl.length > 2 ? 2 : tl.length},minmax(0,1fr))">${tl.join('')}</div>`;
   }
   /* ---------- monthly budget: one number for the whole month, you choose what counts ---------- */
   // settings.monthBudget = { amount, family: bool, invest: bool }. Day-to-day spending always counts.
@@ -435,6 +438,13 @@
     const t = totals(inM); const fam = (spendByBucket(inM).family || { total: 0 }).total;
     const day = t.spend - fam;
     return { day, fam, invest: t.invest, counted: day + (o.family ? fam : 0) + (o.invest ? t.invest : 0) };
+  }
+  // 1.23: what uses up the budget, in words: "₹6,000 spent + ₹37,000 invested" (no "counted"). One piece: just "₹6,000 spent"
+  function budgetWords(p, o) {
+    o = o || MB(); const a = [`${money(p.day)} spent`];
+    if (o.family && p.fam > 0.5) a.push(`${money(p.fam)} to family`);
+    if (o.invest && p.invest > 0.5) a.push(`${money(p.invest)} invested`);
+    return a;
   }
   // what the bucket budgets add up to, among the buckets the monthly budget counts
   function bucketBudgetSum(o) {
@@ -456,14 +466,14 @@
       <div class="small muted" style="margin-top:-4px">One number for your whole month. Bucket budgets work on their own, inside it.</div>
       <div class="limamt"><span class="num" style="font-size:28px;color:var(--muted)">${esc(curSym(HOME()).trim())}</span><input id="mb_amt" inputmode="numeric" placeholder="No monthly budget" value="${esc(typed)}" aria-label="Monthly budget"></div>
       ${sugg.length ? `<div class="chips">${sugg.map(v => `<button class="chip" style="border:1px solid #33373D;background:#1A1C20;color:var(--text)" data-act="mbfill" data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
-      <div class="cap" style="margin-top:4px">What counts toward it</div>
+      <div class="cap" style="margin-top:4px">What uses up your budget</div>
       <div class="list">
         <div class="item" style="padding:12px 14px"><span class="grow"><span style="display:block;font-size:15px">Day-to-day spending</span><span class="small muted">${money(cur.day)} this month · always counts</span></span><span class="tick on" aria-hidden="true">✓</span></div>
         ${hasFamily() || cur.fam ? sw('family', 'Money sent to family', `${money(cur.fam)} this month · your Family bucket`) : ''}
-        ${sw('invest', 'Investments', `${money(cur.invest)} this month · SIPs, stocks, savings`)}
+        ${sw('invest', 'Investments', `${money(cur.invest)} this month · SIPs, stocks, savings<span style="display:block;margin-top:3px">Your Net balance takes them off either way.</span>`)}
       </div>
-      <div class="small muted" style="line-height:1.5">Some people budget for family and investments, others keep them apart. Either is fine.</div>
-      <div class="card" style="padding:12px 14px;font-size:14px">So far this month: <b class="num" style="color:var(--bright)">${money(cur.counted)}</b> counts toward it${last.counted ? ` <span class="muted">· ${money(last.counted)} last month</span>` : ''}</div>
+      <div class="small muted" style="line-height:1.5">Turn them on if they’re part of your monthly plan. Leave them off if you set them aside first and budget what’s left.</div>
+      <div class="card" style="padding:12px 14px;font-size:14px">So far this month you’ve used <b class="num" style="color:var(--bright)">${money(cur.counted)}</b> of it${last.counted ? ` <span class="muted">· ${money(last.counted)} last month</span>` : ''}</div>
       <button class="btn" data-act="mbsave">${amt ? 'Update budget' : 'Set budget'}</button>
       ${amt ? `<button class="btn ghost" data-act="mbrm" style="color:var(--bad)">Remove monthly budget</button>` : ''}`);
   }
@@ -486,12 +496,18 @@
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
     const left = o.amount - p.counted, over = left < 0; // 1.22: over is decided on the money, not the rounded percent (₹40 over ₹10,000 is over)
     const col = over ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
-    const part = p.counted !== totals(e => e.date.slice(0, 7) === m).spend ? `${money(p.counted)} counted · ` : '';
-    const line = over ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} monthly budget</span>`
-      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} monthly budget</span>`;
+    // 1.23: say what used it: "₹6,000 spent + ₹37,000 invested · ₹27,000 left of your ₹70,000 budget". Spending alone needs no words:
+    // the big number above says it (unless family money is left out of the budget, which the big number includes)
+    const w = budgetWords(p, o), famOut = !o.family && p.fam > 0.5;
+    const part = w.length > 1 ? w.join(' + ') + ' · ' : famOut ? `${money(p.day)} spent, not counting family · ` : '';
+    const what = part ? 'budget' : 'monthly budget';
+    const line = over ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} ${what}</span>`
+      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} ${what}</span>`;
+    // investments in the budget show in blue on the bar, after the spending
+    const invW = o.invest && p.invest > 0.5 && !over ? Math.min(pct, p.invest / o.amount * 100) : 0;
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
-      <div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></div>
+      <div class="bar" style="margin-top:14px;display:flex"><i style="width:${Math.max(0, Math.min(100, pct) - invW)}%;background:${col}"></i>${invW ? `<i class="invbar" style="width:${invW}%;background:#7FA8CF;border-radius:0 3px 3px 0"></i>` : ''}</div>
       <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeftTxt(daysLeft)}${ICON.chev}</span></div></button>`;
   }
 
@@ -652,7 +668,7 @@
     const L = a.list.slice().sort((x, y) => x.date.localeCompare(y.date) || (x.createdAt || 0) - (y.createdAt || 0));
     let spent = 0, earned = 0, inv = 0; const byB = {};
     for (const e of L) { const f = effect(e); spent += f.spend; earned += f.income; inv += f.invest; if (f.spend) byB[e.bucket || 'misc'] = (byB[e.bucket || 'misc'] || 0) + f.spend; }
-    const o = MB(), net = earned - spent - (o.invest ? inv : 0);
+    const o = MB(), net = earned - spent - inv; // 1.23: always, however you budget
     const bRows = Object.entries(byB).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]), bTot = bRows.reduce((t, [, v]) => t + v, 0);
     const big = L.filter(e => effect(e).spend > 0).sort((x, y) => effect(y).spend - effect(x).spend).slice(0, 5);
     const W = 1190, H = 1684, M = 84, FONT = '-apple-system, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
@@ -686,7 +702,7 @@
     const boxes = [['Spent', money(spent)], ['Earned', money(earned)], ['Invested', money(inv)], ['Net', (net < 0 ? '−' : '') + money(Math.abs(net))]];
     const bw = (W - 2 * M - 3 * 20) / 4;
     boxes.forEach(([l, v], i) => { const x = M + i * (bw + 20); g.fillStyle = '#F3F4F6'; g.beginPath(); g.roundRect ? g.roundRect(x, y, bw, 128, 18) : g.rect(x, y, bw, 128); g.fill(); text(l, x + 22, y + 44, 22, '#5E636A', 500); text(v, x + 22, y + 98, 36, l === 'Net' && net < 0 ? '#B3261E' : '#16181B', 700, 'left', bw - 40); });
-    y += 128 + 26; text(`Net = earned − spent${o.invest ? ' − invested' : ''}. Loans and money you moved between accounts aren’t counted.`, M, y, 20, '#80868E'); y += 10;
+    y += 128 + 26; text(`Net = earned − spent${inv ? ' − invested' : ''}. Loans and money you moved between accounts aren’t counted.`, M, y, 20, '#80868E'); y += 10;
     if (bRows.length) {
       heading('Spending by bucket');
       for (const [id, v] of bRows) {
@@ -974,10 +990,11 @@
   function paceFor(scope, limit) {
     if (!(limit > 0)) return null;
     const t = todayYmd(), m = t.slice(0, 7), d = Number(t.slice(8)), D = daysIn(m), left = D - d, o = MB();
-    const items = [];
+    const items = []; let I = 0; // 1.23: how much of it is investments (the whole-month budget only)
     for (const e of entries) {
       if (e.date.slice(0, 7) !== m) continue;
       let v = scope ? (e.bucket === scope ? effect(e).spend : 0) : (e.bucket === 'family' && !o.family ? 0 : effect(e).spend) + (o.invest ? effect(e).invest : 0);
+      if (!scope && o.invest) I += effect(e).invest;
       if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || Math.abs(v) >= limit * 0.2 }); // 1.22: a big refund is a one-off too, so it does not lower the daily pace
     }
     const S = items.reduce((s, x) => s + x.v, 0), fixed = items.filter(x => x.fixed).reduce((s, x) => s + x.v, 0);
@@ -990,7 +1007,7 @@
     let overDay = 0;
     for (let k = d + 1; k <= D && !overDay; k++) if (S + rate * (k - d) + ups.filter(x => x.day <= k).reduce((s, x) => s + x.v, 0) > limit) overDay = k;
     const keepTo = left > 0 ? Math.floor((limit - S - U) / left) : 0;
-    const r = { S, U, L: limit, rate, overDay, keepTo, left, items, ups, d, D, m };
+    const r = { S, U, L: limit, rate, overDay, keepTo, left, items, ups, d, D, m, I: Math.max(0, Math.min(S, I)), words: scope ? null : budgetWords(budgetParts(m), o) };
     const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
     if (S > limit) return Object.assign(r, { state: 'bad', tag: 'Over budget', short: `Over by ${money(S - limit)}`, line: `You’re ${money(S - limit)} over this budget.${U ? ` ${money(U)} of bills still to come.` : ''}` });
     if (S + U > limit) return Object.assign(r, { state: 'warn', tag: 'Bills take you over', short: `Bills take you over by ${money(S + U - limit)}`, line: `Bills still to come (${money(U)}) take you ${money(S + U - limit)} over, even with no other spending.` });
@@ -1007,15 +1024,15 @@
     const cx = 130, cy = 132, r = 108, sw = 16;
     const P = t => { const a = Math.PI * (1 - t); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
     const arc = (t0, t1, col, extra) => { if (t1 - t0 < 0.003) return ''; const [x0, y0] = P(t0), [x1, y1] = P(Math.min(t1, 0.9999)); return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${col}" stroke-width="${sw}" fill="none" stroke-linecap="round" ${extra || ''}/>`; };
-    const s = Math.min(1, p.S / p.L), u = Math.min(1 - s, p.U / p.L);
+    const s = Math.min(1, p.S / p.L), u = Math.min(1 - s, p.U / p.L), iv = Math.min(s, (p.I || 0) / p.L); // 1.23: investments, in blue, at the end of what's used
     const col = p.state === 'bad' ? 'var(--bad)' : p.state === 'warn' ? 'var(--warn)' : '#E6E8EB';
     const a = Math.PI * (1 - p.d / p.D);
     const tick = `<line x1="${(cx + (r - 14) * Math.cos(a)).toFixed(1)}" y1="${(cy - (r - 14) * Math.sin(a)).toFixed(1)}" x2="${(cx + (r + 14) * Math.cos(a)).toFixed(1)}" y2="${(cy - (r + 14) * Math.sin(a)).toFixed(1)}" stroke="#9CC3E8" stroke-width="2" stroke-linecap="round"/>`;
     const left = p.L - p.S;
-    return `<div class="gwrap"><svg viewBox="0 0 260 142" role="img" aria-label="${esc(money(p.S))} of ${esc(money(p.L))} used">${arc(0, 1, '#24272B')}${arc(s, s + u, col, 'stroke-opacity=".3"')}${arc(0, s, col)}${tick}</svg>
+    return `<div class="gwrap"><svg viewBox="0 0 260 142" role="img" aria-label="${esc(money(p.S))} of ${esc(money(p.L))} used">${arc(0, 1, '#24272B')}${arc(s, s + u, col, 'stroke-opacity=".3"')}${arc(0, s, col)}${iv && p.state === 'ok' ? arc(s - iv, s, '#7FA8CF', 'class="invarc"') : ''}${tick}</svg>
       <div class="gmid"><div class="cap">${left >= 0 ? 'Left to spend' : 'Over budget'}</div><div class="num" style="font-size:30px;font-weight:500;margin-top:2px;color:${left >= 0 ? 'var(--bright)' : 'var(--bad)'}">${money(Math.abs(left))}</div></div></div>
-      <div class="gends"><span>Spent<b>${money(p.S)}</b></span>${p.U ? `<span style="text-align:center">Bills to come<b>${money(p.U)}</b></span>` : ''}<span style="text-align:right">Budget<b>${money(p.L)}</b></span></div>
-      <div class="row small muted" style="gap:12px;justify-content:center;margin-top:8px;flex-wrap:wrap"><span class="row" style="gap:5px"><span class="dot" style="background:${col}"></span>Spent</span>${p.U ? `<span class="row" style="gap:5px"><span class="dot" style="background:${col};opacity:.35"></span>Bills to come</span>` : ''}<span class="row" style="gap:5px"><span style="width:2px;height:10px;background:#9CC3E8;display:inline-block"></span>Even pace today</span></div>`;
+      <div class="gends"><span>${p.words && p.words.length > 1 ? `Used<b>${money(p.S)}</b><span class="gsplit">${p.words.map(esc).join(' + ')}</span>` : `Spent<b>${money(p.S)}</b>`}</span>${p.U ? `<span style="text-align:center">Bills to come<b>${money(p.U)}</b></span>` : ''}<span style="text-align:right">Budget<b>${money(p.L)}</b></span></div>
+      <div class="row small muted" style="gap:12px;justify-content:center;margin-top:8px;flex-wrap:wrap"><span class="row" style="gap:5px"><span class="dot" style="background:${col}"></span>Spent</span>${iv && p.state === 'ok' ? '<span class="row" style="gap:5px"><span class="dot" style="background:#7FA8CF"></span>Invested</span>' : ''}${p.U ? `<span class="row" style="gap:5px"><span class="dot" style="background:${col};opacity:.35"></span>Bills to come</span>` : ''}<span class="row" style="gap:5px"><span style="width:2px;height:10px;background:#9CC3E8;display:inline-block"></span>Even pace today</span></div>`;
   }
   // spending so far this month, the pace from here, and the budget line
   function paceChart(p) {
