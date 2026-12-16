@@ -5013,7 +5013,7 @@ Don't add any other actions, questions, fields or headers.`;
     }
     const a = el.dataset.act;
     // 1.22: a quick second tap on Log it / Not this month / ✕ lands on the next bill's button, which moved up under the finger; it's ignored
-    if (['billlog', 'billskip', 'billnospot', 'billopen', 'nyx'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }
+    if (['billlog', 'billskip', 'billnospot', 'billopen', 'nyx'].includes(a)) { if (billTapHold) return; if (a !== 'billopen') { billTapHold = -1; setTimeout(() => { billTapHold = setTimeout(() => { billTapHold = 0; }, 400); }, 0); } } // 1.23.2: the 0.4 s count from when the tap's work is done (a slow phone)
     switch (a) {
       case 'wnmove': { const p = travelPlan(); settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; if (p) applyTravelPlan(p); else persist(); closeLayer(); render(); toast(p ? `Buckets updated · ${plural(p.moves.filter(m => m[1] === 'travel').length, 'entry', 'entries')} now in Travel` : 'Done'); break; }
       case 'wnkeep': settings.seen117 = true; settings.seen118 = true; settings.seen119 = true; settings.seen1191 = true; settings.seen120 = true; settings.seen121 = true; settings.seen122 = true; settings.travel117 = 'kept'; persist(); closeLayer(); render(); toast('Kept your buckets. You can switch in Settings → Buckets.'); break;

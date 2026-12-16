@@ -277,6 +277,16 @@ try:
         hid = [k for k in (ph.setv().get('nyHide') or {}) if k.startswith('bill:')]
         check(f'B060 Home: {n} taps {gap} ms apart on ✕ remove one bill card', len(hid) == 1 and not ph.setv().get('billSkips'), hid)
         ph.close()
+      # 1.23.2: on a slow phone the 0.4 s hold counts from when the first tap's work is done, so a 0.3 s second tap is still ignored
+      SLOW = "()=>{const f=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){const t=performance.now();while(performance.now()-t<250);return f.call(this,k,v)}}"
+      ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills}); ph.pg.evaluate(SLOW)
+      multi(ph, '#billsDue [data-act=billlog]', 2, 300)
+      check('B060 a slow phone (each save takes 0.25 s): 2 taps 300 ms apart on Log it log one bill', len(logged(ph)) == 1, logged(ph))
+      ph.pg.wait_for_timeout(300)
+      multi(ph, '#billsDue [data-act=nyx]', 2, 300)
+      hid = [k for k in (ph.setv().get('nyHide') or {}) if k.startswith('bill:')]
+      check('B060 a slow phone: 2 taps 300 ms apart on ✕ remove one bill card', len(hid) == 1, hid)
+      ph.close()
       ph = Phone(b, ist(2026, 12, 14, 10, 0), extra={'bills': bills})
       ph.stats('bills')
       multi(ph, '#billList [data-act=billlog]', 2, 150)
