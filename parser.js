@@ -1379,6 +1379,32 @@
   // 1.21.1: "Northwind paid $200 and $1200": the second piece is just an amount, so it's read with the first one's words (two incomes, not one lost)
   const bareSeg = sg => !/[a-z]{2}|[\u0900-\u097F]{2}/i.test(String(sg || '').replace(/\b(?:and|aid|add|plus|aur|more|another|dollars?|usd|bucks|rupees?|inr|rs|euros?|eur|pounds?|gbp)\b/gi, ' '));
   const LOAN_T = ['lent', 'borrowed', 'repaid_to_me', 'repaid_by_me'];
+  // 1.22.1: "Coffee at CCD, 500 for netflix": two things, one amount. Each is its own entry; the one with no amount says
+  // "No amount" on the card (it was dropped, and its amount given to the other). Only when both pieces name a thing of
+  // their own, in different buckets or sub-buckets, so "coffee and cake 300", "groceries, 1200 at DMart",
+  // "lunch with Rahul, 450" and "At CCD, coffee 300" stay one entry.
+  function noAmountPair(raw, ctx, one) {
+    if (!one || one.type !== 'expense' || one.amount == null || one.split || one.splitN || one.flowAsk || one.flowFrom) return null;
+    const t = String(raw || '');
+    if ((t.match(/\d[\d,]*(?:\.\d+)?/g) || []).length !== 1) return null;
+    if (/\b(?:total|altogether|in all|each|per|split|share|half|owes?|lent|borrowed|paid back|refund|from that|of that|of it)\b/i.test(t)) return null;
+    // one cut: a comma, semicolon or full stop. Never "and": "snacks and decorations 500", "flight and cab 9000" are one thing bought
+    const cuts = []; const re = /\s*(?:[,;]|\.(?=\s))\s*/g; let m;
+    while ((m = re.exec(t))) cuts.push([m.index, m.index + m[0].length]);
+    if (cuts.length !== 1) return null;
+    const segs = [t.slice(0, cuts[0][0]).trim(), t.slice(cuts[0][1]).trim()];
+    if (segs.some(x => !x)) return null;
+    const withAmt = segs.findIndex(x => /\d/.test(x)); if (withAmt < 0) return null;
+    // what a piece names, leaving out where ("at CCD", "in Bangkok") and the amount
+    const thing = x => x.replace(/\b(?:at|in|from|near|@)\s+[^\s,]+(?:\s+[^\s,]+)?/gi, ' ').replace(/(?:rs\.?|₹|inr|\$)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|rs|rupees|inr|bucks|dollars?)?/gi, ' ').replace(/\s+/g, ' ').trim();
+    const read = x => { const w = thing(x); if (!w) return null; const d = parseText(w + ' 1', ctx); return d && d.type === 'expense' && d.bucket && d.bucket !== 'misc' && !d.person ? d : null; };
+    const ra = read(segs[0]), rb = read(segs[1]);
+    if (!ra || !rb || (ra.bucket === rb.bucket && (ra.sub || '') === (rb.sub || ''))) return null;
+    const out = segs.map(x => parseText(x, ctx));
+    if (out[withAmt].amount == null || out[1 - withAmt].amount != null) return null;
+    out.forEach((d, i) => { d.raw = t.trim(); d.part = { i, n: 2, text: segs[i] }; });
+    return out;
+  }
   function parseMany(raw, ctx) {
     const one = parseText(raw, ctx);
     // 1.22 (the owner's call, changes L026): a split said with other things saves every item
@@ -1401,7 +1427,8 @@
     const SPENT_ANY = /\b(paid|pay|paying|spent|spend|bought|buy|gave|give|ordered|booked|purchased|transferred|sent|cleared|settled|cut|deducted|diye|diya|bheje|bheja|bhej|liya|kharida|kharidi|bharwaya|mangaya|karwaya)\b/i;
     let parts = null;
     try { parts = splitParts(normSay(raw, ctx)); } catch (_) { parts = null; }
-    if (!parts || parts.length < 2 || parts.length > 12) return [one];
+    if (!parts || parts.length < 2) { const two = noAmountPair(raw, ctx, one); return two || [one]; }
+    if (parts.length > 12) return [one];
     const notMine = sg => /^\s*(?:mine\b|(?:my|our)\s+(?:share|part|portion|hissa|half|cut|bit|contribution)\b)/i.test(sg) || /^\s*(?:i|we)\s+(?:only\s+|just\s+|also\s+)?(?:paid|pay|spent|gave|put in)\s+(?:(?:rs\.?|₹|inr|\$|s\$)\s*)?[\d,.]+\s*(?:k|rs|rupees|bucks|dollars)?\s*(?:of it|for it|of that|for that|for mine|as my share|only)?\s*[.!]*\s*$/i.test(sg) || /^\s*(?:i|we)\s+(?:still\s+|also\s+|just\s+)*(?:owe|owed|have|has|had\s+\d|need|needs|will|would|want|wanted|am|was|were|received|earned|lent|borrowed|must|should|can|could|think|guess|'ll|'m|'d)\b/i.test(sg);
     if (parts.some((p, i) => i > 0 && notMine(p.seg)) || parts.some(p => /\b(share|half)\b/i.test(p.text))) return [one];
     // "groceries 1200, and 300 of that was for mom": a piece of an amount already said, not more spending
