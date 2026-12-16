@@ -334,10 +334,10 @@ nav.tabs .mic span{margin-top:0;width:50px;height:50px;box-shadow:none}
 /* 1.21: Home's top card: Earned · Owed to you · Net balance */
 .htiles{display:grid;gap:8px;margin-top:12px}
 .htiles.odd>.htile:last-child{grid-column:1/-1;justify-self:center;width:calc(50% - 4px)}
-.htile{box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-start;background:#1A1C20;border:1px solid var(--line2);border-radius:13px;padding:9px 11px;min-width:0;text-align:left;color:inherit;font:inherit}
-button.htile{cursor:pointer;min-height:auto}
+.htile{box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:0;background:#1A1C20;border:1px solid var(--line2);border-radius:13px;padding:9px 11px;min-width:0;text-align:left;color:inherit;font:inherit}
+button.htile{cursor:pointer;min-height:auto} /* 1.23.3: the Owed tile is a button with the old pill style; stretch and no gap keep it left-aligned like the rest */
 .htile .l{font-size:11.5px;color:var(--muted);white-space:nowrap}
-.htile .l svg{width:14px;height:14px}
+.htile .l svg{width:14px;height:14px;margin:-2px 0}
 .htile .v{font-size:16px;margin-top:2px;color:var(--bright);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .htile .c{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.3}
 /* 1.21.1: every button shows it was touched (the grey iPhone flash is off app-wide), and long-press doesn't select or black out a button */
