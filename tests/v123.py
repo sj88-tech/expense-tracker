@@ -51,7 +51,7 @@ try:
     # ---------- investments use up the budget (her setting) ----------
     c, pg = phone(HERS, {'amount': 70000, 'family': False, 'invest': True})
     check('V 1.23 has no What\'s new: a 1.22.1 phone opens straight on Home', pg.locator('#layer .overlay').count() == 0 and pg.locator('#topCard').count() == 1)
-    check('V the version is 1.23', pg.evaluate("fetch('app.js').then(r=>r.text()).then(t=>(t.match(/const VERSION = '([^']+)'/)||[])[1])") == '1.23')
+    check('V the version is 1.23.1', pg.evaluate("fetch('app.js').then(r=>r.text()).then(t=>(t.match(/const VERSION = '([^']+)'/)||[])[1])") == '1.23.1')
     t = tiles(pg)
     check('T Home: Earned · Net balance · Invested, two by two', [x.split(' ')[0] for x in t] == ['Earned', 'Net', 'Invested'] and cols(pg).startswith('repeat(2'), (t, cols(pg)))
     ctr = pg.evaluate("(()=>{const g=document.querySelector('#topCard .htiles').getBoundingClientRect(),ts=[...document.querySelectorAll('#topCard .htile')].map(x=>x.getBoundingClientRect());const l=ts[2];return [Math.abs((l.left+l.right)/2-(g.left+g.right)/2), Math.abs(l.width-ts[0].width)]})()")
