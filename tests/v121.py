@@ -113,7 +113,7 @@ try:
     check('a chart of where the month is heading', pg.locator('#app svg[aria-label^="Spending this month"]').count() == 1)
     # Home: the hint line only when heading over
     tab(pg, 'home')
-    check('Home keeps the monthly bar as before', 'monthly budget' in pg.inner_text('#app'))
+    check('Home keeps the monthly bar as before', 'left of your' in pg.inner_text('#app') or 'over your' in pg.inner_text('#app'))
     c.close()
     # heading over: big early spending on day >= 5
     if DAY >= 5:
@@ -136,7 +136,7 @@ try:
     check('top card: Earned · Owed to you · Net balance · Invested tiles (1.23), two by two', tiles == ['Earned', 'Owed to you', 'Net balance', 'Invested'] and 'repeat(2' in (pg.evaluate("document.querySelector('#topCard .htiles').style.gridTemplateColumns") or ''), tiles)
     check('…Net balance takes off investments even when the budget leaves them out (1.23), and says so', '₹40,000' in net and 'earned − spent − invested' in net, net)
     bl = pg.inner_text('#homeBudget') if pg.locator('#homeBudget').count() else ''
-    check('budget line says what the numbers are', 'left of your ₹55,000 monthly budget' in bl and ('days left' in bl.replace('day left', 'days left') or 'Last day' in bl), bl)
+    check('budget line says what the numbers are', 'left of your ₹55,000 budget' in bl and ('days left' in bl.replace('day left', 'days left') or 'Last day' in bl), bl)
     check('the old Earned line and per-day hint are gone', pg.locator('#topCard .minilink').count() == 0 and 'a day' not in pg.inner_text('#topCard'))
     pg.click('#homeBudget'); pg.wait_for_timeout(250)
     check('tapping the budget bar opens Stats › Budgets', 'on' in (pg.get_attribute('[data-act=statstab][data-t=budget]', 'class') or '') and pg.locator('#app .gwrap').count() == 1)
@@ -157,7 +157,7 @@ try:
     check('nobody owes you: that tile goes; Earned · Net balance · Invested, two by two', tiles == ['Earned', 'Net balance', 'Invested'] and 'repeat(2' in (cols or ''), (tiles, cols))
     check('investments counted: Net balance takes them off and says so', '₹40,000' in net and 'earned − spent − invested' in net, net)
     bl = pg.inner_text('#homeBudget')
-    check('…and the budget line says what used it, in words (1.23: no "counted")', '₹5,000 spent + ₹5,000 invested · ₹45,000 left of your ₹55,000 budget' in bl and 'counted' not in bl, bl)
+    check('…and the budget line is one short line; investments show in blue on the bar (1.23.1)', bl.startswith('₹45,000 left of your ₹55,000 budget') and 'counted' not in bl and 'invested' not in bl and pg.locator('#homeBudget .invbar').count() == 1, bl)
     c.close()
     c, pg, S = phone(ents=hents[:3], extra={'monthBudget': {'amount': 55000, 'family': False, 'invest': False}})
     check('no income and nobody owes: one quiet line instead of tiles', pg.locator('#noIncome').count() == 1 and pg.locator('#topCard .htile').count() == 0 and pg.locator('#netTile').count() == 0)

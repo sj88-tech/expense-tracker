@@ -4,7 +4,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 # 1.23: investments and the monthly budget (the owner's plan, mockups/v1.23-investments.html).
 #  N  Net balance always takes off investments, whatever the budget's Investments switch says.
 #  T  an Invested tile on Home, only in a month with investments; tiles sit two by two past two.
-#  W  no "counted": "₹6,000 spent + ₹37,000 invested · ₹27,000 left of your ₹70,000 budget"; Stats says "Used" with the split;
+#  W  no "counted", and short (1.23.1): Home "₹27,000 left of your ₹70,000 budget", what used it shown in colour on the bar
+#     (spending, family, investments) and the gauge; Stats "Used ₹43,000 · Bills to come · Budget" in three even columns;
 #     the budget sheet says "What uses up your budget" and "you've used ₹X of it".
 import subprocess, time, json
 from playwright.sync_api import sync_playwright
@@ -57,11 +58,15 @@ try:
     check('T …three tiles: the third sits centred under the two, the same width', ctr[0] < 2 and ctr[1] < 2, ctr)
     check('T …Invested ₹37,000, "SIPs, stocks, savings"', any(x.startswith('Invested ₹37,000') and 'SIPs, stocks, savings' in x for x in t), t)
     check('N Net balance ₹1,23,590, "earned − spent − invested"', '₹1,23,590' in net(pg) and 'earned − spent − invested' in net(pg), net(pg))
-    check('W Home: "₹6,000 spent + ₹37,000 invested · ₹27,000 left of your ₹70,000 budget"', '₹6,000 spent + ₹37,000 invested · ₹27,000 left of your ₹70,000 budget' in line(pg), line(pg))
+    check('W Home: one short line, "₹27,000 left of your ₹70,000 budget"', line(pg).startswith('₹27,000 left of your ₹70,000 budget') and 'spent' not in line(pg) and 'invested' not in line(pg), line(pg))
     check('W …no "counted" anywhere on Home', 'counted' not in pg.inner_text('#app'), line(pg))
-    check('W …the bar shows investments in blue after the spending', pg.locator('#homeBudget .invbar').count() == 1)
+    check('W …the bar shows investments in blue after the spending', pg.locator('#homeBudget .invbar').count() == 1 and pg.locator('#homeBudget .bar i').count() == 2)
+    rad = pg.evaluate("[...document.querySelectorAll('#homeBudget .bar i')].map(i=>getComputedStyle(i).borderTopRightRadius+'/'+getComputedStyle(i).borderTopLeftRadius)")
+    check('W …a clean bar: square where the parts meet, round only at the end of the filled part', rad == ['0px/0px', '3px/0px'], rad)
     g = stats(pg)
-    check('W Stats: "Used ₹43,000" with "₹6,000 spent + ₹37,000 invested"', g.startswith('Used ₹43,000 ₹6,000 spent + ₹37,000 invested'), g)
+    check('W Stats: "Used ₹43,000", no breakdown in words', g.startswith('Used ₹43,000') and 'spent +' not in g, g)
+    cl = pg.evaluate("[...document.querySelectorAll('#app .gends > span')].map(x=>Math.round(x.getBoundingClientRect().width))")
+    check('W …the columns are even', len(cl) >= 2 and max(cl) - min(cl) <= 2, cl)
     check('W …investments in blue on the gauge, and "Invested" in its key', pg.locator('#app .gwrap .invarc').count() == 1 and 'Invested' in pg.inner_text('#app .gwrap ~ .row'), pg.inner_text('#app .gwrap ~ .row') if pg.locator('#app .gwrap ~ .row').count() else '')
     pg.click('nav.tabs [data-v=home]'); pg.wait_for_timeout(250)
     pg.click('#app [data-act=monthbud]') if pg.locator('#app [data-act=monthbud]').count() else pg.evaluate("XT._openMonthBudget && XT._openMonthBudget()")
@@ -78,7 +83,7 @@ try:
     pg.click('#pickerSheet [data-act=mbsave]'); pg.wait_for_timeout(500)
     if pg.locator('#pickerSheet [data-act=closepicker]').count() and pg.is_visible('#pickerSheet [data-act=closepicker]'): pg.click('#pickerSheet [data-act=closepicker]'); pg.wait_for_timeout(200)
     pg.click('nav.tabs [data-v=home]'); pg.wait_for_timeout(300)
-    check('W …saved: Home says "₹64,000 left of your ₹70,000 monthly budget", no "spent +"', '₹64,000 left of your ₹70,000 monthly budget' in line(pg) and 'spent +' not in line(pg), line(pg))
+    check('W …saved: Home says "₹64,000 left of your ₹70,000 budget", no blue on the bar', line(pg).startswith('₹64,000 left of your ₹70,000 budget') and pg.locator('#homeBudget .invbar').count() == 0, line(pg))
     check('N …Net balance still takes off investments: ₹1,23,590', '₹1,23,590' in net(pg) and 'earned − spent − invested' in net(pg), net(pg))
     check('T …the Invested tile stays (it is about the month, not the budget)', any(x.startswith('Invested ₹37,000') for x in tiles(pg)), tiles(pg))
     g = stats(pg)
@@ -91,7 +96,7 @@ try:
     t = tiles(pg)
     check('T no investments: no Invested tile; Earned · Net balance in one row', [x.split(' ')[0] for x in t] == ['Earned', 'Net'] and cols(pg).startswith('repeat(2'), (t, cols(pg)))
     check('N …Net balance says "earned − spent"', 'earned − spent' in net(pg) and 'invested' not in net(pg), net(pg))
-    check('W …Home: "₹64,000 left of your ₹70,000 monthly budget"', '₹64,000 left of your ₹70,000 monthly budget' in line(pg), line(pg))
+    check('W …Home: "₹64,000 left of your ₹70,000 budget"', line(pg).startswith('₹64,000 left of your ₹70,000 budget'), line(pg))
     c.close()
     # investments but no income: Earned "—" and Invested, no Net balance
     c, pg = phone([x for x in HERS if x['type'] != 'income'], {'amount': 70000, 'family': False, 'invest': False})
@@ -102,16 +107,30 @@ try:
     # ---------- family money ----------
     FAM = HERS + [ent(5, 10000, 'family', 'Sent to Mom', sub='Mom')]
     c, pg = phone(FAM, {'amount': 70000, 'family': True, 'invest': True}, family_bucket=True)
-    check('W family and investments in the budget: "₹6,000 spent + ₹10,000 to family + ₹37,000 invested · ₹17,000 left"', '₹6,000 spent + ₹10,000 to family + ₹37,000 invested · ₹17,000 left of your ₹70,000 budget' in line(pg), line(pg))
+    check('W family and investments in the budget: "₹17,000 left of your ₹70,000 budget", three colours on the bar', line(pg).startswith('₹17,000 left of your ₹70,000 budget') and pg.locator('#homeBudget .bar i').count() == 3 and pg.locator('#homeBudget .fambar').count() == 1, line(pg))
+    pg.click('#homeBudget'); pg.wait_for_timeout(300)
+    key = pg.inner_text('#app .gwrap ~ .row') if pg.locator('#app .gwrap ~ .row').count() else ''
+    check('W …Stats: family and investments in their own colours on the gauge, named in its key', pg.locator('#app .gwrap .famarc').count() == 1 and pg.locator('#app .gwrap .invarc').count() == 1 and 'Family' in key and 'Invested' in key, key)
+    bg = lambda sel: pg.evaluate(f"(document.querySelector('{sel}')||{{style:{{}}}}).style.background")
+    pg.reload(); pg.wait_for_timeout(700)
+    check('W a white or grey Family bucket: lilac on the bar, so it does not blend into spending', bg('#homeBudget .fambar') == 'rgb(183, 163, 224)', bg('#homeBudget .fambar'))
+    check('W investments (a fixed grey): blue on the bar', bg('#homeBudget .invbar') == 'rgb(127, 168, 207)', bg('#homeBudget .invbar'))
+    pg.evaluate("()=>{const S=JSON.parse(localStorage.xt_settings);S.buckets.find(b=>b.id==='family').color='#8FD8B4';localStorage.xt_settings=JSON.stringify(S)}")
+    pg.reload(); pg.wait_for_timeout(700)
+    check('W the Family bucket set to green: the bar follows it', bg('#homeBudget .fambar') == 'rgb(143, 216, 180)', bg('#homeBudget .fambar'))
+    pg.click('#homeBudget'); pg.wait_for_timeout(300)
+    check('W …and so does the gauge', pg.locator('#app .gwrap .famarc').get_attribute('stroke') == '#8FD8B4')
     c.close()
     c, pg = phone(FAM, {'amount': 70000, 'family': False, 'invest': False}, family_bucket=True)
-    check('W family left out (the big number has it): "₹6,000 spent, not counting family · ₹64,000 left"', '₹6,000 spent, not counting family · ₹64,000 left of your ₹70,000 budget' in line(pg), line(pg))
+    check('W family left out: "₹64,000 left of your ₹70,000 budget", no family colour', line(pg).startswith('₹64,000 left of your ₹70,000 budget') and pg.locator('#homeBudget .fambar').count() == 0, line(pg))
     check('N …Net balance: 1,66,590 − 16,000 − 37,000 = ₹1,13,590', '₹1,13,590' in net(pg), net(pg))
     c.close()
 
     # ---------- over budget, with investments ----------
     c, pg = phone(HERS + [ent(6, 30000, 'personal', 'Laptop')], {'amount': 70000, 'family': False, 'invest': True})
-    check('W over: "₹36,000 spent + ₹37,000 invested · ₹3,000 over your ₹70,000 budget" in red', '₹36,000 spent + ₹37,000 invested · ₹3,000 over your ₹70,000 budget' in line(pg) and 'var(--bad)' in (pg.inner_html('#homeBudget')), line(pg))
+    check('W over: "₹3,000 over your ₹70,000 budget" in red', line(pg).startswith('₹3,000 over your ₹70,000 budget') and 'var(--bad)' in (pg.inner_html('#homeBudget')), line(pg))
+    pg.click('#homeBudget'); pg.wait_for_timeout(300)
+    check('W …over budget, investments keep their blue on the gauge', pg.locator('#app .gwrap .invarc').count() == 1)
     check('no page errors', not errs, errs)
     c.close()
     b.close()

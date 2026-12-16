@@ -439,13 +439,10 @@
     const day = t.spend - fam;
     return { day, fam, invest: t.invest, counted: day + (o.family ? fam : 0) + (o.invest ? t.invest : 0) };
   }
-  // 1.23: what uses up the budget, in words: "₹6,000 spent + ₹37,000 invested" (no "counted"). One piece: just "₹6,000 spent"
-  function budgetWords(p, o) {
-    o = o || MB(); const a = [`${money(p.day)} spent`];
-    if (o.family && p.fam > 0.5) a.push(`${money(p.fam)} to family`);
-    if (o.invest && p.invest > 0.5) a.push(`${money(p.invest)} invested`);
-    return a;
-  }
+  // 1.23.1: what used the budget is shown in colour, not words: spending, then family money, then investments
+  // the bucket's own colour, unless it's white or grey (it would blend into the spending part): then lilac for family, blue for investments
+  const vividOr = (c, fb) => { const m = /^#([0-9a-f]{6})$/i.exec(c || ''); if (!m) return fb; const n = parseInt(m[1], 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return Math.max(r, g, b) - Math.min(r, g, b) < 40 ? fb : c; };
+  const famCol = () => vividOr(bucketInfo('family').color, '#B7A3E0'), invCol = () => vividOr(bucketInfo('investments').color, '#7FA8CF');
   // what the bucket budgets add up to, among the buckets the monthly budget counts
   function bucketBudgetSum(o) {
     const bud = settings.budgets || {}; o = o || MB();
@@ -496,18 +493,16 @@
     const p = budgetParts(m); const pct = Math.round(p.counted / o.amount * 100);
     const left = o.amount - p.counted, over = left < 0; // 1.22: over is decided on the money, not the rounded percent (₹40 over ₹10,000 is over)
     const col = over ? 'var(--bad)' : pct >= 90 ? 'var(--warn)' : '#D4D8DD';
-    // 1.23: say what used it: "₹6,000 spent + ₹37,000 invested · ₹27,000 left of your ₹70,000 budget". Spending alone needs no words:
-    // the big number above says it (unless family money is left out of the budget, which the big number includes)
-    const w = budgetWords(p, o), famOut = !o.family && p.fam > 0.5;
-    const part = w.length > 1 ? w.join(' + ') + ' · ' : famOut ? `${money(p.day)} spent, not counting family · ` : '';
-    const what = part ? 'budget' : 'monthly budget';
-    const line = over ? `<span style="color:var(--bad)">${part}${money(-left)} over your ${money(o.amount)} ${what}</span>`
-      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${part}${money(left)} left of your ${money(o.amount)} ${what}</span>`;
-    // investments in the budget show in blue on the bar, after the spending
-    const invW = o.invest && p.invest > 0.5 && !over ? Math.min(pct, p.invest / o.amount * 100) : 0;
+    // 1.23.1 (her call): one short line; the tiles, the bar's colours and Stats say what used it
+    const line = over ? `<span style="color:var(--bad)">${money(-left)} over your ${money(o.amount)} budget</span>`
+      : `<span${pct >= 90 ? ' style="color:var(--warn)"' : ''}>${money(left)} left of your ${money(o.amount)} budget</span>`;
+    // the bar: spending, then family money, then investments (only the parts the budget counts)
+    const full = Math.min(100, p.counted / o.amount * 100), sc = Math.min(100, 100 / Math.max(1, p.counted / o.amount));
+    const famW = o.family && p.fam > 0.5 ? p.fam / o.amount * sc : 0, invW = o.invest && p.invest > 0.5 ? p.invest / o.amount * sc : 0;
+    const segs = [[Math.max(0, full - famW - invW), col, ''], [famW, famCol(), 'fambar'], [invW, invCol(), 'invbar']].filter(x => x[0] > 0.05);
     // 1.21: the bar opens Stats → Budgets (Change is there); it says exactly what the numbers are
     return `<button data-act="gobudgets" id="homeBudget" style="all:unset;display:block;width:100%;cursor:pointer" aria-label="Monthly budget: open Budgets">
-      <div class="bar" style="margin-top:14px;display:flex"><i style="width:${Math.max(0, Math.min(100, pct) - invW)}%;background:${col}"></i>${invW ? `<i class="invbar" style="width:${invW}%;background:#7FA8CF;border-radius:0 3px 3px 0"></i>` : ''}</div>
+      <div class="bar segs" style="margin-top:14px">${segs.map(([w, c, k]) => `<i${k ? ` class="${k}"` : ''} style="width:${w.toFixed(2)}%;background:${c}"></i>`).join('')}</div>
       <div class="between small muted" style="margin-top:6px;align-items:flex-start;gap:10px;line-height:1.45">${line}<span class="row" style="flex-shrink:0;gap:2px;white-space:nowrap">${daysLeftTxt(daysLeft)}${ICON.chev}</span></div></button>`;
   }
 
@@ -990,11 +985,12 @@
   function paceFor(scope, limit) {
     if (!(limit > 0)) return null;
     const t = todayYmd(), m = t.slice(0, 7), d = Number(t.slice(8)), D = daysIn(m), left = D - d, o = MB();
-    const items = []; let I = 0; // 1.23: how much of it is investments (the whole-month budget only)
+    const items = []; let I = 0, F = 0; // 1.23: how much of it is investments and family money (the whole-month budget only)
     for (const e of entries) {
       if (e.date.slice(0, 7) !== m) continue;
       let v = scope ? (e.bucket === scope ? effect(e).spend : 0) : (e.bucket === 'family' && !o.family ? 0 : effect(e).spend) + (o.invest ? effect(e).invest : 0);
       if (!scope && o.invest) I += effect(e).invest;
+      if (!scope && o.family && e.bucket === 'family') F += effect(e).spend;
       if (v) items.push({ day: Math.min(d, Number(e.date.slice(8))), v, fixed: !!e.billId || Math.abs(v) >= limit * 0.2 }); // 1.22: a big refund is a one-off too, so it does not lower the daily pace
     }
     const S = items.reduce((s, x) => s + x.v, 0), fixed = items.filter(x => x.fixed).reduce((s, x) => s + x.v, 0);
@@ -1007,7 +1003,7 @@
     let overDay = 0;
     for (let k = d + 1; k <= D && !overDay; k++) if (S + rate * (k - d) + ups.filter(x => x.day <= k).reduce((s, x) => s + x.v, 0) > limit) overDay = k;
     const keepTo = left > 0 ? Math.floor((limit - S - U) / left) : 0;
-    const r = { S, U, L: limit, rate, overDay, keepTo, left, items, ups, d, D, m, I: Math.max(0, Math.min(S, I)), words: scope ? null : budgetWords(budgetParts(m), o) };
+    const r = { S, U, L: limit, rate, overDay, keepTo, left, items, ups, d, D, m, I: Math.max(0, Math.min(S, I)), F: Math.max(0, Math.min(S, F)) };
     const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
     if (S > limit) return Object.assign(r, { state: 'bad', tag: 'Over budget', short: `Over by ${money(S - limit)}`, line: `You’re ${money(S - limit)} over this budget.${U ? ` ${money(U)} of bills still to come.` : ''}` });
     if (S + U > limit) return Object.assign(r, { state: 'warn', tag: 'Bills take you over', short: `Bills take you over by ${money(S + U - limit)}`, line: `Bills still to come (${money(U)}) take you ${money(S + U - limit)} over, even with no other spending.` });
@@ -1024,15 +1020,17 @@
     const cx = 130, cy = 132, r = 108, sw = 16;
     const P = t => { const a = Math.PI * (1 - t); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
     const arc = (t0, t1, col, extra) => { if (t1 - t0 < 0.003) return ''; const [x0, y0] = P(t0), [x1, y1] = P(Math.min(t1, 0.9999)); return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${col}" stroke-width="${sw}" fill="none" stroke-linecap="round" ${extra || ''}/>`; };
-    const s = Math.min(1, p.S / p.L), u = Math.min(1 - s, p.U / p.L), iv = Math.min(s, (p.I || 0) / p.L); // 1.23: investments, in blue, at the end of what's used
+    const s = Math.min(1, p.S / p.L), u = Math.min(1 - s, p.U / p.L);
+    // 1.23.1: what's used, in colour: spending, then family money, then investments (in every state, not only on track)
+    const k = p.S > p.L ? p.L / p.S : 1, iv = Math.min(s, (p.I || 0) / p.L * k), fv = Math.min(s - iv, (p.F || 0) / p.L * k);
     const col = p.state === 'bad' ? 'var(--bad)' : p.state === 'warn' ? 'var(--warn)' : '#E6E8EB';
     const a = Math.PI * (1 - p.d / p.D);
     const tick = `<line x1="${(cx + (r - 14) * Math.cos(a)).toFixed(1)}" y1="${(cy - (r - 14) * Math.sin(a)).toFixed(1)}" x2="${(cx + (r + 14) * Math.cos(a)).toFixed(1)}" y2="${(cy - (r + 14) * Math.sin(a)).toFixed(1)}" stroke="#9CC3E8" stroke-width="2" stroke-linecap="round"/>`;
     const left = p.L - p.S;
-    return `<div class="gwrap"><svg viewBox="0 0 260 142" role="img" aria-label="${esc(money(p.S))} of ${esc(money(p.L))} used">${arc(0, 1, '#24272B')}${arc(s, s + u, col, 'stroke-opacity=".3"')}${arc(0, s, col)}${iv && p.state === 'ok' ? arc(s - iv, s, '#7FA8CF', 'class="invarc"') : ''}${tick}</svg>
+    return `<div class="gwrap"><svg viewBox="0 0 260 142" role="img" aria-label="${esc(money(p.S))} of ${esc(money(p.L))} used">${arc(0, 1, '#24272B')}${arc(s, s + u, col, 'stroke-opacity=".3"')}${iv ? arc(0, s, invCol(), 'class="invarc"') : ''}${fv ? arc(0, s - iv, famCol(), 'class="famarc"') : ''}${arc(0, s - iv - fv, col)}${tick}</svg>
       <div class="gmid"><div class="cap">${left >= 0 ? 'Left to spend' : 'Over budget'}</div><div class="num" style="font-size:30px;font-weight:500;margin-top:2px;color:${left >= 0 ? 'var(--bright)' : 'var(--bad)'}">${money(Math.abs(left))}</div></div></div>
-      <div class="gends"><span>${p.words && p.words.length > 1 ? `Used<b>${money(p.S)}</b><span class="gsplit">${p.words.map(esc).join(' + ')}</span>` : `Spent<b>${money(p.S)}</b>`}</span>${p.U ? `<span style="text-align:center">Bills to come<b>${money(p.U)}</b></span>` : ''}<span style="text-align:right">Budget<b>${money(p.L)}</b></span></div>
-      <div class="row small muted" style="gap:12px;justify-content:center;margin-top:8px;flex-wrap:wrap"><span class="row" style="gap:5px"><span class="dot" style="background:${col}"></span>Spent</span>${iv && p.state === 'ok' ? '<span class="row" style="gap:5px"><span class="dot" style="background:#7FA8CF"></span>Invested</span>' : ''}${p.U ? `<span class="row" style="gap:5px"><span class="dot" style="background:${col};opacity:.35"></span>Bills to come</span>` : ''}<span class="row" style="gap:5px"><span style="width:2px;height:10px;background:#9CC3E8;display:inline-block"></span>Even pace today</span></div>`;
+      <div class="gends" style="display:grid;grid-template-columns:repeat(${p.U ? 3 : 2},minmax(0,1fr))"><span>${iv || fv ? 'Used' : 'Spent'}<b>${money(p.S)}</b></span>${p.U ? `<span style="text-align:center">Bills to come<b>${money(p.U)}</b></span>` : ''}<span style="text-align:right">Budget<b>${money(p.L)}</b></span></div>
+      <div class="row small muted" style="gap:12px;justify-content:center;margin-top:8px;flex-wrap:wrap"><span class="row" style="gap:5px"><span class="dot" style="background:${col}"></span>Spent</span>${fv ? `<span class="row" style="gap:5px"><span class="dot" style="background:${famCol()}"></span>Family</span>` : ''}${iv ? `<span class="row" style="gap:5px"><span class="dot" style="background:${invCol()}"></span>Invested</span>` : ''}${p.U ? `<span class="row" style="gap:5px"><span class="dot" style="background:${col};opacity:.35"></span>Bills to come</span>` : ''}<span class="row" style="gap:5px"><span style="width:2px;height:10px;background:#9CC3E8;display:inline-block"></span>Even pace today</span></div>`;
   }
   // spending so far this month, the pace from here, and the budget line
   function paceChart(p) {
