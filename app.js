@@ -380,7 +380,9 @@
     }).join('');
 
     const recent = sortDesc(entries.slice()).slice(0, 5);
-    const pending = settings.sheetUrl && queue.length ? `<div class="small" style="text-align:center;color:var(--warn)">${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet. Keep Sterling on your home screen until it syncs. <button class="link" data-act="sync">Sync now</button></div>` : '';
+    const pending = !settings.sheetUrl ? '' : syncUi === 'busy' && queue.length ? `<div class="small" id="syncLine" role="status" style="text-align:center;color:var(--muted)"><span class="spin" aria-hidden="true"></span>Syncing ${plural(queue.length, 'change', 'changes')} to your sheet…</div>`
+      : syncUi === 'ok' && !queue.length ? `<div class="small" id="syncLine" role="status" style="text-align:center;color:var(--good)">✓ Synced to your sheet</div>`
+      : queue.length ? `<div class="small" id="syncLine" style="text-align:center;color:var(--warn)">${syncUi === 'fail' ? 'Couldn’t reach your sheet. Your changes are safe on this phone.' : `${queue.length} change${queue.length > 1 ? 's haven’t' : ' hasn’t'} reached your sheet yet. Keep Sterling on your home screen until it syncs.`} <button class="link" data-act="sync" data-def="Sync now"${syncUi === 'busy' ? ' disabled' : ''}>${syncLabel('Sync now')}</button></div>` : '';
 
     return `<div class="col" style="gap:18px">
       <div class="between"><div style="min-width:0"><div class="cap">${esc(monthLabel(m))}</div><h1 style="margin-top:4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere">${greet}${settings.name ? ', ' + esc(settings.name) : ''}</h1></div>
@@ -3691,7 +3693,7 @@
           <div class="small muted" style="margin-top:3px;line-height:1.5">${scriptGains()} About 3 minutes, on a laptop.</div><div class="small muted" style="margin-top:4px;line-height:1.5">${SCRIPT_SKIP_TXT()}</div>
           <button class="btn ghost" data-act="scripthelp" data-from="settings" style="margin-top:10px;min-height:40px;font-size:14px">Show me how</button></div>`
         : (settings.scriptV || 0) >= scriptWant() ? `<div class="small" id="setScriptOk" style="margin-top:6px;color:var(--good)">✓ Sheet script up to date</div>` : ''}
-          <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" style="flex:1">Sync now</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
+          <div class="row" style="margin-top:12px;gap:8px"><button class="btn ghost" data-act="sync" data-def="Sync now" style="flex:1"${syncUi === 'busy' ? ' disabled' : ''}>${syncLabel('Sync now')}</button><button class="btn ghost" data-act="resync" style="flex:1">Send everything again</button></div>
           <div class="col" style="gap:10px;margin-top:14px"><div class="small muted">Change the sheet link</div><input class="setin" id="sheetUrl" value="${esc(settings.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"><button class="btn ghost" style="min-height:44px;font-size:14px" data-act="saveurl">Save & test</button></div>`
         : `<div class="small muted" style="margin:10px 0 14px;line-height:1.55">Every entry saved there automatically, so no reminders to back up, plus a dashboard on your laptop. About <b style="color:var(--text)">3 minutes</b>, easiest on a laptop.</div>
           ${sheetSteps('guideUrl', 'guide_connect')}`}
@@ -4397,7 +4399,7 @@
   }
   function sheetCard() {
     const st = sheetStuck(); if (!st) return '';
-    return nyCard({ key: sheetKey(st), cls: 'amber', ic: SYNC_ICON, title: sheetStuckLine(st), sub: `${plural(st.n, 'change', 'changes')} waiting to go to the sheet`, go: 'Sync now', act: 'sync', id: 'sheetStuck' });
+    return nyCard({ key: sheetKey(st), cls: 'amber', ic: SYNC_ICON, title: sheetStuckLine(st), sub: `${plural(st.n, 'change', 'changes')} waiting to go to the sheet`, go: syncLabel('Sync now'), act: 'sync', data: { def: 'Sync now' }, id: 'sheetStuck' });
   }
   // something critical is off Home for now: Settings → Backup gets an amber dot
   // 1.22 (the owner's call): a rate you typed a week ago: an everyday card, one tap back to today's rate
@@ -4623,12 +4625,25 @@
       localStorage.setItem('xt_seen', JSON.stringify([...s]));
     } catch (_) {}
   }
-  let syncAgain = false;
+  let syncAgain = false, syncWait = [];
+  // 1.22.1: what a Sync now tap shows until it's done: 'busy', then 'ok' or 'fail' for 3 s. Every Sync now button reads it,
+  // so a redraw (or the sync already running) can't put it back to "Sync now" while it works
+  let syncUi = null, syncUiT = 0;
+  const syncLabel = def => syncUi === 'busy' ? '<span class="spin" aria-hidden="true"></span>Syncing…' : syncUi === 'ok' ? '✓ Synced' : syncUi === 'fail' ? 'Try again' : def;
+  function syncShow(st) {
+    syncUi = st; clearTimeout(syncUiT);
+    if (st === 'ok' || st === 'fail') syncUiT = setTimeout(() => { syncUi = null; syncShowNow(); }, 3000);
+    syncShowNow();
+  }
+  function syncShowNow() {
+    if (!layer) { render(); return; }
+    document.querySelectorAll('[data-act=sync]').forEach(b => { if (b.dataset.def == null) b.dataset.def = b.innerHTML; b.innerHTML = syncLabel(b.dataset.def); b.disabled = syncUi === 'busy'; b.setAttribute('aria-busy', String(syncUi === 'busy')); });
+  }
   async function sync(manual) {
-    if (!settings.sheetUrl) { if (manual) snack('Add your Google Sheet link in Settings first', 'warn'); return; }
-    if (syncing) { if (manual) syncAgain = true; return; } // 1.21.1: a tap while a sync runs isn't lost: it runs right after, and says so
-    if (!navigator.onLine) { if (queue.length) setIssue('offline', `You’re offline · ${queue.length} change${queue.length === 1 ? '' : 's'} will sync when you’re back online`); if (manual) snack('You’re offline. It will sync later.', 'warn'); return; }
-    syncing = true; let pulled = 0;
+    if (!settings.sheetUrl) { if (manual) snack('Add your Google Sheet link in Settings first', 'warn'); return false; }
+    if (syncing) { if (manual) { syncAgain = true; return new Promise(r => syncWait.push(r)); } return false; } // 1.21.1: a tap while a sync runs isn't lost: it runs right after, and says so
+    if (!navigator.onLine) { if (queue.length) setIssue('offline', `You’re offline · ${queue.length} change${queue.length === 1 ? '' : 's'} will sync when you’re back online`); if (manual) snack('You’re offline. It will sync when you’re back online.', 'warn'); return false; }
+    syncing = true; let pulled = 0, ok = false;
     try {
       pulled = await pull(); // read first: take newer changes from your other phone before sending this phone's
       while (queue.length) {
@@ -4642,20 +4657,23 @@
         persist();
       }
       if ((!settings.ctxAt || Date.now() - settings.ctxAt > 6 * 3600e3) && !(restoring && !settings.restoredFromSheet)) { settings.ctxAt = -1; await post({ ops: [], ctx: shareCtx(), views: (settings.scriptV || 0) >= 118 ? sheetViews() : undefined }); if (settings.ctxAt === -1) settings.ctxAt = Date.now(); } // 1.19: a change made while sending is still sent
-      settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync');
-      if (manual) toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet');
+      settings.lastSync = Date.now(); persist(); clearIssue('offline'); clearIssue('sync'); ok = true;
+      // on Home, the line under Recent already says "✓ Synced to your sheet"; the strip adds only what came in
+      if (manual) { if (pulled || layer || syncUi !== 'busy') toast(pulled ? `Synced · ${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet` : 'Synced to Google Sheet'); }
       else if (pulled) toast(`${pulled} change${pulled === 1 ? '' : 's'} brought in from your sheet`);
     } catch (e) {
       if (manual) { setIssue('sync', 'Sync with your Google Sheet failed: ' + (e.message || 'check the link'), 'sync', 'Try again'); snack('Sync failed: ' + (e.message || 'check the link'), 'warn'); }
     } finally {
       syncing = false;
-      if (syncAgain) { syncAgain = false; setTimeout(() => sync(true), 0); }
+      if (syncAgain) { syncAgain = false; setTimeout(() => sync(true).then(r => { const w = syncWait.splice(0); w.forEach(f => f(r)); }), 0); }
+      else { const w = syncWait.splice(0); w.forEach(f => f(ok)); }
       // don't redraw Settings under your fingers while you're typing a link or key
       if (layer && layer.kind === 'settings') { const f = document.activeElement; if (!f || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) openSettings(); }
       else if (layer && layer.kind === 'script') openScriptHelp();
       else if (!layer) render();
       siriLand();
     }
+    return ok;
   }
   async function testUrl(url) {
     try {
@@ -5300,7 +5318,7 @@ Don't add any other actions, questions, fields or headers.`;
       case 'tzstart': { const z = awayTz(); settings.tzAsked = tz(); persist(); tripForm = null; if (z && z.c) tripForm = { country: z.c[0], len: '7', end: '', who: 'solo', group: [], place: '', when: 'now' }; openTrip(); break; }
       case 'settledo': doSettle(el.dataset.t, el.dataset.p, el.dataset.v === 'part'); break;
       case 'swbucket': { const id = el.dataset.id; closeSwipes(); editEntry(id); const e = entries.find(x => x.id === id); if (e && (e.type === 'expense' || e.type === 'refund')) { pickOpen = null; openPicker(); } break; }
-      case 'sync': busy(el, 'Syncing…'); await sync(true); busyDone(el); break; // 1.21.1: the button says it's working at once
+      case 'sync': { if (syncUi === 'busy') break; syncShow('busy'); const ok = await sync(true); syncShow(ok ? 'ok' : 'fail'); break; } // 1.22.1: "Syncing…" until it's really done, then "✓ Synced"
       case 'gemon': {
         const k = (($('#gemKey') || {}).value || '').trim();
         if (!k) { fieldError('#gemKey', 'Paste your key first'); break; }
