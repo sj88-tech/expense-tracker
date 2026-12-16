@@ -3001,7 +3001,7 @@
     for (const x of made) upsert(x);
     const total = firsts.reduce((a, e) => a + e.amount, 0);
     const go = (quickDraft && quickDraft.awayGo) || null; const lead = list.find(d => d.away);
-    const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
+    const sid = siriCur; if (sid) siriDone(sid); const nx = sid ? siriShown()[0] : null;
     persist(); render(); sync(false);
     draft = null; editingId = null; parsedCat = null; quickMany = null;
     savedThen(`✓ Saved ${list.length === 1 ? '' : 'all ' + list.length + ' '}· ${money2(total)}${newBills.length ? ' · bill added' : ''}`, () => openCapture(nx ? nx.text : '', { mode: fromScan ? 'scan' : 'speak', siri: nx && nx.id }), () => {
@@ -3227,7 +3227,7 @@
     for (const x of out) upsert(x);
     const wasQuick = d.fromQuick && !editingId; const wasQuickPre = wasQuick;
     if (!wasQuick) setUndo(() => { out.forEach((x, i) => { if (before[i]) upsert(before[i]); else removeEntry(x.id); }); gone.forEach(upsert); dropBills(newBills); });
-    const sid = wasQuick ? siriCur : null; if (sid) siriDone(sid); const nx = sid ? siriNotes()[0] : null;
+    const sid = wasQuick ? siriCur : null; if (sid) siriDone(sid); const nx = sid ? siriShown()[0] : null;
     const owesLine = out.length < 2 ? '' : out[1].type === 'borrowed' ? ` · you owe ${out[1].person} ${money2(out[1].amount)}` : out.length === 2 ? ` · ${out[1].person} owes you ${money2(out[1].amount)}` : ` · ${out.length - 1} people owe you ${money2(out[1].amount)} each`;
     const away = isNew && d.away && (e.type === 'expense' || e.type === 'refund') ? Object.assign({ date: e.date }, d.away) : null;
     if (wasQuick) {
@@ -3667,7 +3667,7 @@
       const radio = (k, t, h) => `<button class="radio ${mode === k ? 'on' : ''}" data-act="remind" data-m="${k}" role="radio" aria-checked="${mode === k}"><span class="o"></span><span class="grow"><span style="display:block;font-size:15px">${t}</span><span class="small muted">${h}</span></span></button>`;
       const lastFile = settings.lastBackup ? whenLabel(settings.lastBackup) : 'Not yet';
       // a critical card taken off Home still shows here
-      const nudge = !on && nyHidden('backup') && d ? `<div class="nyc ${d.late ? 'amber' : 'blue'}" id="backupNudge" style="padding-right:16px"><div class="top"><span class="ic">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : d.late ? d.days + ' days not backed up' : 'Back up today'}</b><span class="s">Off Home for now. It comes back there in a few days if it’s still not done.</span></span></div></div>` : '';
+      const nudge = !on && nyHidden(backupKey()) && d ? `<div class="nyc ${d.late ? 'amber' : 'blue'}" id="backupNudge" style="padding-right:16px"><div class="top"><span class="ic">${DOC_ICON}</span><span class="grow"><b>${d.never ? 'Not backed up yet' : d.late ? d.days + ' days not backed up' : 'Back up today'}</b><span class="s">Off Home for now. It comes back there in a few days if it’s still not done.</span></span></div></div>` : '';
       const fileCard = on ? `<div class="card" id="fileCard">
         <div style="font-size:15px;color:var(--bright);font-weight:600">Extra copy on iCloud Drive <span class="pill2">optional</span></div>
         <div class="small muted" style="margin-top:6px;line-height:1.5">A file you keep yourself, in case you ever lose access to your Google account. Once a month is plenty.</div>
@@ -4312,9 +4312,9 @@
     const d = backupDue(); if (!d) return '';
     const n = `${d.n} ${d.n === 1 ? 'entry' : 'entries'}`;
     // the monthly extra file, if you asked for it with a Google Sheet: an everyday card
-    if (d.file) return nyCard({ key: 'file', cls: 'grey', extra: 'bk due', ic: DOC_ICON, title: 'Save this month’s extra copy', sub: `${n} changed · saves to iCloud Drive`, go: 'Save a file', act: 'backup' });
-    if (d.late) return nyCard({ key: 'backup', cls: 'amber', extra: 'bk late', ic: `<span style="color:var(--warn)">${DOC_ICON}</span>`, title: d.never ? 'Not backed up yet' : `${d.days} days not backed up`, sub: `${n} live only on this phone`, go: 'Back up', act: 'backup' });
-    return nyCard({ key: 'backup', cls: 'blue', extra: 'bk due', ic: `<span style="color:#9CC3E8">${DOC_ICON}</span>`, title: 'Back up today', sub: `${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive`, go: 'Back up', act: 'backup' });
+    if (d.file) return nyCard({ key: 'file:' + todayYmd().slice(0, 7), cls: 'grey', extra: 'bk due', ic: DOC_ICON, title: 'Save this month’s extra copy', sub: `${n} changed · saves to iCloud Drive`, go: 'Save a file', act: 'backup' });
+    if (d.late) return nyCard({ key: backupKey(), cls: 'amber', extra: 'bk late', ic: `<span style="color:var(--warn)">${DOC_ICON}</span>`, title: d.never ? 'Not backed up yet' : `${d.days} days not backed up`, sub: `${n} live only on this phone`, go: 'Back up', act: 'backup' });
+    return nyCard({ key: backupKey(), cls: 'blue', extra: 'bk due', ic: `<span style="color:#9CC3E8">${DOC_ICON}</span>`, title: 'Back up today', sub: `${d.n} new ${d.n === 1 ? 'entry' : 'entries'} · saves to iCloud Drive`, go: 'Back up', act: 'backup' });
   }
 
   /* ================= sync ================= */
@@ -4323,28 +4323,34 @@
   // Critical ones (no backup / Google Sheet stuck / Siri notes) come back after 14 days if still not done, and stay where they
   // belong meanwhile (Settings → Backup, with a dot; Speak). Everyday ones stay off Home for the rest of this month.
   // settings.nyHide = { card key: until (ms) }
-  const NY_CRIT = ['sheet', 'backup', 'siri'];
-  const nyCrit = k => NY_CRIT.includes(k);
-  function nyHidden(k) { const u = (settings.nyHide || {})[k]; return !!u && Date.now() < u; }
-  function nyTidy() { const h = settings.nyHide || {}, now = Date.now(); let ch = false; for (const k of Object.keys(h)) if (!(h[k] > now)) { delete h[k]; ch = true; } return ch; }
+  // 1.22.1: a card's key names the very thing it's about (this backup, this stuck spell, this typed rate), so removing
+  // one card never hides the next one; "a|b" is a card about several things, hidden only while all of them are
+  const NY_CRIT = ['sheet:', 'backup:'];
+  const nyCrit = k => String(k).split('|').every(x => NY_CRIT.some(p => x.startsWith(p)));
+  function nyHidden(k) { const h = settings.nyHide || {}, now = Date.now(); return String(k).split('|').every(x => h[x] > now); }
+  // keys from 1.22 that hid every card of a kind ("siri", "sheet", "backup") go too
+  function nyTidy() { const h = settings.nyHide || {}, now = Date.now(); let ch = false; for (const k of Object.keys(h)) if (!(h[k] > now) || ['siri', 'sheet', 'backup', 'file', 'past'].includes(k)) { delete h[k]; ch = true; } return ch; }
+  const backupKey = () => 'backup:' + (settings.lastBackup || settings.unbackedSince || 0);
+  const sheetKey = st => 'sheet:' + (st && st.oldest || 0);
   const nyDayAhead = n => { const d = fromYmd(todayYmd()); d.setDate(d.getDate() + n); return +d; };
   const nyMonthEnd = () => +fromYmd(shiftMonth(todayYmd().slice(0, 7), 1) + '-01');
   function nyWhere(k) {
     if (k.startsWith('bill:')) return 'It’s still on your bills.';
-    if (k === 'siri') return 'They’re still waiting on Speak.';
-    if (k === 'sheet' || k === 'backup' || k === 'file') return 'It’s still in Settings → Backup.';
+    if (k.startsWith('siri:')) return 'It’s still in Settings → Siri.';
+    if (k.startsWith('sheet:') || k.startsWith('backup:') || k.startsWith('file:')) return 'It’s still in Settings → Backup.';
     if (k.startsWith('recap:')) return 'It’s still in Stats.';
     if (k.startsWith('rate:')) return 'It’s still in Settings → Money & travel.';
     return '';
   }
   function nyHide(k, until, msg) {
-    const h = settings.nyHide = Object.assign({}, settings.nyHide), prev = h[k];
-    h[k] = until; persist();
+    const h = settings.nyHide = Object.assign({}, settings.nyHide), ks = String(k).split('|'), prev = ks.map(x => h[x]);
+    ks.forEach(x => { h[x] = until; }); persist();
     const el = document.querySelector(`.nyc[data-card="${CSS.escape(k)}"]`);
-    const done = () => { render(); setUndo(() => { const g = settings.nyHide = Object.assign({}, settings.nyHide); if (prev) g[k] = prev; else delete g[k]; }); undoSpot = null; snack(msg, 'undo'); };
+    const done = () => { render(); setUndo(() => { const g = settings.nyHide = Object.assign({}, settings.nyHide); ks.forEach((x, i) => { if (prev[i]) g[x] = prev[i]; else delete g[x]; }); }); undoSpot = null; snack(msg, 'undo'); };
     if (el) { el.classList.add('gone'); setTimeout(done, 220); } else done();
   }
   function nyDismiss(k) {
+    if (String(k).startsWith('siri:')) { siriDelete(String(k).slice(5)); return; } // 1.22.1: ✕ on a Siri note deletes that note
     const w = nyWhere(k);
     if (nyCrit(k)) nyHide(k, Date.now() + 14 * 864e5, `Removed from Home. Back in 14 days if it’s still not done.${w ? ' ' + w : ''}`);
     else nyHide(k, nyMonthEnd(), `Removed from Home for this month.${w ? ' ' + w : ''}`);
@@ -4381,7 +4387,7 @@
     const w = queue.filter(o => !o.fill); if (!w.length) return null;
     const oldest = Math.min(...w.map(o => o.at || Date.now()));
     if (Date.now() - oldest < 3 * 3600e3) return null;
-    return { n: w.length, since: settings.lastSync || 0 };
+    return { n: w.length, since: settings.lastSync || 0, oldest };
   }
   function sheetStuckLine(st) {
     if (!st.since) return 'Your Google Sheet hasn’t updated yet';
@@ -4391,16 +4397,16 @@
   }
   function sheetCard() {
     const st = sheetStuck(); if (!st) return '';
-    return nyCard({ key: 'sheet', cls: 'amber', ic: SYNC_ICON, title: sheetStuckLine(st), sub: `${plural(st.n, 'change', 'changes')} waiting to go to the sheet`, go: 'Sync now', act: 'sync', id: 'sheetStuck' });
+    return nyCard({ key: sheetKey(st), cls: 'amber', ic: SYNC_ICON, title: sheetStuckLine(st), sub: `${plural(st.n, 'change', 'changes')} waiting to go to the sheet`, go: 'Sync now', act: 'sync', id: 'sheetStuck' });
   }
   // something critical is off Home for now: Settings → Backup gets an amber dot
   // 1.22 (the owner's call): a rate you typed a week ago: an everyday card, one tap back to today's rate
   function rateCard() {
     const c = oldRates()[0]; if (!c) return '';
     const live = (settings.ratesLive || {})[c];
-    return nyCard({ key: 'rate:' + c, cls: 'grey', ic: '<span style="font-size:16px;color:#C9CDD2">⇄</span>', title: `Your ${esc(c)} rate is a week old`, sub: `Use today’s rate? You typed ${esc(curSym(HOME()))}${myRate(c).rate}${live > 0 ? ` · today’s is ${esc(curSym(HOME()))}${live}` : ''}`, go: 'Use today’s rate', act: 'ratetoday', data: { c }, id: 'rateCard' });
+    return nyCard({ key: 'rate:' + c + ':' + (myRate(c).at || 0), cls: 'grey', ic: '<span style="font-size:16px;color:#C9CDD2">⇄</span>', title: `Your ${esc(c)} rate is a week old`, sub: `Use today’s rate? You typed ${esc(curSym(HOME()))}${myRate(c).rate}${live > 0 ? ` · today’s is ${esc(curSym(HOME()))}${live}` : ''}`, go: 'Use today’s rate', act: 'ratetoday', data: { c }, id: 'rateCard' });
   }
-  const backupHiddenDot = () => (nyHidden('backup') && !!backupDue()) || (nyHidden('sheet') && !!sheetStuck());
+  const backupHiddenDot = () => (nyHidden(backupKey()) && !!backupDue()) || (!!sheetStuck() && nyHidden(sheetKey(sheetStuck())));
 
   function enqueue(op, resend) {
     const was = queue.find(o => o.id === op.id);
@@ -4846,7 +4852,7 @@
       const owed = Object.values(tripBalances(wt.id)).filter(p => Math.abs(p.net) > 0.005).length;
       out += nyCard({ key: 'welcome:' + wt.id, cls: 'blue', ic: '<span style="font-size:17px;color:#9CC3E8">✈</span>', title: `Welcome back from ${esc(wt.place || wt.country)}`, sub: `${money(tripSpend(wt.id))} spent${owed ? ` · ${owed} ${owed === 1 ? 'person' : 'people'} to settle up with` : ''}`, go: owed ? 'Settle up' : 'See the trip', act: 'tripopen', data: { id: wt.id } });
     }
-    const past = pastFlows(); if (past.length) out += nyCard({ key: 'past', cls: 'blue', ic: '<span style="font-size:18px;color:#9CC3E8">⇄</span>', title: `${plural(past.length, 'past entry', 'past entries')} may not be spending`, sub: `${esc(pastKinds(past))} · ${money(past.reduce((a, x) => a + x.e.amount, 0))}`, go: 'Review', act: 'pastopen' });
+    const past = pastFlows(); if (past.length) out += nyCard({ key: past.map(x => 'past:' + x.e.id).join('|'), cls: 'blue', ic: '<span style="font-size:18px;color:#9CC3E8">⇄</span>', title: `${plural(past.length, 'past entry', 'past entries')} may not be spending`, sub: `${esc(pastKinds(past))} · ${money(past.reduce((a, x) => a + x.e.amount, 0))}`, go: 'Review', act: 'pastopen' });
     if (issue && !issue.hidden) out += `<div class="card row" style="gap:10px;align-items:center;padding:12px 8px 12px 16px"><span style="color:var(--warn)">●</span><span class="small" style="flex:1;color:var(--text);line-height:1.45">${esc(issue.msg)}</span>${issue.act ? `<button class="btn ghost" data-act="${esc(issue.act)}" style="width:auto;min-height:36px;padding:0 12px;font-size:13px">${esc(issue.label)}</button>` : ''}<button class="iconbtn" data-act="issuex" aria-label="Dismiss" style="width:36px;height:36px;min-height:36px">${ICON.x}</button></div>`;
     return out;
   }
@@ -4886,7 +4892,7 @@
   }
   function siriLand() {
     const list = siriNotes(); if (!list.length || (siriCur && layer && layer.kind === 'capture')) return;
-    if (siriCanJump() && openSiriNote(list[0].id, true)) return;
+    const sh = siriShown(); if (sh.length && siriCanJump() && openSiriNote(sh[0].id, true)) return;
     if (!layer) render(); // Home: "1 note from Siri is waiting"
   }
   // false if it couldn't open: you're back on Home, where it's still waiting
@@ -4903,9 +4909,24 @@
       <div class="col" style="gap:2px;align-items:flex-end;flex-shrink:0">${list.length > 1 ? `<button class="link" data-act="sirinext" style="min-height:36px">Next ›</button>` : ''}
         <button class="link small" data-act="siridel" style="min-height:32px;color:var(--muted);text-decoration:underline;text-underline-offset:2px">Delete</button></div></div>`;
   }
+  // 1.22.1: one card per note. ✕ (or a swipe) deletes that note, with Undo; Remind me later hides only that note;
+  // a new note always shows. Notes are never on the sheet's Log until you save them.
   function siriHomeCard() {
     const list = siriNotes(); if (!list.length) return '';
-    return nyCard({ key: 'siri', cls: 'blue', ic: SIRI_DOT, title: list.length === 1 ? '1 note from Siri is waiting' : list.length + ' notes from Siri are waiting', sub: `“${esc(list[0].text)}”`, go: 'Review', act: 'sirichk', id: 'siriWaiting', extra: 'siri' });
+    return list.map((n, i) => nyCard({ key: 'siri:' + n.id, cls: 'blue', ic: SIRI_DOT, title: 'From Siri, ' + esc(siriAgo(n.at || Date.now())), sub: `“${esc(n.text)}”`, go: 'Review', act: 'sirichk', data: { id: n.id }, id: i ? '' : 'siriWaiting', extra: 'siri' })).join('');
+  }
+  const siriShown = () => siriNotes().filter(n => !nyHidden('siri:' + n.id)); // not put off with Remind me later
+  function siriDelete(id) {
+    const list = siriNotes(), i = list.findIndex(n => n.id === id); if (i < 0) return;
+    const n = list[i], h = settings.nyHide || {}, hid = h['siri:' + id];
+    const el = document.querySelector(`.nyc[data-card="${CSS.escape('siri:' + id)}"]`);
+    siriDone(id); if (hid) { delete h['siri:' + id]; persist(); }
+    const done = () => {
+      if (!layer || layer.kind === 'settings') { if (layer) openSettings(layer.sec); render(); }
+      setUndo(() => { const l = siriNotes(); if (!l.some(x => x.id === id)) { l.splice(Math.min(i, l.length), 0, n); siriKeep(l); } if (hid) { settings.nyHide = Object.assign({}, settings.nyHide, { ['siri:' + id]: hid }); persist(); } if (layer && layer.kind === 'settings') openSettings(layer.sec); });
+      undoSpot = null; snack(`Deleted “${n.text.length > 28 ? n.text.slice(0, 27) + '…' : n.text}” from Siri`, 'undo');
+    };
+    if (el) { el.classList.add('gone'); setTimeout(done, 220); } else done();
   }
   // what to paste into the Shortcuts app: it builds the shortcut from this
   function siriPrompt(link) {
@@ -4986,13 +5007,18 @@ Don't add any other actions, questions, fields or headers.`;
       case 'setsec': { closePicker(); if (el.dataset.open === 'sheet') ui.sheetOpen = true; openSettings(el.dataset.s || ''); window.scrollTo(0, 0);
         const box = el.dataset.open === 'sheet' && $('#sheetBox'); if (box) try { box.scrollIntoView({ block: 'start' }); } catch (_) {} break; } // 1.22: Siri's button lands on the sheet steps
       case 'quicksave': quickSave(); break;
-      case 'sirichk': { const n = siriNotes()[0]; if (n) openSiriNote(n.id); break; }
+      case 'sirichk': { const n = (el.dataset.id && siriNotes().find(x => x.id === el.dataset.id)) || siriShown()[0] || siriNotes()[0]; if (n) openSiriNote(n.id); break; }
       case 'nyx': nyDismiss(el.dataset.k); break;
       case 'ratetoday': await rateToday(el.dataset.c); break;
       case 'nylater': nyLater(el.dataset.k); break;
       case 'nylaterok': closePicker(); nyHide(el.dataset.k, nyDayAhead(Number(el.dataset.n) || 1), `Back on Home ${el.dataset.say}.`); break;
       case 'sirinext': { const l = siriNotes(); const i = l.findIndex(n => n.id === siriCur); const n = l[(i + 1) % l.length]; if (n) openSiriNote(n.id); break; }
-      case 'siridel': { if (siriCur) siriDone(siriCur); const n = siriNotes()[0]; if (!n || !openSiriNote(n.id)) { closeLayer(); if (n) render(); else openCapture(''); } toast('Siri note deleted'); break; }
+      case 'siridel': { // 1.22.1: with Undo, like every delete
+        const id = siriCur, l0 = siriNotes(), i0 = l0.findIndex(x => x.id === id), gone = i0 < 0 ? null : l0[i0];
+        if (id) siriDone(id); if (settings.nyHide && settings.nyHide['siri:' + id]) { delete settings.nyHide['siri:' + id]; persist(); }
+        const n = siriShown()[0]; if (!n || !openSiriNote(n.id)) { closeLayer(); if (n) render(); else openCapture(''); }
+        if (gone) { setUndo(() => { const l = siriNotes(); if (!l.some(x => x.id === gone.id)) { l.splice(Math.min(i0, l.length), 0, gone); siriKeep(l); } if (!layer) render(); }); undoSpot = null; snack('Siri note deleted', 'undo'); } else toast('Siri note deleted');
+        break; }
       case 'siricopy': try { await navigator.clipboard.writeText(siriPrompt(settings.sheetUrl)); ui.siriCopied = 'prompt'; openSettings('siri'); } catch (_) { toast('Couldn’t copy. Press and hold the text to copy it.'); } break;
       case 'sirilink': try { await navigator.clipboard.writeText(settings.sheetUrl); ui.siriCopied = 'link'; openSettings('siri'); } catch (_) { toast('Couldn’t copy the link'); } break;
       case 'manyedit': editMany(Number(el.dataset.i)); break;

@@ -97,7 +97,7 @@ try:
     check('Save: saved, and the last note opens next', pg.evaluate('__ledger.entries.length') == 1 and pg.locator('#savedCard').count() == 0 and say(pg) == 'auto 80' and 'From Siri' in card(pg), [say(pg), card(pg)])
     pg.click('#layer [data-act=close]'); pg.wait_for_timeout(200)
     t = pg.inner_text('#siriWaiting') if pg.locator('#siriWaiting').count() else ''
-    check('Close without saving: Home says "1 note from Siri is waiting" with the note', '1 note from Siri is waiting' in t and 'auto 80' in t, t)
+    check('Close without saving: Home shows the note "From Siri, …" (1.22.1: one card per note)', 'From Siri' in t and 'auto 80' in t, t)
     pg.click('[data-act=sirichk]'); pg.wait_for_timeout(250)
     check('Check: back on Speak with it', say(pg) == 'auto 80' and 'From Siri' in card(pg))
     c.close()

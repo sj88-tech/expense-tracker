@@ -167,9 +167,11 @@ try:
     closeL(pg); c.close()
 
     # ---------- N: Needs you ----------
-    cards = lambda pg: pg.evaluate("[...document.querySelectorAll('#needsYou .nyc')].map(c=>c.dataset.card)")
+    # 1.22.1: keys name the very thing (backup:<since>, sheet:<oldest>, file:<month>, rate:USD:<typed at>); these checks read the kind
+    kind = lambda k: k.split(':')[0] if k.split(':')[0] in ('backup', 'sheet', 'file', 'siri') else ':'.join(k.split(':')[:2]) if k.startswith('rate:') else k
+    cards = lambda pg: [kind(k) for k in pg.evaluate("[...document.querySelectorAll('#needsYou .nyc')].map(c=>c.dataset.card)")]
     snk = lambda pg: pg.inner_text('#toast') if pg.locator('#toast').count() else ''
-    hide = lambda pg: setv(pg).get('nyHide') or {}
+    hide = lambda pg: {kind(k): v for k, v in (setv(pg).get('nyHide') or {}).items()}
     BILL = [bill('bnet', 'Netflix', 649, 'personal', DAY)]
     old9 = int(NOW - 9 * 864e5)
     c, pg, S = phone(ents=ENTS, sheet=False, extra={'bills': BILL, 'lastBackup': old9, 'unbacked': ['e1', 'e2'], 'unbackedSince': old9})
@@ -178,13 +180,13 @@ try:
     t = pg.inner_text('#needsYou')
     check('N each card: ✕, the main button, and "Remind me later"', pg.locator('#needsYou .nyc .x').count() == 2 and pg.locator('#needsYou .nyc .later').count() == 2 and t.count('Remind me later') == 2 and 'Back up' in t and 'Log it' in t, t)
     check('N the Home bill card has no "Not this month" any more', pg.locator('#needsYou [data-act=billskip]').count() == 0 and 'Not this month' not in t)
-    pg.click('#needsYou [data-act=nyx][data-k=backup]'); pg.wait_for_timeout(450)
+    pg.click('#needsYou [data-act=nyx][data-k^="backup:"]'); pg.wait_for_timeout(450)
     check('N ✕ on the backup card: off Home, "Back in 14 days if it’s still not done"', 'backup' not in cards(pg) and 'Back in 14 days if it’s still not done' in snk(pg) and 'Settings → Backup' in snk(pg), snk(pg))
     h = hide(pg).get('backup', 0)
     check('N …for 14 days', abs(h - (NOW + 14 * 864e5)) < 3600e3, h)
     pg.locator('[data-act=undo]').first.click(); pg.wait_for_timeout(300)
     check('N Undo puts it back', 'backup' in cards(pg) and 'backup' not in hide(pg))
-    pg.click('#needsYou [data-act=nyx][data-k=backup]'); pg.wait_for_timeout(3500)
+    pg.click('#needsYou [data-act=nyx][data-k^="backup:"]'); pg.wait_for_timeout(3500)
     pg.click('#app [data-act=settings]'); pg.wait_for_timeout(300)
     row = pg.locator('#layer [data-act=setsec][data-s=sheet]')
     check('N while it is off Home, Settings → Backup has a dot', row.count() == 1 and row.locator('.dot').count() == 1)
@@ -239,7 +241,7 @@ try:
     pg.evaluate("q=>{localStorage.xt_queue=JSON.stringify(q)}", Q); pg.reload(); pg.wait_for_timeout(1200)
     t = pg.inner_text('#sheetStuck') if pg.locator('#sheetStuck').count() else ''
     check('N stuck sheet: "Your Google Sheet hasn’t updated since …" · N changes waiting · Sync now', 'Your Google Sheet hasn’t updated since' in t and re.search(r'\d+ changes? waiting', t) and 'Sync now' in t, t)
-    pg.click('#needsYou [data-act=nyx][data-k=sheet]'); pg.wait_for_timeout(450)
+    pg.click('#needsYou [data-act=nyx][data-k^="sheet:"]'); pg.wait_for_timeout(450)
     check('N …a critical card: back in 14 days', 'Back in 14 days' in snk(pg) and 'sheet' not in cards(pg))
     c.close()
 
@@ -247,7 +249,7 @@ try:
     c, pg, S = phone(ents=ENTS, pull={'waiting': [{'id': 'w1', 'text': 'chai 40', 'at': int(NOW - 60000)}]})
     pg.wait_for_timeout(1500); closeL(pg); tab(pg, 'home')
     t = pg.inner_text('#siriWaiting') if pg.locator('#siriWaiting').count() else ''
-    check('N Siri card: "1 note from Siri is waiting" with Review, ✕ and Remind me later', '1 note from Siri is waiting' in t and 'Review' in t and pg.locator('#siriWaiting .x').count() == 1, t)
+    check('N Siri card (1.22.1: one per note): "From Siri, N minutes ago" with Review, ✕ and Remind me later', 'From Siri, ' in t and 'minute' in t and 'chai 40' in t and 'Review' in t and pg.locator('#siriWaiting .x').count() == 1, t)
     c.close()
     # ---------- X: the owner's six decisions ----------
     def typein(pg, text, wait=800):
